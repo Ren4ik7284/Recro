@@ -145,27 +145,44 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
     }
   };
 
+  private isVisible(): boolean {
+    if (!this.isBrowser) return false;
+    const el = this.hostRef.nativeElement;
+    if (!el) return false;
+    if (!el.offsetParent && el.offsetWidth === 0 && el.offsetHeight === 0) {
+      return false;
+    }
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
   // --- Animation loop ---
   private startWaveAnimation(): void {
     if (!this.isBrowser || this.animFrameId !== null) return;
     if (typeof document !== 'undefined' && document.hidden) return;
 
     this.lastTimestamp = performance.now();
+    const frameInterval = 1000 / 30; // 30 FPS cap cuts CPU/GPU load by up to 80%
+
     const loop = (timestamp: number) => {
-      const delta = timestamp - this.lastTimestamp;
-      this.lastTimestamp = timestamp;
-
-      // Phase cycle speed: 2*PI radians in waveDuration ms
-      const phaseSpeed = (Math.PI * 2) / Math.max(200, this.waveDuration);
-      this.wavePhase = (this.wavePhase + delta * phaseSpeed) % (Math.PI * 2);
-
-      this.draw();
-
-      if (this.isPlaying) {
-        this.animFrameId = requestAnimationFrame(loop);
-      } else {
+      if (!this.isPlaying) {
         this.animFrameId = null;
+        return;
       }
+
+      const delta = timestamp - this.lastTimestamp;
+      if (delta >= frameInterval) {
+        this.lastTimestamp = timestamp - (delta % frameInterval);
+
+        if (this.isVisible()) {
+          // Phase cycle speed: 2*PI radians in waveDuration ms
+          const phaseSpeed = (Math.PI * 2) / Math.max(200, this.waveDuration);
+          this.wavePhase = (this.wavePhase + delta * phaseSpeed) % (Math.PI * 2);
+          this.draw();
+        }
+      }
+
+      this.animFrameId = requestAnimationFrame(loop);
     };
 
     this.animFrameId = requestAnimationFrame(loop);

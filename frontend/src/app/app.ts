@@ -289,29 +289,6 @@ export class App implements OnInit {
 
     this.authService.fetchAuthConfig(this.libraryService.getBackendUrl());
 
-    // Gracefully defer Smart Wave prewarm until the browser is idle (leaves RAM & network free during initial render)
-    if (typeof window !== 'undefined') {
-      const scheduleIdlePrewarm = () => {
-        if ('requestIdleCallback' in window) {
-          (window as any).requestIdleCallback(() => {
-            this.audioService.prewarmSmartWaveStarter().catch(() => {});
-          }, { timeout: 4000 });
-        } else {
-          setTimeout(() => {
-            this.audioService.prewarmSmartWaveStarter().catch(() => {});
-          }, 2500);
-        }
-      };
-      setTimeout(scheduleIdlePrewarm, 2000);
-
-      window.addEventListener('online', () => {
-        this.audioService.prewarmSmartWaveStarter().catch(() => {});
-      });
-      window.addEventListener('offline', () => {
-        this.audioService.prewarmSmartWaveStarter().catch(() => {});
-      });
-    }
-
     // Background auto-refresh of charts and popular music catalog every 20 minutes
     setInterval(() => {
       this.refreshHomeDataSilently();

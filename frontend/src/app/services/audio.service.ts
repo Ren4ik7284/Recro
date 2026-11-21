@@ -95,8 +95,6 @@ export class AudioService {
   private hasRecordedCompletion = false;
   private hasPreloadedNextTrack = false;
   private lastPreloadedTrackId: string | null = null;
-  private preloadAudio: HTMLAudioElement | null = null;
-  private preloadedAudioUrl: string | null = null;
   private isReplenishingQueue = false;
   private replenishingPromise: Promise<void> | null = null;
   private consecutiveErrorCount = 0;
@@ -408,7 +406,7 @@ export class AudioService {
       this.audio.setAttribute('playsinline', 'true');
       this.audio.setAttribute('webkit-playsinline', 'true');
       this.audio.setAttribute('x-webkit-airplay', 'allow');
-      this.audio.preload = 'auto';
+      this.audio.preload = 'metadata';
       this.audio.style.position = 'fixed';
       this.audio.style.top = '-9999px';
       this.audio.style.left = '-9999px';
@@ -426,6 +424,7 @@ export class AudioService {
       }
     } else {
       this.audio = new Audio();
+      this.audio.preload = 'metadata';
     }
 
     this.audio.volume = this.effectiveVolume(this.volume());
@@ -841,8 +840,8 @@ export class AudioService {
         this.ensureSmartQueue();
       }
 
-      // Preload next track audio stream only when nearing completion (>75% played or 15s remaining)
-      if ((actual >= total * 0.75 || (total > 20 && actual >= total - 15)) && !this.hasPreloadedNextTrack) {
+      // Preload next track metadata and cover only when nearing completion (>85% played or 12s remaining)
+      if (total > 20 && (actual >= total * 0.85 || actual >= total - 12) && !this.hasPreloadedNextTrack && !this.isLiveStream()) {
         this.hasPreloadedNextTrack = true;
         this.preloadNextTrack();
       }
@@ -1081,13 +1080,6 @@ export class AudioService {
           detail?.reason,
           detail?.nodeName
         );
-      });
-
-      // Once the fastest node is resolved on cold start, prewarm the first wave track
-      window.addEventListener('recro:fastest-node-ready', () => {
-        if (!this.isPlaying()) {
-          this.prewarmSmartWaveStarter().catch(() => {});
-        }
       });
     }
   }
@@ -1666,6 +1658,9 @@ export class AudioService {
     }
 
     try {
+      this.audio.pause();
+    } catch {}
+    try {
       this.audio.currentTime = 0;
     } catch {}
 
@@ -1810,16 +1805,10 @@ export class AudioService {
     try {
       this.audio.pause();
       this.audio.currentTime = 0;
-      this.audio.src = '';
+      this.audio.removeAttribute('src');
+      this.audio.load();
     } catch {}
-    if (this.preloadAudio) {
-      try {
-        this.preloadAudio.pause();
-        this.preloadAudio.removeAttribute('src');
-        this.preloadAudio.load();
-      } catch {}
-    }
-    this.preloadedAudioUrl = null;
+    this.offlineService.revokeAllBlobUrls();
     this.lastPreloadedTrackId = null;
     this.preloadedNextTrack.set(null);
     this.isPlaying.set(false);
@@ -2251,28 +2240,6 @@ export class AudioService {
     this.queueIndex.set(0);
   }
 
-  private initPreloadAudio() {
-    if (this.preloadAudio || typeof document === 'undefined') return;
-    try {
-      this.preloadAudio = document.createElement('audio');
-      this.preloadAudio.preload = 'auto';
-      this.preloadAudio.muted = true;
-      this.preloadAudio.volume = 0;
-      this.preloadAudio.setAttribute('playsinline', 'true');
-      this.preloadAudio.setAttribute('webkit-playsinline', 'true');
-      this.preloadAudio.style.position = 'fixed';
-      this.preloadAudio.style.top = '-9999px';
-      this.preloadAudio.style.left = '-9999px';
-      this.preloadAudio.style.width = '1px';
-      this.preloadAudio.style.height = '1px';
-      this.preloadAudio.style.opacity = '0.01';
-      this.preloadAudio.style.pointerEvents = 'none';
-      if (document.body) {
-        document.body.appendChild(this.preloadAudio);
-      }
-    } catch {}
-  }
-
   formatStreamUrl(track: Track): string {
     let playUrl = (track.audioUrl || '').trim();
     if (playUrl.startsWith('blob:')) return playUrl;
@@ -2361,7 +2328,7 @@ export class AudioService {
     this.lastPreloadedTrackId = nextTrack.id;
     this.preloadedNextTrack.set(nextTrack);
 
-    // 1. Preload next track's cover image in background memory so when switched, it renders with 0ms delay!
+    // Preload next track's cover image in background memory so when switched, it renders with 0ms delay!
     if (typeof window !== 'undefined') {
       const coverUrl = this.libraryService.formatCoverUrl(nextTrack.coverUrl, nextTrack.title, nextTrack.artist);
       if (coverUrl) {
@@ -2369,36 +2336,6 @@ export class AudioService {
         preImg.decoding = 'async';
         preImg.src = coverUrl;
       }
-    }
-
-    // 2. Для оффлайн-трека: заранее подготавливаем и кэшируем Blob URL в памяти
-    if (this.offlineService.isTrackOffline(nextTrack.id)) {
-      this.offlineService.getOfflineBlobUrl(nextTrack.id).then((blobUrl) => {
-        if (blobUrl) {
-          this.initPreloadAudio();
-          if (this.preloadAudio && this.preloadedAudioUrl !== blobUrl) {
-            this.preloadedAudioUrl = blobUrl;
-            try {
-              this.preloadAudio.src = blobUrl;
-              this.preloadAudio.load();
-            } catch {}
-          }
-        }
-      }).catch(() => {});
-      return;
-    }
-
-    if (nextTrack.audioUrl.startsWith('blob:') || nextTrack.isLiveStream) return;
-
-    const targetUrl = this.formatStreamUrl(nextTrack);
-
-    // 3. Low priority prefetch to warm backend cache without opening a competing stream connection
-    if (targetUrl.includes('/api/stream')) {
-      const glue = targetUrl.includes('?') ? '&' : '?';
-      const prefetchUrl = `${targetUrl}${glue}prefetch=true`;
-      try {
-        fetch(prefetchUrl, { priority: 'low' as any }).catch(() => {});
-      } catch {}
     }
   }
 
@@ -2502,7 +2439,7 @@ export class AudioService {
         return null;
       }
 
-      // 3. Process / Pre-buffer the track so the user does not wait the first seconds!
+      // 3. Prepare starter track metadata without buffering heavy audio streams into RAM!
       let preparedStarter: Track = { ...starter };
 
       // Case A: Track is offline in IndexedDB
@@ -2510,34 +2447,6 @@ export class AudioService {
         const blobUrl = await this.offlineService.getOfflineBlobUrl(starter.id);
         if (blobUrl) {
           preparedStarter = { ...preparedStarter, audioUrl: blobUrl, isOffline: true };
-          this.initPreloadAudio();
-          if (this.preloadAudio && this.preloadedAudioUrl !== blobUrl) {
-            this.preloadedAudioUrl = blobUrl;
-            try {
-              this.preloadAudio.src = blobUrl;
-              this.preloadAudio.load();
-            } catch {}
-          }
-        }
-      } else if (!starter.audioUrl.startsWith('blob:') && !starter.isLiveStream) {
-        // Case B: Online stream track
-        const targetUrl = this.formatStreamUrl(starter);
-
-        // Low priority prefetch to warm backend FFmpeg transcode & disk cache
-        if (targetUrl.includes('/api/stream')) {
-          const glue = targetUrl.includes('?') ? '&' : '?';
-          try {
-            fetch(`${targetUrl}${glue}prefetch=true`, { priority: 'low' as any }).catch(() => {});
-          } catch {}
-
-          // Range request to warm first 384 KB in browser HTTP cache
-          try {
-            fetch(targetUrl, {
-              headers: { Range: 'bytes=0-393215' },
-              mode: 'cors',
-              priority: 'low' as any,
-            }).catch(() => {});
-          } catch {}
         }
       }
 
