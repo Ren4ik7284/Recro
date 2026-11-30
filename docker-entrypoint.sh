@@ -33,6 +33,63 @@ echo "[Entrypoint] Rust backend running successfully (PID $BACKEND_PID)."
     kill -TERM 1 2>/dev/null || exit 1
 ) &
 
+# Select Caddyfile: on Render/PaaS disable auto_https and bind directly to $PORT
+CADDY_CONFIG="/etc/caddy/Caddyfile"
+if [ -n "$RENDER" ] || [ -n "$RENDER_SERVICE_ID" ] || [ -n "$RAILWAY_ENVIRONMENT" ]; then
+    LISTEN_PORT="${PORT:-10000}"
+    CADDY_CONFIG="/tmp/Caddyfile.cloud"
+    cat > "$CADDY_CONFIG" <<EOF
+{
+    auto_https off
+    servers {
+        protocols h1 h2
+    }
+}
+
+(cors) {
+    @origin_present header Origin *
+    header @origin_present Access-Control-Allow-Origin "{header.Origin}"
+    header @origin_present Access-Control-Allow-Credentials "true"
+    header ?Access-Control-Allow-Origin "*"
+    header Access-Control-Allow-Methods "GET, POST, OPTIONS, PUT, DELETE, PATCH, HEAD"
+    header Access-Control-Allow-Headers "*"
+    header Access-Control-Expose-Headers "*"
+}
+
+:${LISTEN_PORT} {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8085 {
+            flush_interval -1
+        }
+    }
+
+    encode zstd gzip
+
+    handle_path /cache/* {
+        root * /var/www/recro/cache
+        import cors
+        header Cache-Control "public, max-age=604800, immutable"
+        file_server
+    }
+
+    handle {
+        root * /var/www/recro/frontend
+        import cors
+        try_files {path} {path}/ /index.html
+        @nocache path /index.html /sw.js /manifest.json /manifest.webmanifest /
+        header @nocache {
+            Cache-Control "no-cache, no-store, must-revalidate"
+            Pragma "no-cache"
+            Expires "0"
+        }
+        file_server {
+            precompressed gzip
+        }
+    }
+}
+EOF
+fi
+
 # Run Caddy in foreground on $PORT
-echo "[Entrypoint] Starting Caddy reverse proxy on port ${PORT:-10000}..."
-exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+echo "[Entrypoint] Starting Caddy reverse proxy on port ${PORT:-10000} (config: $CADDY_CONFIG)..."
+exec caddy run --config "$CADDY_CONFIG" --adapter caddyfile

@@ -237,16 +237,12 @@ export class LyricsService {
         } catch {}
       }
 
-      // 1. Регулярный фоновый таймер — обновляет время пока текст закрыт (RAF берёт управление когда открыт)
+      // 1. Фоновый таймер — обновляет время только при активном воспроизведении синхронизированного текста (RAF берёт управление когда открыт)
       this.updateIntervalId = setInterval(() => {
-        if (!this.isLyricsOpen()) {
-          if (this.audioService.isPlaying()) {
-            this.precisePlaybackTime.set(this.getSmoothedCurrentTime());
-          } else {
-            this.precisePlaybackTime.set(this.audioService.currentTime());
-          }
+        if (!this.isLyricsOpen() && this.audioService.isPlaying() && this.currentLyrics()?.isSynced) {
+          this.precisePlaybackTime.set(this.getSmoothedCurrentTime());
         }
-      }, 50);
+      }, 150);
 
       // 2. Реактивная мгновенная загрузка текста при смене трека (0мс задержки)
       effect(() => {

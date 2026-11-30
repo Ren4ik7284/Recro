@@ -335,6 +335,53 @@ static COVER_HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::Lazy
         .unwrap_or_default()
 });
 
+const MAX_COVER_CACHE_ITEMS: usize = 250;
+const MAX_COVER_CACHE_BYTES: usize = 24 * 1024 * 1024;
+const MAX_CACHEABLE_COVER_BYTES: usize = 1024 * 1024;
+
+fn insert_cover_cache_map(
+    cover_cache: &crate::CoverCache,
+    key: String,
+    bytes: Bytes,
+    ct: HeaderValue,
+) {
+    if bytes.is_empty() || bytes.len() > MAX_CACHEABLE_COVER_BYTES {
+        return;
+    }
+    if let Ok(mut guard) = cover_cache.lock() {
+        let now = Instant::now();
+        let max_age = Duration::from_secs(86400);
+        guard.retain(|_, (_, _, cached_at)| now.duration_since(*cached_at) < max_age);
+
+        let mut total_bytes: usize = guard.values().map(|(b, _, _)| b.len()).sum();
+        while guard.len() >= MAX_COVER_CACHE_ITEMS || total_bytes + bytes.len() > MAX_COVER_CACHE_BYTES {
+            if let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, (_, _, at))| *at)
+                .map(|(k, _)| k.clone())
+            {
+                if let Some((removed, _, _)) = guard.remove(&oldest_key) {
+                    total_bytes = total_bytes.saturating_sub(removed.len());
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        guard.insert(key, (bytes, ct, now));
+    }
+}
+
+fn insert_cover_cache(
+    state: &BackendState,
+    key: String,
+    bytes: Bytes,
+    ct: HeaderValue,
+) {
+    insert_cover_cache_map(&state.cover_cache, key, bytes, ct);
+}
+
 pub async fn proxy_cover(
     State(state): State<BackendState>,
     Query(params): Query<CoverParams>,
@@ -430,18 +477,8 @@ pub async fn proxy_cover(
                                     let valid_ct = HeaderValue::from_str(&content_type)
                                         .unwrap_or_else(|_| HeaderValue::from_static("image/jpeg"));
 
-                                    // Store in RAM cache with LRU / TTL eviction protection
-                                    if let Ok(mut guard) = state.cover_cache.lock() {
-                                        if guard.len() > 600 {
-                                            let now = Instant::now();
-                                            let max_age = Duration::from_secs(86400 * 3);
-                                            guard.retain(|_, (_, _, cached_at)| now.duration_since(*cached_at) < max_age);
-                                            if guard.len() > 800 {
-                                                guard.clear();
-                                            }
-                                        }
-                                        guard.insert(cache_key.clone(), (bytes.clone(), valid_ct.clone(), Instant::now()));
-                                    }
+                                    // Store in RAM cache with LRU / TTL / byte-budget eviction protection
+                                    insert_cover_cache(&state, cache_key.clone(), bytes.clone(), valid_ct.clone());
 
                                     let mut res_headers = HeaderMap::new();
                                     res_headers.insert(header::CONTENT_TYPE, valid_ct);
@@ -467,17 +504,7 @@ pub async fn proxy_cover(
     let svg_bytes = Bytes::from(svg);
     let svg_ct = HeaderValue::from_static("image/svg+xml; charset=utf-8");
 
-    if let Ok(mut guard) = state.cover_cache.lock() {
-        if guard.len() > 600 {
-            let now = Instant::now();
-            let max_age = Duration::from_secs(86400 * 3);
-            guard.retain(|_, (_, _, cached_at)| now.duration_since(*cached_at) < max_age);
-            if guard.len() > 800 {
-                guard.clear();
-            }
-        }
-        guard.insert(cache_key, (svg_bytes.clone(), svg_ct.clone(), Instant::now()));
-    }
+    insert_cover_cache(&state, cache_key, svg_bytes.clone(), svg_ct.clone());
 
     let mut res_headers = HeaderMap::new();
     res_headers.insert(header::CONTENT_TYPE, svg_ct);
@@ -487,4 +514,33 @@ pub async fn proxy_cover(
     );
 
     Ok((StatusCode::OK, res_headers, svg_bytes).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn test_cover_cache_enforces_item_and_byte_limits() {
+        let cache: crate::CoverCache = Arc::new(Mutex::new(HashMap::new()));
+        let ct = HeaderValue::from_static("image/jpeg");
+
+        // Oversized (> 1 MB) item must not be cached in RAM
+        let huge = Bytes::from(vec![1u8; MAX_CACHEABLE_COVER_BYTES + 10]);
+        insert_cover_cache_map(&cache, "huge".to_string(), huge, ct.clone());
+        assert_eq!(cache.lock().unwrap().len(), 0);
+
+        // Insert 30 items * 1 MB => byte limit (24 MB) keeps <= 24 items
+        for i in 0..30 {
+            let chunk = Bytes::from(vec![2u8; MAX_CACHEABLE_COVER_BYTES]);
+            insert_cover_cache_map(&cache, format!("k{}", i), chunk, ct.clone());
+        }
+        let guard = cache.lock().unwrap();
+        let total: usize = guard.values().map(|(b, _, _)| b.len()).sum();
+        assert!(total <= MAX_COVER_CACHE_BYTES);
+        assert!(guard.len() <= MAX_COVER_CACHE_ITEMS);
+        assert!(guard.contains_key("k29"));
+    }
 }

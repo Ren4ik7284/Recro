@@ -22,9 +22,10 @@ fn get_backgrounds_dir() -> PathBuf {
 }
 
 pub async fn upload_background(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
+    const MAX_BG_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
     let bg_dir = get_backgrounds_dir();
     let _ = fs::create_dir_all(&bg_dir).await;
 
@@ -40,6 +41,12 @@ pub async fn upload_background(
             content_type = ct.to_string();
         }
         if let Ok(data) = field.bytes().await {
+            if data.len() > MAX_BG_UPLOAD_BYTES {
+                return Err((
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    Json(json!({ "error": "Background file exceeds 25 MB limit" })),
+                ));
+            }
             uploaded_bytes = Some(data.to_vec());
             break;
         }
@@ -78,8 +85,25 @@ pub async fn upload_background(
         let out_filename = format!("{}.mp4", file_id);
         let out_path = bg_dir.join(&out_filename);
 
+        let _permit = match tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            state.heavy_process_semaphore.acquire(),
+        )
+        .await
+        {
+            Ok(Ok(p)) => p,
+            _ => {
+                let _ = fs::remove_file(&tmp_input).await;
+                return Err((
+                    StatusCode::TOO_MANY_REQUESTS,
+                    Json(json!({ "error": "Server is busy processing media" })),
+                ));
+            }
+        };
+
         eprintln!("[BG_UPLOAD] Compressing video/gif to {}", out_path.display());
         let mut cmd = Command::new("ffmpeg");
+        cmd.kill_on_drop(true);
         cmd.args([
             "-y",
             "-i",
@@ -90,6 +114,8 @@ pub async fn upload_background(
             "26",
             "-preset",
             "fast",
+            "-threads",
+            "1",
             "-pix_fmt",
             "yuv420p",
             "-vf",
@@ -102,12 +128,16 @@ pub async fn upload_background(
         cmd.stdout(Stdio::null());
         cmd.stderr(Stdio::null());
 
-        let success = match cmd.status().await {
-            Ok(status) => status.success(),
-            Err(e) => {
-                eprintln!("[BG_UPLOAD] ffmpeg spawn failed: {}", e);
-                false
+        let success = if let Ok(mut child) = cmd.spawn() {
+            match tokio::time::timeout(std::time::Duration::from_secs(120), child.wait()).await {
+                Ok(Ok(status)) => status.success(),
+                _ => {
+                    let _ = child.kill().await;
+                    false
+                }
             }
+        } else {
+            false
         };
 
         let _ = fs::remove_file(&tmp_input).await;

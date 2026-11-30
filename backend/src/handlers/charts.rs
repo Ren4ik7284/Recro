@@ -4,10 +4,11 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path as StdPath, PathBuf};
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
@@ -60,10 +61,14 @@ static CHARTS_CACHE: LazyLock<RwLock<HashMap<String, (ChartDetail, Instant)>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 static POPULAR_ALBUMS_CACHE: LazyLock<RwLock<Option<(Vec<ReleaseItem>, Instant)>>> =
     LazyLock::new(|| RwLock::new(None));
+static IN_FLIGHT_CHARTS: LazyLock<Mutex<HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+static IS_REFRESHING_ALBUMS: AtomicBool = AtomicBool::new(false);
 
 static CHARTS_HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(5))
         .pool_idle_timeout(Duration::from_secs(90))
         .pool_max_idle_per_host(10)
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
@@ -337,19 +342,28 @@ pub async fn get_or_update_chart(chart_id: &str) -> Option<ChartDetail> {
                 guard.insert(chart_id.to_string(), (detail.clone(), Instant::now()));
             }
 
-            // Spawn background refresh task (Stale-While-Revalidate)
-            let cid = chart_id.to_string();
-            let b_url = base_url.clone();
-            tokio::spawn(async move {
-                if let Ok(tracks) = fetch_chart_tracks(&cid, &b_url).await {
-                    if !tracks.is_empty() {
-                        let updated_detail = build_chart_detail(&cid, tracks);
-                        save_chart_to_disk(&updated_detail);
-                        let mut guard = CHARTS_CACHE.write().await;
-                        guard.insert(cid, (updated_detail, Instant::now()));
+            // Spawn background refresh task (Stale-While-Revalidate) with deduplication
+            let should_spawn = IN_FLIGHT_CHARTS
+                .lock()
+                .map(|mut s| s.insert(chart_id.to_string()))
+                .unwrap_or(false);
+            if should_spawn {
+                let cid = chart_id.to_string();
+                let b_url = base_url.clone();
+                tokio::spawn(async move {
+                    if let Ok(tracks) = fetch_chart_tracks(&cid, &b_url).await {
+                        if !tracks.is_empty() {
+                            let updated_detail = build_chart_detail(&cid, tracks);
+                            save_chart_to_disk(&updated_detail);
+                            let mut guard = CHARTS_CACHE.write().await;
+                            guard.insert(cid.clone(), (updated_detail, Instant::now()));
+                        }
                     }
-                }
-            });
+                    if let Ok(mut s) = IN_FLIGHT_CHARTS.lock() {
+                        s.remove(&cid);
+                    }
+                });
+            }
         }
 
         return Some(detail.clone());
@@ -541,19 +555,25 @@ pub async fn get_or_update_popular_albums(base_url: &str) -> Vec<ReleaseItem> {
                     let mut guard = POPULAR_ALBUMS_CACHE.write().await;
                     *guard = Some((albums.clone(), Instant::now()));
 
-                    // Background refresh if expired
-                    let b_url = base_url.to_string();
-                    tokio::spawn(async move {
-                        let fresh = fetch_popular_albums_online(&b_url).await;
-                        if !fresh.is_empty() {
-                            let p = get_charts_cache_dir().join("popular_albums.json");
-                            if let Ok(json) = serde_json::to_string(&fresh) {
-                                let _ = fs::write(p, json);
+                    // Background refresh if expired (deduplicated)
+                    if IS_REFRESHING_ALBUMS
+                        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                        .is_ok()
+                    {
+                        let b_url = base_url.to_string();
+                        tokio::spawn(async move {
+                            let fresh = fetch_popular_albums_online(&b_url).await;
+                            if !fresh.is_empty() {
+                                let p = get_charts_cache_dir().join("popular_albums.json");
+                                if let Ok(json) = serde_json::to_string(&fresh) {
+                                    let _ = fs::write(p, json);
+                                }
+                                let mut g = POPULAR_ALBUMS_CACHE.write().await;
+                                *g = Some((fresh, Instant::now()));
                             }
-                            let mut g = POPULAR_ALBUMS_CACHE.write().await;
-                            *g = Some((fresh, Instant::now()));
-                        }
-                    });
+                            IS_REFRESHING_ALBUMS.store(false, Ordering::SeqCst);
+                        });
+                    }
 
                     return albums;
                 }
@@ -581,28 +601,41 @@ pub async fn get_home_explore(
 ) -> Result<Json<HomeExploreData>, StatusCode> {
     let base_url = get_base_url();
 
-    // 1. Popular tracks: 80% Spotify global hits + Russian Top hits + SoundCloud viral
-    let global_tracks = get_or_update_chart("global-top").await.map(|c| c.tracks).unwrap_or_default();
-    let ru_tracks = get_or_update_chart("ru-top").await.map(|c| c.tracks).unwrap_or_default();
-    let sc_tracks = get_or_update_chart("soundcloud-top").await.map(|c| c.tracks).unwrap_or_default();
+    // Fetch all explore sections concurrently with a bounded deadline so blocked upstream
+    // sources never stall cold-start responses past the browser timeout
+    let (global_res, ru_res, sc_res, viral_res, albums_res, artists_res) = tokio::time::timeout(
+        Duration::from_secs(6),
+        async {
+            tokio::join!(
+                get_or_update_chart("global-top"),
+                get_or_update_chart("ru-top"),
+                get_or_update_chart("soundcloud-top"),
+                get_or_update_chart("viral-trends"),
+                get_or_update_popular_albums(&base_url),
+                crate::spotify_charts::get_cached_spotify_top_artists(false)
+            )
+        },
+    )
+    .await
+    .unwrap_or_else(|_| (None, None, None, None, Vec::new(), Vec::new()));
 
     let mut popular_tracks = Vec::new();
-    popular_tracks.extend(global_tracks.into_iter().take(14));
-    popular_tracks.extend(ru_tracks.into_iter().take(5));
-    popular_tracks.extend(sc_tracks.into_iter().take(5));
+    if let Some(ref c) = global_res {
+        popular_tracks.extend(c.tracks.iter().take(14).cloned());
+    }
+    if let Some(ref c) = ru_res {
+        popular_tracks.extend(c.tracks.iter().take(5).cloned());
+    }
+    if let Some(ref c) = sc_res {
+        popular_tracks.extend(c.tracks.iter().take(5).cloned());
+    }
 
-    // 2. Popular artists: 100% Spotify top artists
-    let mut popular_artists = crate::spotify_charts::get_cached_spotify_top_artists(false).await;
+    let mut popular_artists = artists_res;
     popular_artists.truncate(10);
 
-    // 3. Popular albums: 80% Global/Spotify + 20% Russian
-    let popular_albums = get_or_update_popular_albums(&base_url).await;
-
-    // 4. Featured Charts: 4 primary curated categories
-    let chart_ids = ["global-top", "ru-top", "soundcloud-top", "viral-trends"];
     let mut charts = Vec::new();
-    for cid in chart_ids {
-        if let Some(detail) = get_or_update_chart(cid).await {
+    for detail_opt in [global_res, ru_res, sc_res, viral_res] {
+        if let Some(detail) = detail_opt {
             charts.push(ChartSummary {
                 id: detail.id,
                 title: detail.title,
@@ -617,7 +650,7 @@ pub async fn get_home_explore(
     Ok(Json(HomeExploreData {
         popular_tracks,
         popular_artists,
-        popular_albums,
+        popular_albums: albums_res,
         charts,
     }))
 }

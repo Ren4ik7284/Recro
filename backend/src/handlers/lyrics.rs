@@ -1209,15 +1209,23 @@ async fn fetch_lyrics_ovh(
 
 fn insert_lyrics_cache(state: &AppState, key: String, resp: LyricsResponse) {
     if let Ok(mut cache) = state.lyrics_cache.lock() {
-        if cache.len() > 1000 {
-            let now = Instant::now();
-            let max_age = std::time::Duration::from_secs(86400 * 2);
+        let now = Instant::now();
+        let max_age = std::time::Duration::from_secs(86400);
+        if cache.len() >= 300 {
             cache.retain(|_, (_, cached_at)| now.duration_since(*cached_at) < max_age);
-            if cache.len() > 1500 {
-                cache.clear();
+        }
+        while cache.len() >= 300 {
+            if let Some(oldest_key) = cache
+                .iter()
+                .min_by_key(|(_, (_, at))| *at)
+                .map(|(k, _)| k.clone())
+            {
+                cache.remove(&oldest_key);
+            } else {
+                break;
             }
         }
-        cache.insert(key, (resp, Instant::now()));
+        cache.insert(key, (resp, now));
     }
 }
 

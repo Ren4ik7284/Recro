@@ -218,6 +218,7 @@ pub async fn extract_info(
         let single_url = format!("https://www.youtube.com/watch?v={}", vid);
         let mut single_cmd = Command::new(&yt_cmd);
         apply_yt_dlp_common_args(&mut single_cmd);
+        single_cmd.kill_on_drop(true);
         single_cmd.args([
             &single_url,
             "--dump-json",
@@ -226,9 +227,27 @@ pub async fn extract_info(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
 
-        if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(10), single_cmd.output()).await {
-            if out.status.success() {
-                if let Ok(item) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+        if let Ok(mut child) = single_cmd.spawn() {
+            let stdout_opt = child.stdout.take();
+            let read_future = async {
+                let mut buf = Vec::new();
+                if let Some(mut stdout) = stdout_opt {
+                    use tokio::io::AsyncReadExt;
+                    let _ = stdout.read_to_end(&mut buf).await;
+                }
+                let status = child.wait().await;
+                (status, buf)
+            };
+            let json_bytes = match tokio::time::timeout(Duration::from_secs(10), read_future).await {
+                Ok((Ok(st), buf)) if st.success() => Some(buf),
+                Ok(_) => None,
+                Err(_) => {
+                    let _ = child.kill().await;
+                    None
+                }
+            };
+            if let Some(bytes) = json_bytes {
+                if let Ok(item) = serde_json::from_slice::<serde_json::Value>(&bytes) {
                     main_video = parse_track_json(&item, &base_url);
 
                     if let Some(chapters) = item["chapters"].as_array() {
@@ -280,6 +299,7 @@ pub async fn extract_info(
 
     let mut cmd = Command::new(&yt_cmd);
     apply_yt_dlp_common_args(&mut cmd);
+    cmd.kill_on_drop(true);
     cmd.args([
         "--dump-json",
         "--flat-playlist",
@@ -311,7 +331,12 @@ pub async fn extract_info(
                     }
                 }
             };
-            let _ = tokio::time::timeout(Duration::from_secs(25), read_task).await;
+            if tokio::time::timeout(Duration::from_secs(25), read_task).await.is_err() {
+                let _ = child.kill().await;
+            } else {
+                let _ = child.kill().await;
+            }
+        } else {
             let _ = child.kill().await;
         }
     }
@@ -494,14 +519,22 @@ fn insert_search_cache(
     tracks: Vec<SearchTrack>,
 ) {
     if let Ok(mut guard) = state.search_cache.lock() {
-        if guard.len() > 1000 {
-            let now = std::time::Instant::now();
-            guard.retain(|_, (_, cached_at)| now.duration_since(*cached_at) < Duration::from_secs(7200));
-            if guard.len() > 1500 {
-                guard.clear();
+        let now = std::time::Instant::now();
+        if guard.len() >= 250 {
+            guard.retain(|_, (_, cached_at)| now.duration_since(*cached_at) < Duration::from_secs(3600));
+        }
+        while guard.len() >= 250 {
+            if let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, (_, at))| *at)
+                .map(|(k, _)| k.clone())
+            {
+                guard.remove(&oldest_key);
+            } else {
+                break;
             }
         }
-        guard.insert(key, (tracks, std::time::Instant::now()));
+        guard.insert(key, (tracks, now));
     }
 }
 

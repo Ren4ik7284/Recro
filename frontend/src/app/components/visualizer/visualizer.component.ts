@@ -43,6 +43,7 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('visCanvas') canvasRef!: ElementRef<HTMLCanvasElement>;
   @ViewChild('visualizerContainer') containerRef?: ElementRef<HTMLDivElement>;
   @ViewChild('visLyricsBox') visLyricsBox?: ElementRef<HTMLDivElement>;
+  @ViewChild('circleCenterArt') circleCenterArtRef?: ElementRef<HTMLDivElement>;
 
   readonly visualType = signal<VisualizerType>('bars');
   readonly colorTheme = signal<VisualizerTheme>('album');
@@ -50,6 +51,7 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly isFullscreen = signal<boolean>(false);
   readonly circleDiameter = signal<number>(220);
   readonly circleScale = signal<number>(1);
+  private colorImg: HTMLImageElement | null = null;
 
   // Динамически извлекаемый доминирующий цвет альбома
   readonly albumColor = signal<{ primary: string; secondary: string; glow: string; peak: string }>({
@@ -113,6 +115,12 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy() {
     this.stopRenderLoop();
+    if (this.colorImg) {
+      this.colorImg.onload = null;
+      this.colorImg.onerror = null;
+      this.colorImg.src = '';
+      this.colorImg = null;
+    }
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
     }
@@ -179,17 +187,30 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!track || typeof window === 'undefined') return;
     this.lastTrackId = track.id;
 
+    if (this.colorImg) {
+      this.colorImg.onload = null;
+      this.colorImg.onerror = null;
+      this.colorImg.src = '';
+      this.colorImg = null;
+    }
+
     if (!track.coverUrl) {
       this.albumColor.set(this.generatePaletteFromText(track.title, track.artist));
       return;
     }
 
     const img = new Image();
+    this.colorImg = img;
     img.crossOrigin = 'Anonymous';
     img.onerror = () => {
+      if (this.colorImg === img) {
+        this.colorImg = null;
+      }
       this.albumColor.set(this.generatePaletteFromText(track.title, track.artist));
     };
     img.onload = () => {
+      if (this.colorImg !== img) return;
+      this.colorImg = null;
       try {
         const cvs = document.createElement('canvas');
         cvs.width = 24;
@@ -310,7 +331,10 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     if (typeof document !== 'undefined' && document.hidden) return;
     if (this.mode() === 'full' && !this.audioService.isVisualizerOpen()) return;
 
-    const render = () => {
+    const frameInterval = this.mode() === 'mini' ? 1000 / 30 : 0;
+    let lastDrawTime = 0;
+
+    const render = (now: number) => {
       if (typeof document !== 'undefined' && document.hidden) {
         this.stopRenderLoop();
         return;
@@ -320,7 +344,10 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
         return;
       }
 
-      this.draw();
+      if (frameInterval === 0 || now - lastDrawTime >= frameInterval) {
+        lastDrawTime = now;
+        this.draw();
+      }
 
       if (!this.audioService.isPlaying()) {
         this.stopRenderLoop();
@@ -657,7 +684,12 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
       this.circleDiameter.set(diameter);
     }
     const scale = 1 + (this.smoothedPulse / baseRadius) * 0.5;
-    this.circleScale.set(scale);
+    const centerEl = this.circleCenterArtRef?.nativeElement;
+    if (centerEl) {
+      centerEl.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
+    } else {
+      this.circleScale.set(scale);
+    }
 
     ctx.save();
     ctx.translate(centerX, centerY);

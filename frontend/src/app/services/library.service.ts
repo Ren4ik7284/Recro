@@ -364,10 +364,6 @@ export class LibraryService implements OnDestroy {
           }
         });
       }, 0);
-
-      window.addEventListener('online', () => {
-        this.checkBackendHealth(true);
-      });
     } else {
       this.checkBackendHealth(true).then(() => {
         this.syncWithBackendOnStartup();
@@ -406,6 +402,28 @@ export class LibraryService implements OnDestroy {
 
   private lastFullClusterProbeTime = 0;
 
+  private lastClusterDownAt = 0;
+  private readonly CLUSTER_DOWN_COOLDOWN_MS = 15_000;
+  private sseRetryCount = 0;
+
+  isClusterInOfflineCooldown(): boolean {
+    return this.lastClusterDownAt > 0 && (Date.now() - this.lastClusterDownAt) < this.CLUSTER_DOWN_COOLDOWN_MS;
+  }
+
+  private scheduleSseReconnect() {
+    if (this.sseReconnectTimeout) clearTimeout(this.sseReconnectTimeout);
+    const delayMs = Math.min(60_000, 4000 * Math.pow(2, Math.min(this.sseRetryCount, 4)));
+    this.sseReconnectTimeout = setTimeout(() => {
+      if (!this.authService.isAuthenticated()) return;
+      if (this.isClusterInOfflineCooldown()) {
+        this.sseRetryCount++;
+        this.scheduleSseReconnect();
+        return;
+      }
+      this.connectRealtimeSync();
+    }, delayMs);
+  }
+
   private startRealtimeClusterMonitor() {
     if (typeof window === 'undefined') return;
     if (this.edgeNodeMonitorInterval) clearInterval(this.edgeNodeMonitorInterval);
@@ -413,6 +431,7 @@ export class LibraryService implements OnDestroy {
     // Фоновый сторож кластера в реальном времени (каждые 20 секунд):
     // Автоматически переключает между Москвой и Франкфуртом при включении/выключении VPN на лету!
     this.edgeNodeMonitorInterval = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         await this.checkBackendHealth(true);
       } catch {}
@@ -421,6 +440,8 @@ export class LibraryService implements OnDestroy {
     // Мгновенные триггеры при изменении состояния сети (VPN toggle, смена интерфейса, возврат во вкладку):
     const handleNetworkStateChange = () => {
       console.log('[Cluster] Network state change event detected. Probing cluster in real-time...');
+      this.lastClusterDownAt = 0;
+      this.sseRetryCount = 0;
       this.checkBackendHealth(true);
     };
 
@@ -446,6 +467,10 @@ export class LibraryService implements OnDestroy {
       this.eventSource = null;
     }
     if (!this.authService.isAuthenticated()) return;
+    if (!this.isBackendOnline() && this.isClusterInOfflineCooldown()) {
+      this.scheduleSseReconnect();
+      return;
+    }
 
     const token = this.authService.getAuthToken();
     const backendUrl = this.getBackendUrl();
@@ -459,14 +484,14 @@ export class LibraryService implements OnDestroy {
           console.warn('[SSE] EventSource connection stalled, retrying...');
           this.eventSource.close();
           this.eventSource = null;
-          if (this.authService.isAuthenticated()) {
-            this.failoverBackend();
-          }
+          this.sseRetryCount++;
+          this.scheduleSseReconnect();
         }
       }, 5000);
 
       this.eventSource.onopen = () => {
         clearTimeout(connTimer);
+        this.sseRetryCount = 0;
       };
 
       this.eventSource.addEventListener('library_updated', () => {
@@ -485,12 +510,8 @@ export class LibraryService implements OnDestroy {
           this.eventSource.close();
           this.eventSource = null;
         }
-        if (this.sseReconnectTimeout) clearTimeout(this.sseReconnectTimeout);
-        this.sseReconnectTimeout = setTimeout(() => {
-          if (this.authService.isAuthenticated()) {
-            this.connectRealtimeSync();
-          }
-        }, 4000);
+        this.sseRetryCount++;
+        this.scheduleSseReconnect();
       };
     } catch (e) {
       console.warn('Real-time sync SSE failed to connect:', e);
@@ -725,6 +746,8 @@ export class LibraryService implements OnDestroy {
     const previous = this.activeBackendUrl;
     const isFirstRun = !previous;
     const hasChanged = Boolean(previous && previous !== winner);
+    const isFailureFallback = reason === 'fallback_error';
+    const isManualFailover = reason === 'manual_failover';
 
     this.activeBackendUrl = winner;
     this.activeBackendUrlSignal.set(winner);
@@ -732,25 +755,36 @@ export class LibraryService implements OnDestroy {
       localStorage.setItem('recro_fastest_backend', winner);
     } catch {}
 
-    this.isBackendOnline.set(typeof navigator !== 'undefined' ? navigator.onLine : true);
-    this.isMonoblockOnline.set(winner === MONOBLOCK_NODE);
+    if (isFailureFallback) {
+      this.isBackendOnline.set(false);
+      this.isMonoblockOnline.set(false);
+    } else {
+      this.isBackendOnline.set(typeof navigator !== 'undefined' ? navigator.onLine : true);
+      this.isMonoblockOnline.set(winner === MONOBLOCK_NODE);
+    }
     this.authService.setActiveBackendUrl(winner);
-    this.authService.verifyRemoteSession(winner);
+
+    if (!isFailureFallback && !isManualFailover && (hasChanged || (isFirstRun && (this.authService.isAuthenticated() || Boolean(this.authService.getAuthToken()))))) {
+      this.authService.verifyRemoteSession(winner);
+    }
 
     if (hasChanged) {
       console.log(`[Cluster] Real-time failover executed: ${previous} -> ${winner} (reason: ${reason})`);
       this.coverUrlCache.clear();
-      this.connectRealtimeSync();
 
-      const currentTracks = this.tracks();
-      if (currentTracks.length > 0) {
-        this.tracks.set(this.sanitizeTracks(currentTracks));
+      if (!isFailureFallback && !isManualFailover) {
+        this.connectRealtimeSync();
+
+        const currentTracks = this.tracks();
+        if (currentTracks.length > 0) {
+          this.tracks.set(this.sanitizeTracks(currentTracks));
+        }
+
+        this.syncWithBackendOnStartup(true).catch(() => {});
       }
 
-      this.syncWithBackendOnStartup(true).catch(() => {});
-
-      const nodeName = getNodeDisplayName(winner);
-      if (typeof window !== 'undefined') {
+      if (!isFailureFallback && typeof window !== 'undefined') {
+        const nodeName = getNodeDisplayName(winner);
         window.dispatchEvent(
           new CustomEvent('recro:cluster-failover', {
             detail: {
@@ -762,7 +796,7 @@ export class LibraryService implements OnDestroy {
           })
         );
       }
-    } else if (isFirstRun) {
+    } else if (isFirstRun && !isFailureFallback) {
       this.connectRealtimeSync();
     }
 
@@ -770,8 +804,11 @@ export class LibraryService implements OnDestroy {
   }
 
   checkBackendHealth(force = false): Promise<string> {
-    if (this.activeHealthCheckPromise && !force) {
+    if (this.activeHealthCheckPromise) {
       return this.activeHealthCheckPromise;
+    }
+    if (this.isClusterInOfflineCooldown()) {
+      return Promise.resolve(this.getBackendUrl());
     }
 
     this.activeHealthCheckPromise = (async () => {
@@ -785,6 +822,7 @@ export class LibraryService implements OnDestroy {
               cache: 'no-store',
             });
             if (currentPing.ok) {
+              this.lastClusterDownAt = 0;
               return current;
             }
           } catch {}
@@ -832,6 +870,7 @@ export class LibraryService implements OnDestroy {
           throw new Error('All cluster nodes unreachable');
         }
 
+        this.lastClusterDownAt = 0;
         let winner = successful[0].url;
 
         // Если разница в задержке минимальна (<= 25мс) и среди ответивших есть узел того же источника (same-origin):
@@ -845,6 +884,7 @@ export class LibraryService implements OnDestroy {
         this.applyClusterNode(winner, force ? 'forced_probe' : 'fast_race');
         return winner;
       } catch (e) {
+        this.lastClusterDownAt = Date.now();
         console.warn('[Cluster] Parallel health race failed, falling back to Moscow:', e);
         const fallback = MOSCOW_NODE;
         this.applyClusterNode(fallback, 'fallback_error');
@@ -857,46 +897,15 @@ export class LibraryService implements OnDestroy {
     return this.activeHealthCheckPromise;
   }
 
-  async fetchWithClusterFailover(path: string, init?: RequestInit, timeoutMs = 3500): Promise<Response> {
-    const cluster = getClusterCandidates().filter((u) => !u.includes('vercel.app'));
-    const current = this.getBackendUrl();
-    const ordered = [current, ...cluster.filter((c) => c !== current)];
-
-    let lastError: any = null;
-    let attemptIndex = 0;
-    for (const baseUrl of ordered) {
-      if (baseUrl.includes('node-home') && !this.isMonoblockOnline()) {
-        continue;
-      }
-      attemptIndex++;
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      try {
-        const url = path.startsWith('http') ? path : `${baseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
-        const controller = new AbortController();
-        const effectiveTimeout = baseUrl.includes('node-home') ? 1000 : timeoutMs;
-        timer = setTimeout(() => controller.abort(), effectiveTimeout);
-
-        const res = await fetch(url, { ...init, signal: controller.signal });
-        if (timer) clearTimeout(timer);
-
-        if (res.ok) {
-          if (this.activeBackendUrl !== baseUrl) {
-            this.applyClusterNode(baseUrl, 'failover_request');
-          }
-          return res;
-        }
-      } catch (err) {
-        if (timer) clearTimeout(timer);
-        lastError = err;
-        if (attemptIndex === 1) {
-          this.checkBackendHealth(true).catch(() => {});
-        }
-      }
+  private async executeClusterRequest<T>(
+    path: string,
+    init: RequestInit | undefined,
+    timeoutMs: number,
+    parseJson: boolean
+  ): Promise<T> {
+    if (!path.includes('/api/health') && this.isClusterInOfflineCooldown()) {
+      throw new Error(`All cluster nodes unreachable (cooldown) for ${path}`);
     }
-    throw lastError || new Error(`All cluster nodes failed for ${path}`);
-  }
-
-  async fetchJsonWithClusterFailover<T = any>(path: string, init?: RequestInit, timeoutMs = 3500): Promise<T> {
     const cluster = getClusterCandidates().filter((u) => !u.includes('vercel.app'));
     const current = this.getBackendUrl();
     const ordered = [current, ...cluster.filter((c) => c !== current)];
@@ -916,19 +925,23 @@ export class LibraryService implements OnDestroy {
         timer = setTimeout(() => controller.abort(), effectiveTimeout);
 
         const res = await fetch(url, { ...init, signal: controller.signal });
-        if (res.status === 401) {
+        if (parseJson && res.status === 401) {
           if (timer) clearTimeout(timer);
           throw new Error('UNAUTHORIZED_401');
         }
         if (res.ok) {
-          const data = await res.json();
+          const payload = parseJson ? await res.json() : res;
           if (timer) clearTimeout(timer);
+          this.lastClusterDownAt = 0;
           if (this.activeBackendUrl !== baseUrl) {
             this.applyClusterNode(baseUrl, 'failover_request');
           }
-          return data as T;
+          return payload as T;
         }
         if (timer) clearTimeout(timer);
+        if (!parseJson) {
+          return res as unknown as T;
+        }
         throw new Error(`HTTP ${res.status}`);
       } catch (err: any) {
         if (timer) clearTimeout(timer);
@@ -936,13 +949,25 @@ export class LibraryService implements OnDestroy {
           throw err;
         }
         lastError = err;
-        console.warn(`[Cluster] Request to ${baseUrl}${path} failed/stalled:`, err?.message || err);
-        if (attemptIndex === 1) {
+        if (parseJson) {
+          console.warn(`[Cluster] Request to ${baseUrl}${path} failed/stalled:`, err?.message || err);
+        }
+        if (attemptIndex === 1 && !this.isClusterInOfflineCooldown()) {
           this.checkBackendHealth(true).catch(() => {});
         }
       }
     }
+    this.lastClusterDownAt = Date.now();
+    this.isBackendOnline.set(false);
     throw lastError || new Error(`All cluster nodes failed for ${path}`);
+  }
+
+  async fetchWithClusterFailover(path: string, init?: RequestInit, timeoutMs = 3500): Promise<Response> {
+    return this.executeClusterRequest<Response>(path, init, timeoutMs, false);
+  }
+
+  async fetchJsonWithClusterFailover<T = any>(path: string, init?: RequestInit, timeoutMs = 3500): Promise<T> {
+    return this.executeClusterRequest<T>(path, init, timeoutMs, true);
   }
 
   async failoverBackend(): Promise<string> {
@@ -1315,7 +1340,7 @@ export class LibraryService implements OnDestroy {
   }
 
   async syncAllWithBackend(forceCloud = false): Promise<void> {
-    if (!this.authService.isAuthenticated()) return;
+    if (!this.isBackendOnline() || !this.authService.isAuthenticated()) return;
     const backendUrl = this.getBackendUrl();
     await Promise.allSettled([
       this.syncWithBackendOnStartup(forceCloud),
@@ -2615,7 +2640,7 @@ export class LibraryService implements OnDestroy {
 
   async getHomeExplore(): Promise<HomeExploreData | null> {
     try {
-      const res = await this.fetchWithClusterFailover('/api/home', undefined, 4000);
+      const res = await this.fetchWithClusterFailover('/api/home', undefined, 6500);
       if (!res.ok) return null;
       const data = await res.json();
       try {

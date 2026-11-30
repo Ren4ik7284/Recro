@@ -2,6 +2,7 @@ use crate::models::ChartArtist;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
@@ -10,6 +11,7 @@ static CHARTS_CACHE: LazyLock<RwLock<Option<Vec<ChartArtist>>>> =
     LazyLock::new(|| RwLock::new(None));
 static LAST_FETCH: LazyLock<RwLock<Option<Instant>>> =
     LazyLock::new(|| RwLock::new(None));
+static IS_UPDATING: AtomicBool = AtomicBool::new(false);
 
 const CACHE_TTL_SECS: u64 = 6 * 3600; // 6 hours
 
@@ -284,6 +286,20 @@ pub fn get_fallback_artists() -> Vec<ChartArtist> {
 }
 
 pub async fn update_spotify_charts() -> Result<Vec<ChartArtist>, String> {
+    if IS_UPDATING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(Vec::new());
+    }
+    struct ResetUpdating;
+    impl Drop for ResetUpdating {
+        fn drop(&mut self) {
+            IS_UPDATING.store(false, Ordering::SeqCst);
+        }
+    }
+    let _guard = ResetUpdating;
+
     println!("[SpotifyCharts] Fetching latest daily chart from Kworb...");
 
     let client = reqwest::Client::builder()

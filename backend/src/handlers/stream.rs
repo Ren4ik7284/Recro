@@ -17,8 +17,8 @@ use crate::models::StreamParams;
 use crate::security::{check_rate_limit, check_url_ssrf, get_client_ip};
 use crate::AppState;
 
-fn extract_stream_url_from_output(out: &std::process::Output) -> Option<String> {
-    let stdout = String::from_utf8_lossy(&out.stdout);
+fn extract_stream_url_from_bytes(raw: &[u8]) -> Option<String> {
+    let stdout = String::from_utf8_lossy(raw);
     for line in stdout.lines() {
         let trimmed = line.trim();
         if (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
@@ -39,6 +39,29 @@ fn extract_stream_url_from_output(out: &std::process::Output) -> Option<String> 
         }
     }
     None
+}
+
+async fn run_yt_dlp_get_url(mut cmd: Command, timeout: Duration) -> Option<String> {
+    cmd.kill_on_drop(true)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let stdout_opt = child.stdout.take();
+    let read_future = async {
+        let mut buf = Vec::with_capacity(2048);
+        if let Some(mut stdout) = stdout_opt {
+            let _ = stdout.read_to_end(&mut buf).await;
+        }
+        let _ = child.wait().await;
+        buf
+    };
+    match tokio::time::timeout(timeout, read_future).await {
+        Ok(buf) => extract_stream_url_from_bytes(&buf),
+        Err(_) => {
+            let _ = child.kill().await;
+            None
+        }
+    }
 }
 
 fn clean_music_title(title: &str) -> String {
@@ -398,7 +421,7 @@ async fn try_cloud_stream(
     if status == StatusCode::OK && !cache_file_path.is_empty() && params.ss.unwrap_or(0) == 0 {
         let tmp_file_path = format!("{}.tmp.{}", cache_file_path, fastrand::u64(..));
         let file_opt = tokio::fs::File::create(&tmp_file_path).await.ok();
-        let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(128);
+        let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(16);
         let cfp = cache_file_path.to_string();
         let tmp_fp = tmp_file_path.clone();
 
@@ -701,19 +724,21 @@ pub async fn stream_audio(
         }
     }
 
-    let acquire_timeout = if is_prefetch {
-        Duration::from_millis(3000)
+    let permit = if is_prefetch {
+        match state.stream_semaphore.clone().try_acquire_owned() {
+            Ok(p) => p,
+            Err(_) => return Ok(StatusCode::NO_CONTENT.into_response()),
+        }
     } else {
-        Duration::from_millis(12000)
-    };
-    let _permit = match tokio::time::timeout(
-        acquire_timeout,
-        state.stream_semaphore.acquire(),
-    )
-    .await
-    {
-        Ok(Ok(permit)) => permit,
-        _ => return Err(StatusCode::TOO_MANY_REQUESTS),
+        match tokio::time::timeout(
+            Duration::from_millis(12000),
+            state.stream_semaphore.clone().acquire_owned(),
+        )
+        .await
+        {
+            Ok(Ok(p)) => p,
+            _ => return Err(StatusCode::TOO_MANY_REQUESTS),
+        }
     };
 
     let yt_cmd = get_yt_dlp_cmd();
@@ -760,12 +785,9 @@ pub async fn stream_audio(
             } else {
                 let mut sc_cmd = Command::new(&yt_cmd);
                 apply_yt_dlp_common_args_no_cookies(&mut sc_cmd);
-                sc_cmd.kill_on_drop(true);
                 sc_cmd.args(["--no-playlist", "--ignore-errors", "-g", "-f", "bestaudio/b", "--", &target]);
-                if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(5), sc_cmd.output()).await {
-                    if let Some(u) = extract_stream_url_from_output(&out) {
-                        direct_url = u;
-                    }
+                if let Some(u) = run_yt_dlp_get_url(sc_cmd, Duration::from_secs(5)).await {
+                    direct_url = u;
                 }
             }
         }
@@ -874,7 +896,6 @@ pub async fn stream_audio(
             if is_youtube_target && direct_url.is_empty() {
                 let mut cmd_fast = Command::new(&yt_cmd);
                 apply_yt_dlp_common_args(&mut cmd_fast);
-                cmd_fast.kill_on_drop(true);
                 cmd_fast.args([
                     "--no-playlist",
                     "--ignore-errors",
@@ -884,10 +905,8 @@ pub async fn stream_audio(
                     "--",
                     &target,
                 ]);
-                if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_millis(4000), cmd_fast.output()).await {
-                    if let Some(u) = extract_stream_url_from_output(&out) {
-                        direct_url = u;
-                    }
+                if let Some(u) = run_yt_dlp_get_url(cmd_fast, Duration::from_millis(4000)).await {
+                    direct_url = u;
                 }
             }
 
@@ -903,7 +922,6 @@ pub async fn stream_audio(
 
                 let mut yt_search_cmd = Command::new(&yt_cmd);
                 apply_yt_dlp_common_args(&mut yt_search_cmd);
-                yt_search_cmd.kill_on_drop(true);
                 yt_search_cmd.args([
                     "--no-playlist",
                     "--ignore-errors",
@@ -913,10 +931,8 @@ pub async fn stream_audio(
                     "--",
                     &yt_query,
                 ]);
-                if let Ok(Ok(yt_out)) = tokio::time::timeout(Duration::from_millis(4000), yt_search_cmd.output()).await {
-                    if let Some(u) = extract_stream_url_from_output(&yt_out) {
-                        direct_url = u;
-                    }
+                if let Some(u) = run_yt_dlp_get_url(yt_search_cmd, Duration::from_millis(4000)).await {
+                    direct_url = u;
                 }
             }
 
@@ -1034,12 +1050,13 @@ pub async fn stream_audio(
                 let ref_hdr = referer.to_string();
 
                 tokio::spawn(async move {
+                    let _permit = permit;
                     let (codec_args, fmt_arg) = if is_lossless_requested {
-                        (vec!["-c:a", "flac", "-compression_level", "5"], "flac")
+                        (vec!["-c:a", "flac", "-compression_level", "5", "-threads", "1"], "flac")
                     } else if d_url.contains(".mp3") {
                         (vec!["-c:a", "copy"], "mp3")
                     } else {
-                        (vec!["-c:a", "libmp3lame", "-b:a", "320k"], "mp3")
+                        (vec!["-c:a", "libmp3lame", "-b:a", "320k", "-threads", "1"], "mp3")
                     };
 
                     let tmp_file_path = format!("{}.tmp.{}", cfp, fastrand::u64(..));
@@ -1190,7 +1207,7 @@ pub async fn stream_audio(
             "-compression_level".to_string(),
             "2".to_string(),
             "-threads".to_string(),
-            "2".to_string(),
+            "1".to_string(),
             "-f".to_string(),
             "mp3".to_string(),
             "-flush_packets".to_string(),
@@ -1229,10 +1246,10 @@ pub async fn stream_audio(
     tokio::spawn(async move {
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(360)) => {
-                let _ = ffmpeg_child.start_kill();
+                let _ = ffmpeg_child.kill().await;
             }
             _ = kill_notify_child.notified() => {
-                let _ = ffmpeg_child.start_kill();
+                let _ = ffmpeg_child.kill().await;
             }
             _ = ffmpeg_child.wait() => {}
         }
@@ -1245,12 +1262,13 @@ pub async fn stream_audio(
         None
     };
 
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(128);
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(16);
     let cfp = cache_file_path.clone();
     let tmp_fp = tmp_file_path.clone();
     let kill_on_disconnect = kill_notify.clone();
 
     tokio::spawn(async move {
+        let _permit = permit;
         use tokio::io::AsyncWriteExt;
         use tokio_stream::StreamExt;
 

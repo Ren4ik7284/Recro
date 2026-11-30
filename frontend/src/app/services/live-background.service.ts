@@ -54,6 +54,14 @@ export class LiveBackgroundService {
   private getInitialCustomMediaUrl(): string | null {
     const raw = this.loadStorage('recro_bg_custom_url', '');
     if (raw && !raw.startsWith('blob:')) {
+      if (raw.includes('177.3.217.64')) {
+        const base = this.libraryService?.getBackendUrl() || '';
+        const cacheIdx = raw.indexOf('/cache/');
+        if (base && cacheIdx !== -1) {
+          return `${base}${raw.slice(cacheIdx)}`;
+        }
+        return this.loadStorage('recro_bg_fast_preview', '') || null;
+      }
       return raw;
     }
     const fast = this.loadStorage('recro_bg_fast_preview', '');
@@ -546,7 +554,7 @@ export class LiveBackgroundService {
     this.saveStorage('recro_bg_custom_type', mediaType);
     this.saveStorage('recro_bg_custom_url', objectUrl);
 
-    if (!isVideo && file.size < 5 * 1024 * 1024) {
+    if (!isVideo && file.size <= 384 * 1024) {
       const reader = new FileReader();
       reader.onload = () => {
         try {
@@ -556,6 +564,8 @@ export class LiveBackgroundService {
         } catch {}
       };
       reader.readAsDataURL(file);
+    } else if (!isVideo) {
+      this.saveStorage('recro_bg_fast_preview', '');
     }
 
     await this.saveToIndexedDb(file);
@@ -727,8 +737,17 @@ export class LiveBackgroundService {
       const video = document.createElement('video');
       video.crossOrigin = 'anonymous';
       video.muted = true;
-      video.src = mediaUrl;
-      video.currentTime = 1.0;
+      video.preload = 'metadata';
+      const cleanupVideo = () => {
+        video.onloadeddata = null;
+        video.onerror = null;
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch {}
+      };
+      video.onerror = cleanupVideo;
       video.onloadeddata = () => {
         try {
           const canvas = document.createElement('canvas');
@@ -741,11 +760,19 @@ export class LiveBackgroundService {
             this.themeService.setCustomColors(primary, secondary);
           }
         } catch {}
+        cleanupVideo();
       };
+      video.src = mediaUrl;
+      video.currentTime = 1.0;
     } else {
       const img = new Image();
       img.crossOrigin = 'anonymous';
-      img.src = mediaUrl;
+      const cleanupImg = () => {
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
+      };
+      img.onerror = cleanupImg;
       img.onload = () => {
         try {
           const canvas = document.createElement('canvas');
@@ -758,7 +785,9 @@ export class LiveBackgroundService {
             this.themeService.setCustomColors(primary, secondary);
           }
         } catch {}
+        cleanupImg();
       };
+      img.src = mediaUrl;
     }
   }
 

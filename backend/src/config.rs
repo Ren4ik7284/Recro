@@ -127,15 +127,41 @@ pub fn apply_yt_dlp_common_args_no_cookies(cmd: &mut Command) {
 }
 
 pub async fn ensure_cookies_on_start() {
-    if !has_chromium_profile() {
+    if is_cloud_env() || !has_chromium_profile() {
         return;
     }
+    if let Ok(env_cookies) = std::env::var("YT_COOKIES_PATH") {
+        if let Ok(meta) = std::fs::metadata(env_cookies.trim()) {
+            if meta.len() > 100 {
+                return;
+            }
+        } else {
+            // Explicit nonexistent/disabled cookie path configured — do not probe local browser
+            return;
+        }
+    }
+    if let Some(existing_path) = get_cookies_path() {
+        if let Ok(meta) = std::fs::metadata(&existing_path) {
+            if meta.len() > 100 {
+                if let Ok(modified) = meta.modified() {
+                    if modified.elapsed().map(|d| d.as_secs() < 86400).unwrap_or(false) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     let yt_cmd = get_yt_dlp_cmd();
     let cookies_path = get_cookies_path().unwrap_or_else(|| {
         let home = std::env::var("HOME").unwrap_or_default();
         format!("{}/music-player/backend/cookies.txt", home)
     });
-    let _ = Command::new(&yt_cmd)
+    let mut cmd = Command::new(&yt_cmd);
+    cmd.kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .args([
             "--cookies",
             &cookies_path,
@@ -145,9 +171,15 @@ pub async fn ensure_cookies_on_start() {
             "0",
             "--skip-download",
             "https://www.youtube.com/watch?v=3YZ5yuDByQg",
-        ])
-        .output()
-        .await;
+        ]);
+    if let Ok(mut child) = cmd.spawn() {
+        if tokio::time::timeout(std::time::Duration::from_secs(12), child.wait())
+            .await
+            .is_err()
+        {
+            let _ = child.kill().await;
+        }
+    }
 }
 
 pub fn get_base_url() -> String {

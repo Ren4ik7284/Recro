@@ -98,8 +98,8 @@ async fn main() {
         pool,
         login_attempts: Arc::new(Mutex::new(HashMap::new())),
         endpoint_rate_limits: Arc::new(Mutex::new(HashMap::new())),
-        heavy_process_semaphore: Arc::new(tokio::sync::Semaphore::new(24)),
-        stream_semaphore: Arc::new(tokio::sync::Semaphore::new(48)),
+        heavy_process_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
+        stream_semaphore: Arc::new(tokio::sync::Semaphore::new(6)),
         stream_cache: Arc::new(Mutex::new(HashMap::new())),
         active_transcodes: Arc::new(Mutex::new(std::collections::HashSet::new())),
         lyrics_cache: Arc::new(Mutex::new(HashMap::new())),
@@ -109,6 +109,36 @@ async fn main() {
         sync_channel,
         http_client,
     };
+
+    // Periodic in-memory cache & rate-limit eviction to keep long-running VPS RAM flat
+    {
+        let cleanup_state = state.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(900));
+            loop {
+                interval.tick().await;
+                let now = Instant::now();
+                if let Ok(mut g) = cleanup_state.stream_cache.lock() {
+                    g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(600));
+                }
+                if let Ok(mut g) = cleanup_state.search_cache.lock() {
+                    g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(3600));
+                }
+                if let Ok(mut g) = cleanup_state.cover_cache.lock() {
+                    g.retain(|_, (_, _, at)| now.duration_since(*at) < std::time::Duration::from_secs(86400));
+                }
+                if let Ok(mut g) = cleanup_state.lyrics_cache.lock() {
+                    g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(86400));
+                }
+                if let Ok(mut g) = cleanup_state.login_attempts.lock() {
+                    g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(600));
+                }
+                if let Ok(mut g) = cleanup_state.endpoint_rate_limits.lock() {
+                    g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(120));
+                }
+            }
+        });
+    }
 
     let exposed_headers = [
         axum::http::header::CONTENT_LENGTH,
@@ -199,7 +229,7 @@ async fn main() {
         .route("/api/track/meta", get(get_track_meta).post(save_track_meta))
         .route("/api/background/upload", post(handlers::background::upload_background))
         .layer(axum::middleware::from_fn(security_headers_middleware))
-        .layer(RequestBodyLimitLayer::new(60 * 1024 * 1024))
+        .layer(RequestBodyLimitLayer::new(25 * 1024 * 1024))
         .layer(cors)
         .with_state(state);
 

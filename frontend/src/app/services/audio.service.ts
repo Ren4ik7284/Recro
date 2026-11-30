@@ -95,6 +95,7 @@ export class AudioService {
   private hasRecordedCompletion = false;
   private hasPreloadedNextTrack = false;
   private lastPreloadedTrackId: string | null = null;
+  private preloadCoverImg: HTMLImageElement | null = null;
   private isReplenishingQueue = false;
   private replenishingPromise: Promise<void> | null = null;
   private consecutiveErrorCount = 0;
@@ -102,6 +103,7 @@ export class AudioService {
   private errorTimeoutId: any = null;
   private fadeIntervalId: any = null;
   private currentPlayRequestId = 0;
+  private handledFailureRequestId = -1;
   private isSwitchingTrack = false;
   private startupWatchdogTimer: any = null;
 
@@ -1004,6 +1006,7 @@ export class AudioService {
     });
 
     this.audio.addEventListener('error', (e) => {
+      if (!this.audio.getAttribute('src')) return;
       console.warn('[AudioService] Audio element error:', e);
       const cur = this.currentTrack();
       if (cur && this.audio.src.startsWith('blob:')) {
@@ -1091,8 +1094,8 @@ export class AudioService {
     nodeName?: string
   ) {
     if (!newNode) return;
-    if (reason === 'manual_failover') {
-      // Ручной фейловер из handlePlaybackFailure сам управляет переподключением
+    if (reason === 'manual_failover' || reason === 'fallback_error') {
+      // Ручной фейловер сам управляет переподключением, а fallback_error означает полную недоступность узлов
       return;
     }
     console.log(`[AudioService] Real-time cluster failover: ${oldNode} -> ${newNode} (${reason})`);
@@ -1123,7 +1126,88 @@ export class AudioService {
     }
   }
 
+  private stopGracefullyOnError(message: string) {
+    try {
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+    } catch {}
+    this.isPlaying.set(false);
+    this.updateMediaSessionPlaybackState('paused');
+    this.consecutiveErrorCount = 0;
+    this.consecutiveTrackFailures = 0;
+    this.releaseWakeLock();
+    this.notifyUser(message);
+  }
+
+  private retryTrackWithFailover(cur: Track, attempt: 1 | 2, fromMix: boolean) {
+    const reqId = this.currentPlayRequestId;
+    const pos = this.currentTime();
+    const isBackendStream = (cur.audioUrl || '').includes('/api/stream') || !(cur.audioUrl || '').startsWith('blob:');
+
+    const proceed = async () => {
+      if (isBackendStream && this.libraryService.isClusterInOfflineCooldown()) {
+        if (reqId !== this.currentPlayRequestId) return;
+        console.warn('[AudioService] Cluster is in offline cooldown; aborting stream failover loop.');
+        this.stopGracefullyOnError('Сервер недоступен или нет подключения к сети.');
+        return;
+      }
+
+      if (attempt === 1) {
+        await this.libraryService.checkBackendHealth(true).catch(() => {});
+        if (reqId !== this.currentPlayRequestId) return;
+        if (isBackendStream && !this.libraryService.isBackendOnline()) {
+          console.warn('[AudioService] All cluster nodes unreachable during playback failure; stopping retries.');
+          this.stopGracefullyOnError('Сервер недоступен или нет подключения к сети.');
+          return;
+        }
+      }
+
+      const activeBase = await this.libraryService.failoverBackend();
+      if (reqId !== this.currentPlayRequestId) return;
+
+      let altUrl = '';
+      if (attempt === 1) {
+        const rawUrl = (cur.audioUrl || '').trim();
+        if (rawUrl.includes('/api/stream')) {
+          const streamIdx = rawUrl.indexOf('/api/stream');
+          altUrl = `${activeBase}${rawUrl.slice(streamIdx)}`;
+        } else {
+          altUrl = this.formatStreamUrl(cur);
+        }
+      } else {
+        const cleanTitle = cur.title.replace(/\(.*?\)|\[.*?]/g, '').trim();
+        const cleanArt = (cur.artist || '').replace(/\(.*?\)|\[.*?]/g, '').trim();
+        altUrl = `${activeBase}/api/stream?url=${encodeURIComponent(`search:${cleanTitle} ${cleanArt}`.trim())}`;
+      }
+
+      const updatedTrack = { ...cur, audioUrl: altUrl };
+      this.currentTrack.set(updatedTrack);
+      this.queue.update((q) => q.map((t) => (t.id === cur.id ? { ...t, audioUrl: altUrl } : t)));
+      this.errorTimeoutId = setTimeout(() => {
+        if (reqId !== this.currentPlayRequestId) return;
+        if (fromMix && !this.recService.isMixActive()) return;
+        if (pos > 2) {
+          this.seek(pos, true);
+        } else {
+          this.playTrack(updatedTrack, fromMix ? undefined : this.queue(), fromMix, fromMix ? undefined : this.queueIndex());
+        }
+      }, attempt === 1 ? 80 : 150);
+    };
+
+    proceed().catch(() => {
+      if (reqId === this.currentPlayRequestId) {
+        this.stopGracefullyOnError('Не удалось воспроизвести трек.');
+      }
+    });
+  }
+
   private handlePlaybackFailure(source: string) {
+    if (this.handledFailureRequestId === this.currentPlayRequestId) {
+      return;
+    }
+    this.handledFailureRequestId = this.currentPlayRequestId;
+
     console.warn(`[AudioService] Playback failure from ${source}`);
     this.hasAudioStartedPlaying = false;
     this.clearStartupWatchdog();
@@ -1134,165 +1218,64 @@ export class AudioService {
     }
 
     if (this.isLiveStream()) {
-      console.warn('[AudioService] Live stream error/interrupted, attempting reconnect in 200ms');
+      this.consecutiveErrorCount++;
+      if (this.consecutiveErrorCount >= 4) {
+        console.warn('[AudioService] Live stream failed repeatedly, pausing reconnect attempts');
+        this.stopGracefullyOnError('Не удалось подключиться к радиопотоку.');
+        return;
+      }
+      const delayMs = Math.min(3000, 400 * Math.pow(2, this.consecutiveErrorCount - 1));
+      console.warn(`[AudioService] Live stream error/interrupted, reconnecting in ${delayMs}ms (attempt ${this.consecutiveErrorCount}/3)`);
       this.errorTimeoutId = setTimeout(() => {
         const current = this.currentTrack();
         if (current && this.isLiveStream()) {
           this.playTrack(current, this.queue(), false, this.queueIndex());
         }
-      }, 200);
+      }, delayMs);
       return;
     }
 
-    // Если воспроизведение идет из обычной очереди (альбом, плейлист, оффлайн)
-    if (!this.recService.isMixActive()) {
-      this.consecutiveErrorCount++;
-
-      // Попытка 1: мгновенный географический фейловер на альтернативную ноду
-      if (this.consecutiveErrorCount === 1) {
-        const cur = this.currentTrack();
-        if (cur) {
-          const pos = this.currentTime();
-          console.warn('[AudioService] Transient failure or stall, failing over cluster node immediately (attempt 1)...');
-          this.libraryService.failoverBackend().then((activeBase) => {
-            let altUrl = (cur.audioUrl || '').trim();
-            if (altUrl.includes('/api/stream')) {
-              const streamIdx = altUrl.indexOf('/api/stream');
-              altUrl = `${activeBase}${altUrl.slice(streamIdx)}`;
-            } else {
-              altUrl = this.formatStreamUrl(cur);
-            }
-            const updatedTrack = { ...cur, audioUrl: altUrl };
-            this.currentTrack.set(updatedTrack);
-            this.queue.update((q) => q.map((t) => (t.id === cur.id ? { ...t, audioUrl: altUrl } : t)));
-            this.errorTimeoutId = setTimeout(() => {
-              if (pos > 2) {
-                this.seek(pos, true);
-              } else {
-                this.playTrack(updatedTrack, this.queue(), false, this.queueIndex());
-              }
-            }, 80);
-          });
-          return;
-        }
-      }
-
-      // Попытка 2: принудительный фоллбэк на альтернативную ноду через search query
-      if (this.consecutiveErrorCount === 2) {
-        const cur = this.currentTrack();
-        if (cur) {
-          const pos = this.currentTime();
-          console.warn('[AudioService] Attempt 2: failover to alternative node with search query...');
-          this.libraryService.failoverBackend().then((activeBase) => {
-            const cleanTitle = cur.title.replace(/\(.*?\)|\[.*?]/g, '').trim();
-            const cleanArt = (cur.artist || '').replace(/\(.*?\)|\[.*?]/g, '').trim();
-            const altUrl = `${activeBase}/api/stream?url=${encodeURIComponent(`search:${cleanTitle} ${cleanArt}`.trim())}`;
-            const updatedTrack = { ...cur, audioUrl: altUrl };
-            this.currentTrack.set(updatedTrack);
-            this.queue.update((q) => q.map((t) => (t.id === cur.id ? { ...t, audioUrl: altUrl } : t)));
-            this.errorTimeoutId = setTimeout(() => {
-              if (pos > 2) {
-                this.seek(pos, true);
-              } else {
-                this.playTrack(updatedTrack, this.queue(), false, this.queueIndex());
-              }
-            }, 150);
-          });
-          return;
-        }
-      }
-
-      // Если и повтор не удался: аккуратно ставим на паузу, НЕ пропуская треки в библиотеке пачками!
-      console.warn('[AudioService] Track playback failed after cluster retries, stopping gracefully without skipping user queue');
-      this.isPlaying.set(false);
-      this.updateMediaSessionPlaybackState('paused');
-      this.consecutiveErrorCount = 0;
-      this.consecutiveTrackFailures = 0;
-      this.releaseWakeLock();
-      this.notifyUser('Не удалось воспроизвести трек.');
-      return;
-    }
-
+    const fromMix = this.recService.isMixActive();
     this.consecutiveErrorCount++;
 
-    if (this.recService.isMixActive()) {
-      if (this.consecutiveErrorCount === 1) {
-        console.warn(`[AudioService] Transient failure in mix (attempt 1), failing over cluster node immediately...`);
-        const cur = this.currentTrack();
-        if (cur) {
-          const pos = this.currentTime();
-          this.libraryService.failoverBackend().then((activeBase) => {
-            let altUrl = (cur.audioUrl || '').trim();
-            if (altUrl.includes('/api/stream')) {
-              const streamIdx = altUrl.indexOf('/api/stream');
-              altUrl = `${activeBase}${altUrl.slice(streamIdx)}`;
-            } else {
-              altUrl = this.formatStreamUrl(cur);
-            }
-            const updatedTrack = { ...cur, audioUrl: altUrl };
-            this.currentTrack.set(updatedTrack);
-            this.queue.update((q) => q.map((t) => (t.id === cur.id ? { ...t, audioUrl: altUrl } : t)));
-            this.errorTimeoutId = setTimeout(() => {
-              if (this.recService.isMixActive()) {
-                if (pos > 2) {
-                  this.seek(pos, true);
-                } else {
-                  this.playTrack(updatedTrack, undefined, true);
-                }
-              }
-            }, 80);
-          });
-          return;
-        }
-      }
-
-      if (this.consecutiveErrorCount === 2) {
-        const cur = this.currentTrack();
-        if (cur && cur.title) {
-          const pos = this.currentTime();
-          console.warn('[AudioService] Primary stream failed in mix (attempt 2), failing over cluster and resolving search stream...');
-          this.libraryService.failoverBackend().then((activeBase) => {
-            const cleanTitle = cur.title.replace(/\(.*?\)|\[.*?]/g, '').trim();
-            const cleanArt = (cur.artist || '').replace(/\(.*?\)|\[.*?]/g, '').trim();
-            const altUrl = `${activeBase}/api/stream?url=${encodeURIComponent(`search:${cleanTitle} ${cleanArt}`.trim())}`;
-            const updatedTrack = { ...cur, audioUrl: altUrl };
-            this.currentTrack.set(updatedTrack);
-            this.queue.update((q) => q.map((t) => (t.id === cur.id ? { ...t, audioUrl: altUrl } : t)));
-            this.errorTimeoutId = setTimeout(() => {
-              if (this.recService.isMixActive()) {
-                if (pos > 2) {
-                  this.seek(pos, true);
-                } else {
-                  this.playTrack(updatedTrack, undefined, true);
-                }
-              }
-            }, 150);
-          });
-          return;
-        }
-      }
-
-      this.consecutiveTrackFailures++;
-      if (this.consecutiveTrackFailures >= 3) {
-        console.warn('[AudioService] Mix playback aborted: multiple tracks failed consecutively, network or backend likely unavailable');
-        this.isPlaying.set(false);
-        this.updateMediaSessionPlaybackState('paused');
-        this.consecutiveErrorCount = 0;
-        this.consecutiveTrackFailures = 0;
-        this.releaseWakeLock();
-        this.notifyUser('Не удалось загрузить треки с сервера. Воспроизведение приостановлено.');
+    if (this.consecutiveErrorCount === 1) {
+      const cur = this.currentTrack();
+      if (cur) {
+        console.warn(`[AudioService] Transient failure or stall${fromMix ? ' in mix' : ''}, failing over cluster node (attempt 1)...`);
+        this.retryTrackWithFailover(cur, 1, fromMix);
         return;
       }
+    }
 
-      console.warn(`[AudioService] Playback failure in mix after cluster retries, smoothly advancing to next track (consecutive failure #${this.consecutiveTrackFailures})`);
-      this.consecutiveErrorCount = 0;
-      this.errorTimeoutId = setTimeout(() => {
-        if (this.recService.isMixActive()) {
-          this.next();
-        }
-      }, 500);
+    if (this.consecutiveErrorCount === 2) {
+      const cur = this.currentTrack();
+      if (cur && (!fromMix || cur.title)) {
+        console.warn(`[AudioService] Attempt 2${fromMix ? ' in mix' : ''}: failover to alternative node with search query...`);
+        this.retryTrackWithFailover(cur, 2, fromMix);
+        return;
+      }
+    }
+
+    if (!fromMix) {
+      console.warn('[AudioService] Track playback failed after cluster retries, stopping gracefully without skipping user queue');
+      this.stopGracefullyOnError('Не удалось воспроизвести трек.');
       return;
     }
+
+    this.consecutiveTrackFailures++;
+    if (this.consecutiveTrackFailures >= 3) {
+      console.warn('[AudioService] Mix playback aborted: multiple tracks failed consecutively, network or backend likely unavailable');
+      this.stopGracefullyOnError('Не удалось загрузить треки с сервера. Воспроизведение приостановлено.');
+      return;
+    }
+
+    console.warn(`[AudioService] Playback failure in mix after cluster retries, smoothly advancing to next track (consecutive failure #${this.consecutiveTrackFailures})`);
+    this.consecutiveErrorCount = 0;
+    this.errorTimeoutId = setTimeout(() => {
+      if (this.recService.isMixActive()) {
+        this.next();
+      }
+    }, 500);
   }
 
   private setupMediaSession() {
@@ -1902,6 +1885,7 @@ export class AudioService {
     }
 
     const wasPlaying = this.isPlaying();
+    ++this.currentPlayRequestId;
     this.audio.src = newUrl;
     try {
       this.audio.load();
@@ -2330,10 +2314,17 @@ export class AudioService {
 
     // Preload next track's cover image in background memory so when switched, it renders with 0ms delay!
     if (typeof window !== 'undefined') {
+      if (this.preloadCoverImg) {
+        this.preloadCoverImg.onload = null;
+        this.preloadCoverImg.onerror = null;
+        this.preloadCoverImg.src = '';
+        this.preloadCoverImg = null;
+      }
       const coverUrl = this.libraryService.formatCoverUrl(nextTrack.coverUrl, nextTrack.title, nextTrack.artist);
       if (coverUrl) {
         const preImg = new Image();
         preImg.decoding = 'async';
+        this.preloadCoverImg = preImg;
         preImg.src = coverUrl;
       }
     }

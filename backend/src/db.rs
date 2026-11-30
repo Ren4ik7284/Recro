@@ -23,11 +23,11 @@ pub async fn init_db() -> Result<DbPool, sqlx::Error> {
         .pragma("synchronous", "NORMAL")
         .pragma("foreign_keys", "ON")
         .pragma("temp_store", "MEMORY")
-        .pragma("cache_size", "-20000")
-        .pragma("mmap_size", "268435456");
+        .pragma("cache_size", "-4000")
+        .pragma("mmap_size", "33554432");
 
     let pool = SqlitePoolOptions::new()
-        .max_connections(10)
+        .max_connections(6)
         .connect_with(connection_options)
         .await?;
 

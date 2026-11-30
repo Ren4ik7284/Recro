@@ -192,6 +192,27 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
     this.bgService.notifyBackgroundReady();
   }
 
+  private startProceduralLoop(preset: string, drawFrame: () => void) {
+    const frameInterval = 1000 / 30;
+    let lastDraw = 0;
+
+    const loop = (now: number) => {
+      if (this.bgService.activePreset() !== preset || (typeof document !== 'undefined' && document.hidden)) {
+        this.animId = null;
+        return;
+      }
+      if (now - lastDraw >= frameInterval) {
+        lastDraw = now - ((now - lastDraw) % frameInterval);
+        drawFrame();
+      }
+      this.animId = requestAnimationFrame(loop);
+    };
+
+    drawFrame();
+    lastDraw = performance.now();
+    this.animId = requestAnimationFrame(loop);
+  }
+
   // 1. Минималистичная кибер-сетка (Grid)
   private startGridAnimation() {
     const canvas = this.canvasRef!.nativeElement;
@@ -201,15 +222,14 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
     let offset = 0;
     const step = 48;
 
-    const loop = () => {
-      if (this.bgService.activePreset() !== 'grid') return;
+    this.startProceduralLoop('grid', () => {
       ctx.fillStyle = '#06080f';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       ctx.strokeStyle = 'rgba(6, 182, 212, 0.08)';
       ctx.lineWidth = 1;
 
-      offset = (offset + 0.4) % step;
+      offset = (offset + 0.8) % step;
 
       // Горизонтальные линии
       for (let y = offset; y < canvas.height; y += step) {
@@ -226,11 +246,7 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
         ctx.lineTo(x, canvas.height);
         ctx.stroke();
       }
-
-      this.animId = requestAnimationFrame(loop);
-    };
-
-    loop();
+    });
   }
 
   // 2. Минималистичные волны (Waves)
@@ -240,19 +256,17 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
     if (!ctx) return;
 
     let t = 0;
+    const waves = [
+      { amp: 35, freq: 0.005, speed: 1.0, color: 'rgba(139, 92, 246, 0.15)' },
+      { amp: 25, freq: 0.008, speed: 1.5, color: 'rgba(56, 189, 248, 0.12)' },
+      { amp: 45, freq: 0.003, speed: 0.7, color: 'rgba(99, 102, 241, 0.08)' },
+    ];
 
-    const loop = () => {
-      if (this.bgService.activePreset() !== 'waves') return;
+    this.startProceduralLoop('waves', () => {
       ctx.fillStyle = '#090714';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      t += 0.015;
-
-      const waves = [
-        { amp: 35, freq: 0.005, speed: 1.0, color: 'rgba(139, 92, 246, 0.15)' },
-        { amp: 25, freq: 0.008, speed: 1.5, color: 'rgba(56, 189, 248, 0.12)' },
-        { amp: 45, freq: 0.003, speed: 0.7, color: 'rgba(99, 102, 241, 0.08)' },
-      ];
+      t += 0.03;
 
       for (const w of waves) {
         ctx.beginPath();
@@ -268,11 +282,7 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
         ctx.fillStyle = w.color;
         ctx.fill();
       }
-
-      this.animId = requestAnimationFrame(loop);
-    };
-
-    loop();
+    });
   }
 
   // 3. Минималистичный ночной дождь (Rain)
@@ -286,12 +296,11 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
       len: 12 + Math.random() * 18,
-      speed: 6 + Math.random() * 6,
+      speed: 10 + Math.random() * 10,
       opacity: 0.08 + Math.random() * 0.16,
     }));
 
-    const loop = () => {
-      if (this.bgService.activePreset() !== 'rain') return;
+    this.startProceduralLoop('rain', () => {
       ctx.fillStyle = '#050a12';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -305,18 +314,14 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
         ctx.stroke();
 
         d.y += d.speed;
-        d.x -= 0.5;
+        d.x -= 0.8;
 
         if (d.y > canvas.height) {
           d.y = -d.len;
           d.x = Math.random() * canvas.width;
         }
       }
-
-      this.animId = requestAnimationFrame(loop);
-    };
-
-    loop();
+    });
   }
 
   // 4. Минималистичный дрейф частиц (Stars)
@@ -330,12 +335,11 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
       r: Math.random() * 1.5 + 0.5,
-      speed: Math.random() * 0.25 + 0.05,
+      speed: Math.random() * 0.4 + 0.1,
       alpha: Math.random() * 0.5 + 0.1,
     }));
 
-    const loop = () => {
-      if (this.bgService.activePreset() !== 'stars') return;
+    this.startProceduralLoop('stars', () => {
       ctx.fillStyle = '#05060a';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -351,10 +355,6 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
           s.x = Math.random() * canvas.width;
         }
       }
-
-      this.animId = requestAnimationFrame(loop);
-    };
-
-    loop();
+    });
   }
 }

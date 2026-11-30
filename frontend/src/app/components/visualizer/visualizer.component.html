@@ -127,10 +127,11 @@
       <!-- Center artwork pulse for circle mode -->
       @if (visualType() === 'circle') {
         <div 
+          #circleCenterArt
           class="vis-circle-center-art"
           [style.width.px]="circleDiameter()"
           [style.height.px]="circleDiameter()"
-          [style.transform]="'translate(-50%, -50%) scale(' + circleScale() + ')'"
+          style="transform: translate(-50%, -50%) scale(1)"
         >
           @if (audioService.currentTrack(); as cur) {
             <img 

@@ -736,6 +736,7 @@ export class RecommendationService {
 
   async prewarmOnlineDiscovery(): Promise<void> {
     if (this.onlineDiscoveryPool.length >= 6 || this.isFetchingDiscovery()) return;
+    if (!this.libraryService.isBackendOnline() || this.libraryService.isClusterInOfflineCooldown()) return;
     try {
       const needed = 8 - this.onlineDiscoveryPool.length;
       await this.fetchOnlineDiscoveryTracks(needed, new Set(), new Set(), null);
@@ -859,6 +860,8 @@ export class RecommendationService {
     this.sessionPlayedKeys.clear();
   }
 
+  private lastCalibratedLibraryKey = '';
+
   constructor() {
     this.loadSavedRecentPlays();
     this.loadSavedRecentStarters();
@@ -870,6 +873,9 @@ export class RecommendationService {
       const tracks = this.libraryService.tracks();
       untracked(() => {
         if (tracks.length > 0) {
+          const libKey = `${tracks.length}:${tracks[0]?.id || ''}:${tracks[tracks.length - 1]?.id || ''}`;
+          if (libKey === this.lastCalibratedLibraryKey) return;
+          this.lastCalibratedLibraryKey = libKey;
           this.calibrateTasteFromLibrary();
           this.schedulePrewarmDiscovery();
         }

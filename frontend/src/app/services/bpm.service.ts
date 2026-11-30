@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, inject, signal, effect, untracked } from '@angular/core';
 import { AudioService } from './audio.service';
 import { LibraryService } from './library.service';
 
@@ -18,6 +18,20 @@ export class BpmService {
   private rafId: number | null = null;
   private currentTrackId: string | null = null;
   private readonly freqData = new Uint8Array(32);
+
+  constructor() {
+    effect(() => {
+      const playing = this.audioService.isPlaying();
+      untracked(() => {
+        if (playing && this.isDetecting() && this.rafId === null) {
+          this.rafId = requestAnimationFrame(() => this.loopDetect());
+        } else if (!playing && this.rafId !== null) {
+          cancelAnimationFrame(this.rafId);
+          this.rafId = null;
+        }
+      });
+    });
+  }
 
   startDetectionForTrack(trackId: string, initialBpm?: number | null) {
     if (initialBpm && initialBpm >= 45 && initialBpm <= 240) {
@@ -50,12 +64,8 @@ export class BpmService {
   }
 
   private loopDetect() {
-    if (!this.isDetecting()) return;
-
-    if (!this.audioService.isPlaying()) {
-      this.rafId = requestAnimationFrame(() => this.loopDetect());
-      return;
-    }
+    this.rafId = null;
+    if (!this.isDetecting() || !this.audioService.isPlaying()) return;
 
     if (this.audioService.getAudioFrequencyData(this.freqData)) {
       // Focus on low frequencies / kick transients: bins 0, 1, 2 (~40Hz - 180Hz)

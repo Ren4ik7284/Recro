@@ -506,6 +506,7 @@
                 </div>
 
                 <!-- Desktop Table -->
+                @if (!isMobileViewport()) {
                 <div class="tracks-table-wrapper desktop-only">
                   <table class="tracks-table">
                     <thead>
@@ -605,8 +606,10 @@
                     </tbody>
                   </table>
                 </div>
+                }
 
                 <!-- Mobile Track Cards List -->
+                @if (isMobileViewport()) {
                 <div class="mobile-track-cards mobile-only">
                   @for (track of libraryService.onlineSearchResults(); track track.id) {
                     <div 
@@ -644,6 +647,7 @@
                     </div>
                   }
                 </div>
+                }
               </div>
             } @else if (libraryService.searchQuery().trim()) {
               <div class="search-state-card">
@@ -1174,7 +1178,7 @@
         
         @if (activeTab() !== 'streams' && activeTab() !== 'search' && activeTab() !== 'charts' && activeTab() !== 'all' && libraryService.filteredTracks().length > 0) {
           
-          
+          @if (!isMobileViewport()) {
           <div class="tracks-table-wrapper desktop-only">
             <table class="tracks-table">
               <thead>
@@ -1339,8 +1343,9 @@
               </tbody>
             </table>
           </div>
+          }
 
-          
+          @if (isMobileViewport()) {
           <div class="mobile-tracks-list mobile-only">
             @for (track of libraryService.filteredTracks(); track track.id; let i = $index) {
               <div 
@@ -1451,6 +1456,7 @@
               </div>
             }
           </div>
+          }
         } @else if (activeTab() !== 'streams' && activeTab() !== 'search' && activeTab() !== 'charts' && activeTab() !== 'all') {
           
           

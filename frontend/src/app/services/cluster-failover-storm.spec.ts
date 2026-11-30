@@ -1,0 +1,94 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { TestBed } from '@angular/core/testing';
+import { AuthService } from './auth.service';
+import { LibraryService } from './library.service';
+import { AudioService } from './audio.service';
+import { MOSCOW_DIRECT_NODE, MOSCOW_NODE } from '../models/cluster.config';
+
+describe('Dead-host cluster failover & playback storm prevention', () => {
+  let libraryService: LibraryService;
+  let audioService: AudioService;
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    localStorage.clear();
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    TestBed.configureTestingModule({
+      providers: [AuthService, LibraryService, AudioService],
+    });
+    libraryService = TestBed.inject(LibraryService);
+    audioService = TestBed.inject(AudioService);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('coalesces concurrent health probes and enters offline cooldown when all nodes fail', async () => {
+    (libraryService as any).lastClusterDownAt = 0;
+    (libraryService as any).activeHealthCheckPromise = null;
+    (libraryService as any).activeBackendUrl = MOSCOW_DIRECT_NODE;
+    fetchSpy.mockClear();
+
+    const failoverEvents: any[] = [];
+    const listener = (e: Event) => failoverEvents.push((e as CustomEvent).detail);
+    window.addEventListener('recro:cluster-failover', listener);
+
+    try {
+      await Promise.all([
+        libraryService.checkBackendHealth(true),
+        libraryService.checkBackendHealth(true),
+        libraryService.checkBackendHealth(true),
+      ]);
+
+      // All 3 concurrent callers share a single probe race (1 call per candidate node, not 3x)
+      expect(fetchSpy.mock.calls.length).toBeLessThanOrEqual(3);
+      expect(libraryService.isBackendOnline()).toBe(false);
+      expect(libraryService.isClusterInOfflineCooldown()).toBe(true);
+      // fallback_error must never fire recro:cluster-failover or ping-pong AudioService
+      expect(failoverEvents.length).toBe(0);
+
+      // Subsequent calls during cooldown short-circuit without firing network requests
+      const callsBeforeCooldown = fetchSpy.mock.calls.length;
+      await libraryService.checkBackendHealth(true);
+      await expect(libraryService.fetchJsonWithClusterFailover('/api/recommendations')).rejects.toThrow(/cooldown/i);
+      expect(fetchSpy.mock.calls.length).toBe(callsBeforeCooldown);
+    } finally {
+      window.removeEventListener('recro:cluster-failover', listener);
+    }
+  });
+
+  it('ignores fallback_error failover events in AudioService and stops duplicate failure retries cleanly', () => {
+    const seekSpy = vi.spyOn(audioService, 'seek').mockImplementation(() => {});
+    audioService.currentTrack.set({
+      id: 'online-1',
+      title: 'Test Track',
+      artist: 'Test Artist',
+      duration: 180,
+      audioUrl: `${MOSCOW_NODE}/api/stream?title=Test`,
+      genre: 'Pop',
+      format: 'mp3',
+      plays: 0,
+      isFavorite: false,
+      addedAt: '2026-01-01',
+    });
+    audioService.isPlaying.set(true);
+
+    // Must NOT restart playback when all cluster nodes are dead (fallback_error)
+    (audioService as any).handleRealtimeClusterFailover(MOSCOW_NODE, MOSCOW_DIRECT_NODE, 'fallback_error', 'Moscow');
+    expect(seekSpy).not.toHaveBeenCalled();
+
+    // During offline cooldown, handlePlaybackFailure stops cleanly once without ping-pong failover
+    (libraryService as any).lastClusterDownAt = Date.now();
+    (libraryService as any).isBackendOnline.set(false);
+    const failoverSpy = vi.spyOn(libraryService, 'failoverBackend');
+
+    (audioService as any).currentPlayRequestId = 42;
+    (audioService as any).handledFailureRequestId = -1;
+    (audioService as any).handlePlaybackFailure('native_error');
+    (audioService as any).handlePlaybackFailure('play_rejection');
+
+    expect(failoverSpy).not.toHaveBeenCalled();
+  });
+});
