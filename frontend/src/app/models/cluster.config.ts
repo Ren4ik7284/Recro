@@ -1,10 +1,12 @@
 export const MOSCOW_NODE = 'https://recro-player.ru';
 export const MOSCOW_DIRECT_NODE = 'https://recro.80.87.202.157.sslip.io';
+export const RENDER_NODE = 'https://recro.onrender.com';
 export const MONOBLOCK_NODE = 'https://node-home.80.87.202.157.sslip.io';
 
 export const CLUSTER_BACKENDS = [
   MOSCOW_NODE,        // 1. Москва VPS / recro-player.ru (работает стабильно и напрямую, и через VPN)
   MOSCOW_DIRECT_NODE, // 2. Москва VPS Прямой (прямой SSL без задержек)
+  RENDER_NODE,        // 3. Render Франкфурт (облачный резерв)
 ];
 
 export function resolveDefaultBackend(): string {
@@ -12,6 +14,11 @@ export function resolveDefaultBackend(): string {
   const host = window.location.hostname || '';
   if (host === 'localhost' || host === '127.0.0.1') {
     return `http://${host}:8085`;
+  }
+
+  // Host-specific origins that serve both frontend and backend directly
+  if (host.includes('onrender.com')) {
+    return window.location.origin.replace(/\/+$/, '');
   }
 
   // 1. Check if we have a valid saved healthy backend (purge dead/legacy nodes)
@@ -44,7 +51,11 @@ export function getClusterCandidates(): string[] {
     return [`http://${host}:8085`];
   }
 
-  candidates.push(MOSCOW_NODE, MOSCOW_DIRECT_NODE);
+  if (host.includes('onrender.com')) {
+    candidates.push(window.location.origin.replace(/\/+$/, ''), MOSCOW_NODE, MOSCOW_DIRECT_NODE);
+  } else {
+    candidates.push(MOSCOW_NODE, MOSCOW_DIRECT_NODE, RENDER_NODE);
+  }
   return Array.from(new Set(candidates.map((u) => u.replace(/\/+$/, ''))));
 }
 
@@ -52,6 +63,9 @@ export function getNodeDisplayName(url: string): string {
   if (!url) return 'Основной сервер';
   if (url.includes('node-home') || url === MONOBLOCK_NODE) {
     return 'Домашний моноблок';
+  }
+  if (url.includes('onrender.com') || url === RENDER_NODE) {
+    return 'Render (Франкфурт)';
   }
   if (url.includes('recro-player.ru') || url.includes('80.87.202.157') || url === MOSCOW_NODE || url === MOSCOW_DIRECT_NODE) {
     return 'Москва (recro-player.ru)';

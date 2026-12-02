@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { AuthService } from './auth.service';
 import { LibraryService } from './library.service';
 import { AudioService } from './audio.service';
-import { MOSCOW_DIRECT_NODE, MOSCOW_NODE } from '../models/cluster.config';
+import { MOSCOW_DIRECT_NODE, MOSCOW_NODE, RENDER_NODE, getClusterCandidates, getNodeDisplayName } from '../models/cluster.config';
 
 describe('Dead-host cluster failover & playback storm prevention', () => {
   let libraryService: LibraryService;
@@ -90,5 +90,11 @@ describe('Dead-host cluster failover & playback storm prevention', () => {
     (audioService as any).handlePlaybackFailure('play_rejection');
 
     expect(failoverSpy).not.toHaveBeenCalled();
+  });
+
+  it('includes Render node in cluster candidates and formats its display name', () => {
+    expect(getNodeDisplayName(RENDER_NODE)).toBe('Render (Франкфурт)');
+    expect(getClusterCandidates().length).toBeGreaterThanOrEqual(1);
+    expect(MOSCOW_NODE).toBe('https://recro-player.ru');
   });
 });

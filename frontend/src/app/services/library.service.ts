@@ -843,7 +843,7 @@ export class LibraryService implements OnDestroy {
 
         const pingNode = async (url: string): Promise<NodePingResult> => {
           const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
-          const timeout = 4000;
+          const timeout = url.includes('onrender.com') ? 8000 : 4000;
 
           try {
             const res = await fetch(`${url}/api/health?_t=${Date.now()}`, {
@@ -885,8 +885,8 @@ export class LibraryService implements OnDestroy {
         return winner;
       } catch (e) {
         this.lastClusterDownAt = Date.now();
-        console.warn('[Cluster] Parallel health race failed, falling back to Moscow:', e);
-        const fallback = MOSCOW_NODE;
+        console.warn('[Cluster] Parallel health race failed, falling back to default:', e);
+        const fallback = resolveDefaultBackend();
         this.applyClusterNode(fallback, 'fallback_error');
         return fallback;
       } finally {
@@ -972,14 +972,11 @@ export class LibraryService implements OnDestroy {
 
   async failoverBackend(): Promise<string> {
     const current = this.getBackendUrl();
-    let alt: string;
-
-    // Переключение между основным доменом и прямым SSL-узлом Москвы
-    if (current.includes('recro-player.ru') || current === MOSCOW_NODE) {
-      alt = MOSCOW_DIRECT_NODE;
-    } else {
-      alt = MOSCOW_NODE;
-    }
+    const candidates = getClusterCandidates().filter((u) => !u.includes('vercel.app'));
+    const idx = candidates.indexOf(current);
+    const alt = idx >= 0 && candidates.length > 1
+      ? candidates[(idx + 1) % candidates.length]
+      : (candidates.find((c) => c !== current) || MOSCOW_NODE);
 
     console.warn(`[LibraryService] Failing over backend from ${current} -> ${alt} (${getNodeDisplayName(alt)})`);
     this.applyClusterNode(alt, 'manual_failover');
