@@ -127,6 +127,11 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
     }
+    const canvas = this.canvasRef?.nativeElement;
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
 
   private onVisibilityChange = (): void => {
@@ -315,7 +320,8 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!canvas) return;
 
     const rect = canvas.getBoundingClientRect();
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const dpr = Math.min(rawDpr, 1.5);
 
     const width = Math.floor(rect.width * dpr);
     const height = Math.floor(rect.height * dpr);

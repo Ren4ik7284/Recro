@@ -1,4 +1,4 @@
-import { Injectable, signal, computed, inject, effect } from '@angular/core';
+import { Injectable, signal, computed, inject, effect, OnDestroy } from '@angular/core';
 import { Track } from '../models/track.model';
 import { AudioService } from './audio.service';
 import { LibraryService } from './library.service';
@@ -27,7 +27,7 @@ export const TIMER_MOODS: TimerMoodOption[] = [
 @Injectable({
   providedIn: 'root',
 })
-export class TimerService {
+export class TimerService implements OnDestroy {
   private readonly audioService = inject(AudioService);
   private readonly libraryService = inject(LibraryService);
   private readonly recService = inject(RecommendationService);
@@ -65,8 +65,32 @@ export class TimerService {
   private originalQueue: Track[] = [];
   private originalQueueIndex = -1;
   private intervalTimerId: any = null;
+  private chimeCtx: AudioContext | null = null;
+  private chimeCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   private timerSessionTrackIds: Set<string> = new Set();
   private isFinishTriggered = false;
+
+  ngOnDestroy() {
+    if (this.intervalTimerId) {
+      clearInterval(this.intervalTimerId);
+      this.intervalTimerId = null;
+    }
+    this.closeChimeAudioContext();
+  }
+
+  private closeChimeAudioContext() {
+    if (this.chimeCleanupTimer !== null) {
+      clearTimeout(this.chimeCleanupTimer);
+      this.chimeCleanupTimer = null;
+    }
+    const ctx = this.chimeCtx;
+    this.chimeCtx = null;
+    if (ctx && ctx.state !== 'closed') {
+      try {
+        ctx.close().catch(() => {});
+      } catch {}
+    }
+  }
 
   readonly previewTotalDuration = computed<number>(() => {
     return this.previewTracks().reduce((acc, t) => acc + (t.duration || 180), 0);
@@ -334,13 +358,15 @@ export class TimerService {
 
   private playFinishChime() {
     if (typeof window === 'undefined') return;
+    this.closeChimeAudioContext();
     try {
       const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtxClass) return;
 
-      const ctx = new AudioCtxClass();
+      const ctx: AudioContext = new AudioCtxClass();
+      this.chimeCtx = ctx;
       if (ctx.state === 'suspended') {
-        ctx.resume();
+        ctx.resume().catch(() => {});
       }
 
       const now = ctx.currentTime;
@@ -363,11 +389,27 @@ export class TimerService {
       osc2.connect(gain);
       gain.connect(ctx.destination);
 
+      const cleanup = () => {
+        try { osc1.disconnect(); } catch {}
+        try { osc2.disconnect(); } catch {}
+        try { gain.disconnect(); } catch {}
+        if (this.chimeCtx === ctx) {
+          this.closeChimeAudioContext();
+        } else if (ctx.state !== 'closed') {
+          try { ctx.close().catch(() => {}); } catch {}
+        }
+      };
+
+      osc2.onended = cleanup;
+      this.chimeCleanupTimer = setTimeout(cleanup, 2800);
+
       osc1.start(now);
       osc2.start(now);
       osc1.stop(now + 2.4);
       osc2.stop(now + 2.4);
-    } catch {}
+    } catch {
+      this.closeChimeAudioContext();
+    }
   }
 
   private sendFinishNotification(minutes: number, tracksCount: number) {

@@ -764,25 +764,82 @@ export class RecommendationService {
     return false;
   }
 
-  isLibraryTrack(track: Track): boolean {
-    if (!track) return false;
+  private cachedLibIndexKey: {
+    tracksRef: Track[] | null;
+    playlistsRef: any;
+    dislikedRef: Set<string> | null;
+    idSet: Set<string>;
+    urlSet: Set<string>;
+    titleKeySet: Set<string>;
+    normalized: { normTit: string; normArt: string; artists: string[] }[];
+  } | null = null;
+
+  private getLibraryLookupIndex() {
     const libTracks = this.libraryService.tracks();
+    const playlists = typeof this.libraryService.playlists === 'function' ? this.libraryService.playlists() : [];
+    const disliked = typeof this.libraryService.dislikedTrackIds === 'function' ? this.libraryService.dislikedTrackIds() : null;
+
+    if (
+      this.cachedLibIndexKey &&
+      this.cachedLibIndexKey.tracksRef === libTracks &&
+      this.cachedLibIndexKey.playlistsRef === playlists &&
+      this.cachedLibIndexKey.dislikedRef === disliked
+    ) {
+      return this.cachedLibIndexKey;
+    }
+
     const localCandidates = this.getAllLocalCandidates();
     const map = new Map<string, Track>();
     for (const t of libTracks) map.set(t.id, t);
     for (const t of localCandidates) map.set(t.id, t);
-    const candidates = Array.from(map.values());
-    if (candidates.length === 0) return false;
+
+    const idSet = new Set<string>();
+    const urlSet = new Set<string>();
+    const titleKeySet = new Set<string>();
+    const normalized: { normTit: string; normArt: string; artists: string[] }[] = [];
+
+    for (const t of map.values()) {
+      if (t.id) idSet.add(t.id);
+      if (t.audioUrl && t.audioUrl.length > 10) urlSet.add(t.audioUrl);
+      const key = this.getTitleKey(t);
+      if (key) titleKeySet.add(key);
+
+      const normTit = normalizeTitle(t.title);
+      if (normTit) {
+        normalized.push({
+          normTit,
+          normArt: normalizeArtist(t.artist),
+          artists: extractAllArtists(t.artist, t.title).map((a) => a.toLowerCase()),
+        });
+      }
+    }
+
+    this.cachedLibIndexKey = {
+      tracksRef: libTracks,
+      playlistsRef: playlists,
+      dislikedRef: disliked,
+      idSet,
+      urlSet,
+      titleKeySet,
+      normalized,
+    };
+    return this.cachedLibIndexKey;
+  }
+
+  isLibraryTrack(track: Track): boolean {
+    if (!track) return false;
+    const idx = this.getLibraryLookupIndex();
+    if (idx.idSet.size === 0 && idx.normalized.length === 0) return false;
 
     // 1. Direct ID match
-    if (candidates.some((t) => t.id === track.id)) return true;
+    if (track.id && idx.idSet.has(track.id)) return true;
 
     // 2. Direct audio URL match (full valid url)
-    if (track.audioUrl && track.audioUrl.length > 10 && candidates.some((t) => t.audioUrl === track.audioUrl)) return true;
+    if (track.audioUrl && track.audioUrl.length > 10 && idx.urlSet.has(track.audioUrl)) return true;
 
     // 3. Exact artist::title key match
     const trackKey = this.getTitleKey(track);
-    if (trackKey && candidates.some((t) => this.getTitleKey(t) === trackKey)) return true;
+    if (trackKey && idx.titleKeySet.has(trackKey)) return true;
 
     // 4. Robust title & artist normalization matching (catches remixes, re-uploads, official video versions)
     const trackNormTit = normalizeTitle(track.title);
@@ -805,23 +862,17 @@ export class RecommendationService {
       return false;
     }
 
-    for (const local of candidates) {
-      const localNormTit = normalizeTitle(local.title);
-      if (!localNormTit) continue;
+    for (const local of idx.normalized) {
+      if (!isTitleDuplicate(trackNormTit, local.normTit)) continue;
 
-      const titleMatch = isTitleDuplicate(trackNormTit, localNormTit);
-      if (!titleMatch) continue;
-
-      const localNormArt = normalizeArtist(local.artist);
-      if (trackNormArt && localNormArt) {
-        if (trackNormArt === localNormArt || trackNormArt.includes(localNormArt) || localNormArt.includes(trackNormArt)) {
+      if (trackNormArt && local.normArt) {
+        if (trackNormArt === local.normArt || trackNormArt.includes(local.normArt) || local.normArt.includes(trackNormArt)) {
           return true;
         }
       }
 
-      const localArtists = extractAllArtists(local.artist, local.title).map((a) => a.toLowerCase());
       const hasArtistOverlap = trackArtists.some((ta) =>
-        localArtists.some((la) => ta === la || (ta.length >= 3 && la.length >= 3 && (ta.includes(la) || la.includes(ta))))
+        local.artists.some((la) => ta === la || (ta.length >= 3 && la.length >= 3 && (ta.includes(la) || la.includes(ta))))
       );
       if (hasArtistOverlap) {
         return true;

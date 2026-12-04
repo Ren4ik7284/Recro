@@ -41,7 +41,7 @@
     ></app-sidebar>
 
     
-    <main class="app-main">
+    <main class="app-main" #mainScrollContainer (scroll)="onMainScroll($event)">
       <div class="view-container">
         
         @if (!authService.isAuthenticated() && !isGuestBannerDismissed()) {
@@ -1177,9 +1177,9 @@
 
         
         @if (activeTab() !== 'streams' && activeTab() !== 'search' && activeTab() !== 'charts' && activeTab() !== 'all' && libraryService.filteredTracks().length > 0) {
-          
+          @let trackWindow = trackListWindow();
           @if (!isMobileViewport()) {
-          <div class="tracks-table-wrapper desktop-only">
+          <div class="tracks-table-wrapper desktop-only" #trackListContainer>
             <table class="tracks-table">
               <thead>
                 <tr>
@@ -1192,7 +1192,12 @@
                 </tr>
               </thead>
               <tbody>
-                @for (track of libraryService.filteredTracks(); track track.id; let i = $index) {
+                @if (trackWindow.topSpacerPx > 0) {
+                  <tr class="virtual-spacer-row" aria-hidden="true" [style.height.px]="trackWindow.topSpacerPx">
+                    <td colspan="6"></td>
+                  </tr>
+                }
+                @for (track of trackWindow.items; track track.id; let i = $index) {
                   <tr 
                     class="track-row" 
                     [class.playing]="audioService.currentTrack()?.id === track.id"
@@ -1229,7 +1234,7 @@
                               <polygon points="6 3 20 12 6 21 6 3"/>
                             </svg>
                           </button>
-                          <span class="index-num font-mono">{{ i + 1 }}</span>
+                          <span class="index-num font-mono">{{ trackWindow.startIndex + i + 1 }}</span>
                         }
                       </div>
                     </td>
@@ -1340,14 +1345,22 @@
                     </td>
                   </tr>
                 }
+                @if (trackWindow.bottomSpacerPx > 0) {
+                  <tr class="virtual-spacer-row" aria-hidden="true" [style.height.px]="trackWindow.bottomSpacerPx">
+                    <td colspan="6"></td>
+                  </tr>
+                }
               </tbody>
             </table>
           </div>
           }
 
           @if (isMobileViewport()) {
-          <div class="mobile-tracks-list mobile-only">
-            @for (track of libraryService.filteredTracks(); track track.id; let i = $index) {
+          <div class="mobile-tracks-list mobile-only" #trackListContainer>
+            @if (trackWindow.topSpacerPx > 0) {
+              <div class="virtual-spacer-item" aria-hidden="true" [style.height.px]="trackWindow.topSpacerPx"></div>
+            }
+            @for (track of trackWindow.items; track track.id; let i = $index) {
               <div 
                 class="mobile-track-card" 
                 [class.playing]="audioService.currentTrack()?.id === track.id"
@@ -1454,6 +1467,9 @@
                   </button>
                 </div>
               </div>
+            }
+            @if (trackWindow.bottomSpacerPx > 0) {
+              <div class="virtual-spacer-item" aria-hidden="true" [style.height.px]="trackWindow.bottomSpacerPx"></div>
             }
           </div>
           }

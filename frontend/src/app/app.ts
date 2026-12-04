@@ -1,6 +1,7 @@
 import {
   Component,
   OnInit,
+  OnDestroy,
   inject,
   signal,
   computed,
@@ -66,7 +67,7 @@ declare global {
   styleUrl: './app.scss',
   encapsulation: ViewEncapsulation.None,
 })
-export class App implements OnInit {
+export class App implements OnInit, OnDestroy {
   private readonly cdr = inject(ChangeDetectorRef);
   readonly audioService = inject(AudioService);
   readonly libraryService = inject(LibraryService);
@@ -89,6 +90,71 @@ export class App implements OnInit {
   readonly isInitialLoadingFading = signal<boolean>(false);
   readonly isMobileViewport = signal<boolean>(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
 
+  readonly mainScrollContainerRef = viewChild<ElementRef<HTMLElement>>('mainScrollContainer');
+  readonly trackListContainerRef = viewChild<ElementRef<HTMLElement>>('trackListContainer');
+  private readonly mainScrollTop = signal<number>(0);
+  private readonly mainViewportHeight = signal<number>(typeof window !== 'undefined' ? window.innerHeight : 900);
+  private readonly trackListOffsetTop = signal<number>(0);
+  private scrollRafId: number | null = null;
+  private homeRefreshIntervalId: ReturnType<typeof setInterval> | null = null;
+
+  private readonly TRACK_VIRTUAL_THRESHOLD = 80;
+  private readonly DESKTOP_TRACK_ROW_HEIGHT = 50;
+  private readonly MOBILE_TRACK_ROW_HEIGHT = 62;
+  private readonly TRACK_OVERSCAN_ROWS = 15;
+
+  readonly trackListWindow = computed(() => {
+    const tracks = this.libraryService.filteredTracks();
+    const total = tracks.length;
+    if (total <= this.TRACK_VIRTUAL_THRESHOLD) {
+      return {
+        items: tracks,
+        startIndex: 0,
+        topSpacerPx: 0,
+        bottomSpacerPx: 0,
+      };
+    }
+
+    const rowHeight = this.isMobileViewport() ? this.MOBILE_TRACK_ROW_HEIGHT : this.DESKTOP_TRACK_ROW_HEIGHT;
+    const relScroll = Math.max(0, this.mainScrollTop() - this.trackListOffsetTop());
+    const visibleCount = Math.max(12, Math.ceil(this.mainViewportHeight() / rowHeight));
+    const startIndex = Math.max(0, Math.floor(relScroll / rowHeight) - this.TRACK_OVERSCAN_ROWS);
+    const endIndex = Math.min(total, startIndex + visibleCount + this.TRACK_OVERSCAN_ROWS * 2);
+    const topSpacerPx = startIndex * rowHeight;
+    const bottomSpacerPx = Math.max(0, (total - endIndex) * rowHeight);
+
+    return {
+      items: tracks.slice(startIndex, endIndex),
+      startIndex,
+      topSpacerPx,
+      bottomSpacerPx,
+    };
+  });
+
+  onMainScroll(event: Event) {
+    const el = event.target as HTMLElement | null;
+    if (!el || typeof window === 'undefined') return;
+    if (this.scrollRafId !== null) return;
+    this.scrollRafId = requestAnimationFrame(() => {
+      this.scrollRafId = null;
+      this.syncTrackListScrollMetrics(el);
+    });
+  }
+
+  private syncTrackListScrollMetrics(scrollEl?: HTMLElement | null) {
+    const el = scrollEl || this.mainScrollContainerRef()?.nativeElement;
+    if (!el) return;
+    const listEl = this.trackListContainerRef()?.nativeElement;
+    if (listEl) {
+      const offset = Math.max(0, listEl.offsetTop - el.offsetTop);
+      if (this.trackListOffsetTop() !== offset) {
+        this.trackListOffsetTop.set(offset);
+      }
+    }
+    this.mainScrollTop.set(el.scrollTop);
+    this.mainViewportHeight.set(el.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 900));
+  }
+
   @HostListener('window:resize')
   onViewportResize() {
     if (typeof window === 'undefined') return;
@@ -96,6 +162,7 @@ export class App implements OnInit {
     if (this.isMobileViewport() !== narrow) {
       this.isMobileViewport.set(narrow);
     }
+    this.syncTrackListScrollMetrics();
   }
 
   constructor() {
@@ -300,7 +367,7 @@ export class App implements OnInit {
     this.authService.fetchAuthConfig(this.libraryService.getBackendUrl());
 
     // Background auto-refresh of charts and popular music catalog every 20 minutes
-    setInterval(() => {
+    this.homeRefreshIntervalId = setInterval(() => {
       this.refreshHomeDataSilently();
     }, 20 * 60 * 1000);
 
@@ -394,6 +461,21 @@ export class App implements OnInit {
 
       this.cdr.markForCheck();
     });
+  }
+
+  ngOnDestroy() {
+    if (this.homeRefreshIntervalId !== null) {
+      clearInterval(this.homeRefreshIntervalId);
+      this.homeRefreshIntervalId = null;
+    }
+    if (this.scrollRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.scrollRafId);
+      this.scrollRafId = null;
+    }
+    if (this.toastTimeoutId !== null) {
+      clearTimeout(this.toastTimeoutId);
+      this.toastTimeoutId = null;
+    }
   }
 
   onCoverError(event: Event, track?: Track | null) {
@@ -1104,6 +1186,11 @@ export class App implements OnInit {
 
     if (pushHistory) {
       this.navService.setTab(view, playlistId, true);
+    }
+    this.mainScrollTop.set(0);
+    const mainEl = this.mainScrollContainerRef()?.nativeElement;
+    if (mainEl) {
+      mainEl.scrollTop = 0;
     }
     this.cdr.markForCheck();
   }

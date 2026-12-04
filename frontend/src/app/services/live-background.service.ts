@@ -1,4 +1,4 @@
-import { Injectable, signal, computed, inject, effect, untracked } from '@angular/core';
+import { Injectable, signal, computed, inject, effect, untracked, OnDestroy } from '@angular/core';
 import { ThemeService } from './theme.service';
 import { AuthService } from './auth.service';
 import { LibraryService } from './library.service';
@@ -38,7 +38,7 @@ const KEY_SAVED_URLS = 'recro_saved_bg_urls_v1';
 @Injectable({
   providedIn: 'root',
 })
-export class LiveBackgroundService {
+export class LiveBackgroundService implements OnDestroy {
   private readonly themeService = inject(ThemeService);
   private readonly authService = inject(AuthService, { optional: true });
   private readonly libraryService = inject(LibraryService, { optional: true });
@@ -118,6 +118,64 @@ export class LiveBackgroundService {
   private activeUploadToken = 0;
   private lastAppliedCloudBgJson = '';
   private syncBgTimeout: any = null;
+  private ownedBlobUrls = new Set<string>();
+  private pendingRevokeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  private registerBlobUrl(url: string | null | undefined) {
+    if (url && url.startsWith('blob:')) {
+      this.ownedBlobUrls.add(url);
+      const pending = this.pendingRevokeTimers.get(url);
+      if (pending) {
+        clearTimeout(pending);
+        this.pendingRevokeTimers.delete(url);
+      }
+    }
+  }
+
+  private revokeBlobUrlNow(url: string | null | undefined) {
+    if (!url || !url.startsWith('blob:')) return;
+    const pending = this.pendingRevokeTimers.get(url);
+    if (pending) {
+      clearTimeout(pending);
+      this.pendingRevokeTimers.delete(url);
+    }
+    this.ownedBlobUrls.delete(url);
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      try { URL.revokeObjectURL(url); } catch {}
+    }
+  }
+
+  private revokeUnusedBlobUrls(delayMs = 0) {
+    const activeUrl = untracked(() => this.customMediaUrl());
+    for (const url of Array.from(this.ownedBlobUrls)) {
+      if (url === activeUrl) continue;
+      if (delayMs <= 0) {
+        this.revokeBlobUrlNow(url);
+      } else if (!this.pendingRevokeTimers.has(url)) {
+        const timer = setTimeout(() => {
+          this.pendingRevokeTimers.delete(url);
+          if (untracked(() => this.customMediaUrl()) !== url) {
+            this.revokeBlobUrlNow(url);
+          }
+        }, delayMs);
+        this.pendingRevokeTimers.set(url, timer);
+      }
+    }
+  }
+
+  ngOnDestroy() {
+    if (this.syncBgTimeout) {
+      clearTimeout(this.syncBgTimeout);
+      this.syncBgTimeout = null;
+    }
+    for (const url of Array.from(this.ownedBlobUrls)) {
+      this.revokeBlobUrlNow(url);
+    }
+    const current = untracked(() => this.customMediaUrl());
+    if (current && current.startsWith('blob:')) {
+      this.revokeBlobUrlNow(current);
+    }
+  }
 
   private recordLocalChange() {
     this.localRevision++;
@@ -199,6 +257,7 @@ export class LiveBackgroundService {
           this.saveStorage('recro_bg_custom_url', bg.customMediaUrl);
           this.saveStorage('recro_bg_custom_type', bg.customMediaType || 'image');
           this.saveStorage('recro_bg_custom_name', bg.customMediaName || '');
+          this.revokeUnusedBlobUrls();
         }
       } catch {}
     }, { allowSignalWrites: true });
@@ -391,6 +450,7 @@ export class LiveBackgroundService {
 
       // Применяем как активный фон
       this.customMediaUrl.set(mediaUrl);
+      this.revokeUnusedBlobUrls();
       this.customMediaType.set(mediaType);
       this.customMediaName.set(title);
       this.activePreset.set('custom');
@@ -435,6 +495,7 @@ export class LiveBackgroundService {
       const name = trimmed.split('/').pop()?.split('?')[0] || 'Web Media';
 
       this.customMediaUrl.set(trimmed);
+      this.revokeUnusedBlobUrls();
       this.customMediaType.set(mediaType);
       this.customMediaName.set(name);
       this.activePreset.set('custom');
@@ -473,6 +534,7 @@ export class LiveBackgroundService {
     this.recordLocalChange();
 
     this.customMediaUrl.set(item.mediaUrl);
+    this.revokeUnusedBlobUrls();
     this.customMediaType.set(item.mediaType);
     this.customMediaName.set(item.name);
     this.activePreset.set('custom');
@@ -538,7 +600,9 @@ export class LiveBackgroundService {
     const mediaType: 'image' | 'video' = isVideo ? 'video' : 'image';
 
     const previousUrl = this.customMediaUrl();
+    this.registerBlobUrl(previousUrl);
     const objectUrl = URL.createObjectURL(file);
+    this.registerBlobUrl(objectUrl);
 
     this.customMediaUrl.set(objectUrl);
     this.customMediaType.set(mediaType);
@@ -572,9 +636,7 @@ export class LiveBackgroundService {
 
     // Безопасно очищаем старый blob через таймаут, чтобы избежать мигания
     if (previousUrl && previousUrl.startsWith('blob:') && previousUrl !== objectUrl) {
-      setTimeout(() => {
-        try { URL.revokeObjectURL(previousUrl); } catch {}
-      }, 1500);
+      this.revokeUnusedBlobUrls(1500);
     }
 
     if (this.syncThemeWithBg()) {
@@ -597,9 +659,17 @@ export class LiveBackgroundService {
         .then((data) => {
           if (currentToken !== this.activeUploadToken) {
             console.log('[LiveBackground] Stale file upload response discarded');
+            if (this.customMediaUrl() !== objectUrl) {
+              this.revokeBlobUrlNow(objectUrl);
+            }
             return;
           }
-          if (this.activePreset() !== 'custom') return;
+          if (this.activePreset() !== 'custom') {
+            if (this.customMediaUrl() !== objectUrl) {
+              this.revokeBlobUrlNow(objectUrl);
+            }
+            return;
+          }
 
           if (data && data.url) {
             const fullUrl = data.url.startsWith('/') ? `${backendUrl}${data.url}` : data.url;
@@ -608,6 +678,8 @@ export class LiveBackgroundService {
             this.customMediaType.set(data.mediaType || mediaType);
             this.saveStorage('recro_bg_custom_url', fullUrl);
             this.saveStorage('recro_bg_custom_type', data.mediaType || mediaType);
+            this.revokeBlobUrlNow(objectUrl);
+            this.revokeUnusedBlobUrls();
             this.syncBgToCloud();
           }
         })
@@ -619,10 +691,10 @@ export class LiveBackgroundService {
     ++this.activeUploadToken;
     this.recordLocalChange();
 
-    if (this.customMediaUrl() && this.customMediaUrl()!.startsWith('blob:')) {
-      try { URL.revokeObjectURL(this.customMediaUrl()!); } catch {}
-    }
+    const currentUrl = this.customMediaUrl();
     this.customMediaUrl.set(null);
+    this.revokeBlobUrlNow(currentUrl);
+    this.revokeUnusedBlobUrls();
     this.customMediaName.set(null);
     this.saveStorage('recro_bg_custom_name', '');
     this.saveStorage('recro_bg_custom_url', '');
@@ -706,7 +778,9 @@ export class LiveBackgroundService {
           const blob = req.result;
           const isVideo = blob.type.startsWith('video/');
           const url = URL.createObjectURL(blob);
+          this.registerBlobUrl(url);
           this.customMediaUrl.set(url);
+          this.revokeUnusedBlobUrls();
           this.customMediaType.set(isVideo ? 'video' : 'image');
 
           this.applyGlobally.set(true);

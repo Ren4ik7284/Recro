@@ -1983,18 +1983,35 @@ export class LibraryService implements OnDestroy {
     if (!isLive && !isYtOrSc) {
       duration = await new Promise<number>((resolve) => {
         const probeAudio = new Audio(cleanUrl);
-        probeAudio.addEventListener('loadedmetadata', () => {
+        let settled = false;
+        let timerId: ReturnType<typeof setTimeout> | null = null;
+        const finish = (val: number) => {
+          if (settled) return;
+          settled = true;
+          if (timerId !== null) clearTimeout(timerId);
+          probeAudio.removeEventListener('loadedmetadata', onMeta);
+          probeAudio.removeEventListener('error', onErr);
+          try {
+            probeAudio.pause();
+            probeAudio.removeAttribute('src');
+            probeAudio.load();
+          } catch {}
+          resolve(val);
+        };
+        const onMeta = () => {
           const d = probeAudio.duration;
-          resolve(isFinite(d) && d > 0 ? Math.round(d) : 0);
-        });
-        probeAudio.addEventListener('error', () => resolve(0));
-        setTimeout(() => resolve(0), 2000);
+          finish(isFinite(d) && d > 0 ? Math.round(d) : 0);
+        };
+        const onErr = () => finish(0);
+        probeAudio.addEventListener('loadedmetadata', onMeta);
+        probeAudio.addEventListener('error', onErr);
+        timerId = setTimeout(() => finish(0), 2000);
       });
     }
 
     const isLossless = format === 'flac' || format === 'wav';
     const newTrack: Track = {
-      id: 'stream-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      id: 'stream-' + Date.now() + '-' + (++this.uploadSeq) + '-' + Math.floor(Math.random() * 1000),
       title,
       artist,
       album: isLive ? 'Live Radio Stations' : 'Web Streams',
@@ -2016,6 +2033,8 @@ export class LibraryService implements OnDestroy {
     this.pushLibraryToBackend();
     return newTrack;
   }
+
+  private uploadSeq = 0;
 
   async addUploadedFile(
     file: File,
@@ -2042,12 +2061,26 @@ export class LibraryService implements OnDestroy {
 
     const duration = await new Promise<number>((resolve) => {
       const tempAudio = new Audio(audioUrl);
-      tempAudio.addEventListener('loadedmetadata', () => {
-        resolve(Math.round(tempAudio.duration) || 0);
-      });
-      tempAudio.addEventListener('error', () => {
-        resolve(0);
-      });
+      let settled = false;
+      let timerId: ReturnType<typeof setTimeout> | null = null;
+      const finish = (val: number) => {
+        if (settled) return;
+        settled = true;
+        if (timerId !== null) clearTimeout(timerId);
+        tempAudio.removeEventListener('loadedmetadata', onMeta);
+        tempAudio.removeEventListener('error', onErr);
+        try {
+          tempAudio.pause();
+          tempAudio.removeAttribute('src');
+          tempAudio.load();
+        } catch {}
+        resolve(val);
+      };
+      const onMeta = () => finish(Math.round(tempAudio.duration) || 0);
+      const onErr = () => finish(0);
+      tempAudio.addEventListener('loadedmetadata', onMeta);
+      tempAudio.addEventListener('error', onErr);
+      timerId = setTimeout(() => finish(0), 3000);
     });
 
     const isLossless = validFormat === 'flac' || validFormat === 'wav';
@@ -2056,7 +2089,7 @@ export class LibraryService implements OnDestroy {
       : Math.round((file.size * 8) / (duration || 180) / 1000) + ' kbps';
 
     const newTrack: Track = {
-      id: 'upload-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      id: 'upload-' + Date.now() + '-' + (++this.uploadSeq) + '-' + Math.floor(Math.random() * 1000),
       title,
       artist,
       album: 'Локальные файлы',
@@ -2083,10 +2116,31 @@ export class LibraryService implements OnDestroy {
     return newTrack;
   }
 
+  private revokeBlobUrlsForRemovedTracks(removedTracks: Track[], remainingTracks: Track[] = this.tracks()) {
+    if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+    const stillInUse = new Set<string>();
+    for (const t of remainingTracks) {
+      if (t?.audioUrl?.startsWith('blob:')) {
+        stillInUse.add(t.audioUrl);
+      }
+    }
+    for (const t of removedTracks) {
+      const url = t?.audioUrl;
+      if (url && url.startsWith('blob:') && !stillInUse.has(url)) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      }
+    }
+  }
+
   deleteTrack(trackId: string) {
     if (!trackId) return;
     this.markTrackDeleted(trackId);
-    this.tracks.update((current) => current.filter((t) => t.id !== trackId));
+    const removed = this.tracks().filter((t) => t.id === trackId);
+    const remaining = this.tracks().filter((t) => t.id !== trackId);
+    this.tracks.set(remaining);
+    this.revokeBlobUrlsForRemovedTracks(removed, remaining);
     this.playlists.update((pls) =>
       pls.map((p) => ({
         ...p,
@@ -2140,7 +2194,9 @@ export class LibraryService implements OnDestroy {
   }
 
   clearAllTracks() {
+    const removed = this.tracks();
     this.tracks.set([]);
+    this.revokeBlobUrlsForRemovedTracks(removed, []);
     this.playlists.update((pls) => pls.map((p) => ({ ...p, trackIds: [] })));
     this.persistTracks();
     this.persistPlaylists();
@@ -2731,6 +2787,7 @@ export class LibraryService implements OnDestroy {
 
 
   async onUserLoggedIn() {
+    this.revokeBlobUrlsForRemovedTracks(this.tracks(), []);
     this.tracks.set([]);
     this.playlists.set([]);
     this.activePlaylistId.set(null);
@@ -2796,6 +2853,7 @@ export class LibraryService implements OnDestroy {
   }
 
   onUserLoggedOut() {
+    this.revokeBlobUrlsForRemovedTracks(this.tracks(), []);
     this.tracks.set([]);
     this.playlists.set([]);
     this.activePlaylistId.set(null);

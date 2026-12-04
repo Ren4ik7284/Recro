@@ -52,6 +52,16 @@
         color: rgba(255, 255, 255, 0.75) !important;
       }
 
+      tbody tr.virtual-spacer-row {
+        pointer-events: none;
+        background: transparent !important;
+        border: none !important;
+        td {
+          padding: 0 !important;
+          border: none !important;
+        }
+      }
+
       tbody tr.track-row {
         background: transparent !important;
         border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
@@ -958,6 +968,16 @@ app-header-bar {
         &.th-format { width: 68px; text-align: center; }
         &.th-duration { width: 72px; text-align: right; }
         &.th-actions { width: 220px; min-width: 220px; max-width: 220px; padding: 10px 18px 10px 8px; text-align: right; }
+      }
+
+      tbody tr.virtual-spacer-row {
+        pointer-events: none;
+        background: transparent !important;
+        border: none !important;
+        td {
+          padding: 0 !important;
+          border: none !important;
+        }
       }
 
       tbody tr.track-row {
@@ -3439,6 +3459,13 @@ app-header-bar {
     flex-direction: column;
     gap: 6px;
     width: 100%;
+
+    .virtual-spacer-item {
+      width: 100%;
+      flex-shrink: 0;
+      pointer-events: none;
+      margin: -3px 0;
+    }
 
     .mobile-track-card {
       display: flex;
