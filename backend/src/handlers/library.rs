@@ -1,13 +1,12 @@
 use std::convert::Infallible;
 use std::time::Duration;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::Json;
 use futures_util::stream::Stream;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
 
@@ -29,7 +28,10 @@ pub async fn get_library(
         .bind(&user_id)
         .fetch_optional(&state.pool)
         .await
-        .unwrap_or(None);
+        .map_err(|e| {
+            eprintln!("[Sync] Failed reading sync meta: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
 
     let updated_at: i64 = meta_row.as_ref().and_then(|r| r.try_get("updated_at").ok()).unwrap_or(0);
     let mix_config: Value = meta_row
@@ -55,7 +57,10 @@ pub async fn get_library(
     .bind(&user_id)
     .fetch_all(&state.pool)
     .await
-    .unwrap_or_default();
+    .map_err(|e| {
+        eprintln!("[Sync] Failed reading tracks: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
 
     let mut tracks = Vec::new();
     for r in track_rows {
@@ -108,7 +113,10 @@ pub async fn get_library(
     .bind(&user_id)
     .fetch_all(&state.pool)
     .await
-    .unwrap_or_default();
+    .map_err(|e| {
+        eprintln!("[Sync] Failed reading playlists: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
 
     let mut playlists = Vec::new();
     for r in playlist_rows {
@@ -144,7 +152,10 @@ pub async fn get_library(
     .bind(&user_id)
     .fetch_all(&state.pool)
     .await
-    .unwrap_or_default();
+    .map_err(|e| {
+        eprintln!("[Sync] Failed reading radio_stations: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
 
     let mut radio_stations = Vec::new();
     for r in station_rows {
@@ -196,10 +207,12 @@ pub async fn save_library(
     )
     .map_err(|c| (c, Json(json!({ "error": "Слишком частые сохранения библиотеки" }))))?;
 
+    let server_now_ms = chrono::Utc::now().timestamp_millis();
     let updated_at = data
         .get("updated_at")
         .and_then(|v| v.as_i64())
-        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+        .unwrap_or(server_now_ms)
+        .clamp(0, server_now_ms + 60_000);
 
     let mut tx = state.pool.begin().await.map_err(|e| {
         eprintln!("Transaction start error: {}", e);
@@ -592,25 +605,13 @@ pub async fn save_library(
     Ok(StatusCode::OK)
 }
 
-#[derive(Debug, Deserialize)]
-pub struct SyncEventsQuery {
-    pub token: Option<String>,
-}
-
 pub async fn sync_events(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(query): Query<SyncEventsQuery>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, StatusCode> {
-    let user_id = if let Some(ref t) = query.token {
-        crate::auth::verify_jwt(t)
-            .map(|claims| claims.sub)
-            .map_err(|_| StatusCode::UNAUTHORIZED)?
-    } else {
-        crate::auth::extract_claims_from_headers(&headers)
-            .map(|claims| claims.sub)
-            .map_err(|_| StatusCode::UNAUTHORIZED)?
-    };
+    let user_id = crate::auth::extract_claims_from_headers(&headers)
+        .map(|claims| claims.sub)
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
     let rx = state.sync_channel.subscribe();
     let initial = futures_util::stream::once(async {

@@ -44,9 +44,7 @@ pub async fn register(
         let now = Instant::now();
         let window = Duration::from_secs(600);
 
-        if attempts.len() > 2000 {
-            attempts.retain(|_, (_, start)| now.duration_since(*start) <= window);
-        }
+        crate::security::prune_rate_limit_map(&mut attempts, now, window, 10_000);
 
         let reg_entry = attempts.entry(format!("reg:{}", ip)).or_insert((0, now));
         if now.duration_since(reg_entry.1) > window {
@@ -171,9 +169,7 @@ pub async fn login(
         let now = Instant::now();
         let window = Duration::from_secs(300);
 
-        if attempts.len() > 2000 {
-            attempts.retain(|_, (_, start)| now.duration_since(*start) <= window);
-        }
+        crate::security::prune_rate_limit_map(&mut attempts, now, window, 10_000);
 
         if !clean_login.is_empty() {
             if let Some(acct_entry) = attempts.get(&acct_ip_key) {
@@ -237,6 +233,7 @@ pub async fn login(
         let mut attempts = state.login_attempts.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         let window = Duration::from_secs(300);
+        crate::security::prune_rate_limit_map(&mut attempts, now, window, 10_000);
 
         if !clean_login.is_empty() {
             let entry = attempts.entry(acct_ip_key.clone()).or_insert((0, now));
@@ -270,7 +267,15 @@ pub async fn login(
             // Если локальный SQLite не содержит пользователя, проверяем Turso cloud
             if let Some((cid, cname, cpass, cmail, cavatar, cbanner, ctags)) = crate::turso::query_user_for_login(login).await {
                 let _ = sqlx::query(
-                    "INSERT OR REPLACE INTO users (id, username, password_hash, email, avatar_url, banner_url, profile_tags, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                    "INSERT INTO users (id, username, password_hash, email, avatar_url, banner_url, profile_tags, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT(id) DO UPDATE SET
+                       username = excluded.username,
+                       password_hash = CASE WHEN excluded.password_hash != '' THEN excluded.password_hash ELSE users.password_hash END,
+                       email = excluded.email,
+                       avatar_url = excluded.avatar_url,
+                       banner_url = excluded.banner_url,
+                       profile_tags = excluded.profile_tags"
                 )
                 .bind(&cid)
                 .bind(&cname)
@@ -292,24 +297,27 @@ pub async fn login(
                 .await;
                 return Err((
                     StatusCode::UNAUTHORIZED,
-                    Json(json!({ "error": "Пользователь с таким логином не найден" })),
+                    Json(json!({ "error": "Неверный логин или пароль" })),
                 ));
             }
         }
     };
 
     let password_owned = password.to_string();
-    let is_valid = tokio::task::spawn_blocking(move || {
-        verify_password(&password_owned, &password_hash)
-    })
-    .await
-    .unwrap_or(false);
+    let is_valid = if password_hash.trim().is_empty() {
+        let _ = tokio::task::spawn_blocking(verify_dummy_password).await;
+        false
+    } else {
+        tokio::task::spawn_blocking(move || verify_password(&password_owned, &password_hash))
+            .await
+            .unwrap_or(false)
+    };
 
     if !is_valid {
         record_attempt();
         return Err((
             StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "Неверный пароль" })),
+            Json(json!({ "error": "Неверный логин или пароль" })),
         ));
     }
 
@@ -370,9 +378,16 @@ pub async fn get_me(
         None => {
             // Если в локальном SQLite на Render контейнере пользователь еще не появился, запрашиваем Turso напрямую
             if let Some((cid, cname, cmail, cavatar, cbanner, ctags)) = crate::turso::query_user_by_id(&claims.sub).await {
-                // Кэшируем в локальный SQLite
+                // Кэшируем в локальный SQLite без затирания password_hash
                 let _ = sqlx::query(
-                    "INSERT OR REPLACE INTO users (id, username, password_hash, email, avatar_url, banner_url, profile_tags, created_at) VALUES (?, ?, '', ?, ?, ?, ?, ?)"
+                    "INSERT INTO users (id, username, password_hash, email, avatar_url, banner_url, profile_tags, created_at)
+                     VALUES (?, ?, '', ?, ?, ?, ?, ?)
+                     ON CONFLICT(id) DO UPDATE SET
+                       username = excluded.username,
+                       email = excluded.email,
+                       avatar_url = excluded.avatar_url,
+                       banner_url = excluded.banner_url,
+                       profile_tags = excluded.profile_tags"
                 )
                 .bind(&cid)
                 .bind(&cname)
@@ -427,11 +442,12 @@ pub async fn update_profile(
             return Err((StatusCode::CONFLICT, Json(json!({ "error": "Имя пользователя уже занято" }))));
         }
 
-        let _ = sqlx::query("UPDATE users SET username = ? WHERE id = ?")
+        sqlx::query("UPDATE users SET username = ? WHERE id = ?")
             .bind(clean)
             .bind(user_id)
             .execute(&state.pool)
-            .await;
+            .await
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка сохранения профиля" }))))?;
 
         crate::turso::execute_write(
             "UPDATE users SET username = ? WHERE id = ?",
@@ -442,14 +458,37 @@ pub async fn update_profile(
         );
     }
 
+    let validate_profile_media_url = |raw: &str| -> Result<Option<String>, (StatusCode, Json<Value>)> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        if trimmed.len() > 2048 {
+            return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": "URL изображения слишком длинный" }))));
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        let valid_scheme = lower.starts_with("https://")
+            || lower.starts_with("http://")
+            || lower.starts_with('/')
+            || lower.starts_with("data:image/png;base64,")
+            || lower.starts_with("data:image/jpeg;base64,")
+            || lower.starts_with("data:image/jpg;base64,")
+            || lower.starts_with("data:image/webp;base64,")
+            || lower.starts_with("data:image/gif;base64,");
+        if !valid_scheme {
+            return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": "Недопустимый формат URL изображения" }))));
+        }
+        Ok(Some(trimmed.to_string()))
+    };
+
     if let Some(ref new_avatar) = payload.avatar_url {
-        let clean_avatar = new_avatar.trim();
-        let val = if clean_avatar.is_empty() { None } else { Some(clean_avatar.to_string()) };
-        let _ = sqlx::query("UPDATE users SET avatar_url = ? WHERE id = ?")
+        let val = validate_profile_media_url(new_avatar)?;
+        sqlx::query("UPDATE users SET avatar_url = ? WHERE id = ?")
             .bind(&val)
             .bind(user_id)
             .execute(&state.pool)
-            .await;
+            .await
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка сохранения профиля" }))))?;
 
         crate::turso::execute_write(
             "UPDATE users SET avatar_url = ? WHERE id = ?",
@@ -461,13 +500,13 @@ pub async fn update_profile(
     }
 
     if let Some(ref new_banner) = payload.banner_url {
-        let clean_banner = new_banner.trim();
-        let val = if clean_banner.is_empty() { None } else { Some(clean_banner.to_string()) };
-        let _ = sqlx::query("UPDATE users SET banner_url = ? WHERE id = ?")
+        let val = validate_profile_media_url(new_banner)?;
+        sqlx::query("UPDATE users SET banner_url = ? WHERE id = ?")
             .bind(&val)
             .bind(user_id)
             .execute(&state.pool)
-            .await;
+            .await
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка сохранения профиля" }))))?;
 
         crate::turso::execute_write(
             "UPDATE users SET banner_url = ? WHERE id = ?",
@@ -480,12 +519,16 @@ pub async fn update_profile(
 
     if let Some(ref new_tags) = payload.profile_tags {
         let clean_tags = new_tags.trim();
+        if clean_tags.chars().count() > 512 {
+            return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": "Теги профиля слишком длинные (максимум 512 символов)" }))));
+        }
         let val = if clean_tags.is_empty() { None } else { Some(clean_tags.to_string()) };
-        let _ = sqlx::query("UPDATE users SET profile_tags = ? WHERE id = ?")
+        sqlx::query("UPDATE users SET profile_tags = ? WHERE id = ?")
             .bind(&val)
             .bind(user_id)
             .execute(&state.pool)
-            .await;
+            .await
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка сохранения профиля" }))))?;
 
         crate::turso::execute_write(
             "UPDATE users SET profile_tags = ? WHERE id = ?",
@@ -553,9 +596,7 @@ pub async fn google_login(
         let now = Instant::now();
         let window = Duration::from_secs(300);
 
-        if attempts.len() > 2000 {
-            attempts.retain(|_, (_, start)| now.duration_since(*start) <= window);
-        }
+        crate::security::prune_rate_limit_map(&mut attempts, now, window, 10_000);
 
         let ip_entry = attempts.entry(format!("g_ip:{}", ip)).or_insert((0, now));
         if now.duration_since(ip_entry.1) > window {
@@ -584,17 +625,8 @@ pub async fn google_login(
         ));
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .build()
-        .map_err(|_| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": "Ошибка инициализации HTTP-клиента" })),
-            )
-        })?;
-
-    let resp = client
+    let resp = state
+        .http_client
         .get("https://oauth2.googleapis.com/tokeninfo")
         .query(&[("id_token", cred)])
         .send()
@@ -640,13 +672,17 @@ pub async fn google_login(
         Some(Value::String(s)) => s.parse::<i64>().ok(),
         _ => None,
     };
-    if let Some(exp) = exp_timestamp {
-        if chrono::Utc::now().timestamp() >= exp {
-            return Err((
-                StatusCode::UNAUTHORIZED,
-                Json(json!({ "error": "Срок действия токена Google истёк" })),
-            ));
-        }
+    let Some(exp) = exp_timestamp else {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Отсутствует срок действия токена Google" })),
+        ));
+    };
+    if chrono::Utc::now().timestamp() >= exp {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Срок действия токена Google истёк" })),
+        ));
     }
 
     let email_verified = match &info.email_verified {
@@ -662,6 +698,12 @@ pub async fn google_login(
     }
 
     let google_id = info.sub.trim().to_string();
+    if google_id.is_empty() {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Отсутствует идентификатор Google-аккаунта" })),
+        ));
+    }
     let email_opt = info.email.as_ref().map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty());
     let avatar_opt = info.picture.as_ref().map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
 

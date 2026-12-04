@@ -40,6 +40,9 @@ export class PipService {
     backdropEl: null as HTMLElement | null,
   };
 
+  private lastRenderedCoverUrl = '';
+  private lastRenderedBackdropUrl = '';
+
   constructor() {
     if (typeof window !== 'undefined') {
       window.addEventListener('beforeunload', () => {
@@ -47,32 +50,31 @@ export class PipService {
       });
     }
 
-    // Reactive DOM sync for Document PiP
+    // Reactive DOM sync for non-high-frequency track/control metadata in Document PiP
     effect(() => {
       if (!this.isPipActive() || !this.pipWindow) return;
 
       const track = this.audioService.currentTrack();
       const isPlaying = this.audioService.isPlaying();
+      const isFavorite = track ? this.libraryService.isTrackFavorite(track) : false;
+      const isDisliked = track ? this.libraryService.isDisliked(track) : false;
+      const isMuted = this.audioService.isMuted() || this.audioService.volume() === 0;
+
+      this.updatePipMetaDom(track, isPlaying, isFavorite, isDisliked, isMuted);
+    });
+
+    // High-frequency playback progress & karaoke line updates
+    effect(() => {
+      if (!this.isPipActive() || !this.pipWindow) return;
+
+      const track = this.audioService.currentTrack();
       const currentTime = this.audioService.currentTime();
       const duration = this.audioService.duration() || 0;
       const lyrics = this.lyricsService.currentLyrics();
       const curLine = this.lyricsService.currentLyricLine();
       const isSynced = !!lyrics?.isSynced;
-      const isFavorite = track ? this.libraryService.isTrackFavorite(track) : false;
-      const isDisliked = track ? this.libraryService.isDisliked(track) : false;
-      const isMuted = this.audioService.isMuted() || this.audioService.volume() === 0;
 
-      this.updatePipDom(
-        track,
-        isPlaying,
-        currentTime,
-        duration,
-        curLine?.text,
-        isSynced,
-        isFavorite,
-        isDisliked,
-        isMuted
-      );
+      this.updatePipProgressDom(track, currentTime, duration, curLine?.text, isSynced);
     });
   }
 
@@ -108,6 +110,8 @@ export class PipService {
       } catch {}
       this.pipWindow = null;
     }
+    this.lastRenderedCoverUrl = '';
+    this.lastRenderedBackdropUrl = '';
     this.dom = {
       coverImg: null,
       titleEl: null,
@@ -146,9 +150,7 @@ export class PipService {
     this.lyricsService.setExternalTracking(true);
 
     pipWin.addEventListener('pagehide', () => {
-      this.isPipActive.set(false);
-      this.lyricsService.setExternalTracking(false);
-      this.pipWindow = null;
+      this.closePip();
     });
 
     const doc = pipWin.document;
@@ -564,6 +566,7 @@ export class PipService {
 
     progTrack.addEventListener('click', (e) => {
       const rect = progTrack.getBoundingClientRect();
+      if (rect.width <= 0) return;
       const clickX = e.clientX - rect.left;
       const pct = Math.max(0, Math.min(1, clickX / rect.width));
       const dur = this.audioService.duration();
@@ -705,13 +708,9 @@ export class PipService {
     doc.body.appendChild(wrapper);
   }
 
-  private updatePipDom(
+  private updatePipMetaDom(
     track: Track | null,
     isPlaying: boolean,
-    currentTime: number,
-    duration: number,
-    curLineText?: string,
-    isSynced?: boolean,
     isFavorite?: boolean,
     isDisliked?: boolean,
     isMuted?: boolean
@@ -721,16 +720,23 @@ export class PipService {
     // Cover & Meta
     if (track) {
       const coverUrl = (this.libraryService.formatCoverUrl(track.coverUrl, track.title, track.artist) || track.coverUrl) || '';
-      if (this.dom.coverImg && coverUrl && this.dom.coverImg.src !== coverUrl) {
-        this.dom.coverImg.src = coverUrl;
-        this.dom.coverImg.onerror = () => {
-          if (this.dom.coverImg) {
-            this.dom.coverImg.src = this.libraryService.getFallbackCoverUrl(track.title, track.artist);
+      if (this.dom.coverImg && coverUrl && this.lastRenderedCoverUrl !== coverUrl) {
+        this.lastRenderedCoverUrl = coverUrl;
+        const img = this.dom.coverImg;
+        img.onerror = () => {
+          img.onerror = null;
+          const fallback = this.libraryService.getFallbackCoverUrl(track.title, track.artist);
+          if (img.src !== fallback) {
+            this.lastRenderedCoverUrl = fallback;
+            img.src = fallback;
           }
         };
+        img.src = coverUrl;
       }
-      if (this.dom.backdropEl && coverUrl) {
-        this.dom.backdropEl.style.backgroundImage = `url('${coverUrl}')`;
+      if (this.dom.backdropEl && coverUrl && this.lastRenderedBackdropUrl !== coverUrl) {
+        this.lastRenderedBackdropUrl = coverUrl;
+        const safeCssUrl = encodeURI(coverUrl).replace(/['"()\\]/g, (c) => `\\${c}`);
+        this.dom.backdropEl.style.backgroundImage = `url("${safeCssUrl}")`;
       }
       if (this.dom.titleEl) this.dom.titleEl.textContent = track.title;
       if (this.dom.artistEl) this.dom.artistEl.textContent = track.artist || 'Unknown Artist';
@@ -792,6 +798,16 @@ export class PipService {
         `;
       }
     }
+  }
+
+  private updatePipProgressDom(
+    track: Track | null,
+    currentTime: number,
+    duration: number,
+    curLineText?: string,
+    isSynced?: boolean
+  ) {
+    if (!this.pipWindow) return;
 
     // Progress
     const pct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;

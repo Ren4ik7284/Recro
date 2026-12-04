@@ -323,7 +323,6 @@ export class ProfileComponent {
   constructor() {
     this.initProfileMetadata();
     this.fetchWorldTopArtists();
-    this.fetchNewReleases();
 
     // Cross-device auto sync: реактивно обновляем теги, вайб и рамку профиля при синхронизации
     effect(() => {
@@ -333,11 +332,15 @@ export class ProfileComponent {
       }
     });
 
+    let releaseFetchSeq = 0;
     effect(() => {
-      // Re-fetch when user's library tracks change
+      // Triggers initially and whenever library tracks change (without duplicate constructor fetch)
       const _ = this.libraryService.tracks();
+      const seq = ++releaseFetchSeq;
       untracked(() => {
-        this.fetchNewReleases();
+        if (seq === releaseFetchSeq) {
+          this.fetchNewReleases();
+        }
       });
     });
   }
@@ -862,7 +865,9 @@ export class ProfileComponent {
 
       const query = sortedArtists.slice(0, 6).join(',');
       const backendUrl = this.libraryService.getBackendUrl();
-      const res = await fetch(`${backendUrl}/api/new-releases?artists=${encodeURIComponent(query)}`);
+      const res = await fetch(`${backendUrl}/api/new-releases?artists=${encodeURIComponent(query)}`, {
+        signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(6000) : undefined,
+      });
       if (res.ok) {
         const data: ReleaseItem[] = await res.json();
         this.newReleases.set(data);

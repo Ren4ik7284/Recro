@@ -806,23 +806,43 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             private boolean shouldOverrideUrl(WebView view, String url) {
                 if (url == null) return false;
-                for (String candidate : CANDIDATE_URLS) {
-                    if (url.startsWith(candidate)) return false;
+                Uri uri;
+                try {
+                    uri = Uri.parse(url);
+                } catch (Exception e) {
+                    return false;
                 }
-                if (url.startsWith("https://recro.80.87.202.157.sslip.io") ||
-                    url.startsWith("https://recro.177.3.217.64.sslip.io") ||
-                    url.startsWith("https://80-87-202-157.sslip.io") ||
-                    url.startsWith("https://177-3-217-64.sslip.io") ||
-                    url.startsWith("http://80.87.202.157") ||
-                    url.startsWith("http://177.3.217.64") ||
-                    url.startsWith("https://accounts.google.com") ||
-                    url.startsWith("http://localhost") ||
-                    url.startsWith("blob:") ||
-                    url.startsWith("data:")) {
+                String scheme = uri.getScheme();
+                if ("blob".equalsIgnoreCase(scheme) || "data".equalsIgnoreCase(scheme)) {
+                    return false;
+                }
+                String host = uri.getHost();
+                if (host == null) return false;
+                String lowerHost = host.toLowerCase();
+                for (String candidate : CANDIDATE_URLS) {
+                    try {
+                        String candHost = Uri.parse(candidate).getHost();
+                        if (candHost != null && lowerHost.equalsIgnoreCase(candHost)) {
+                            return false;
+                        }
+                    } catch (Exception ignored) {}
+                }
+                if (lowerHost.equals("recro-player.ru") ||
+                    lowerHost.equals("www.recro-player.ru") ||
+                    lowerHost.equals("recro-player.vercel.app") ||
+                    lowerHost.equals("recro.80.87.202.157.sslip.io") ||
+                    lowerHost.equals("node-home.80.87.202.157.sslip.io") ||
+                    lowerHost.equals("recro.177.3.217.64.sslip.io") ||
+                    lowerHost.equals("80-87-202-157.sslip.io") ||
+                    lowerHost.equals("177-3-217-64.sslip.io") ||
+                    lowerHost.equals("80.87.202.157") ||
+                    lowerHost.equals("177.3.217.64") ||
+                    lowerHost.equals("accounts.google.com") ||
+                    lowerHost.equals("localhost")) {
                     return false;
                 }
                 try {
-                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    Intent intent = new Intent(Intent.ACTION_VIEW, uri);
                     startActivity(intent);
                     return true;
                 } catch (Exception e) {
@@ -843,7 +863,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler handler, android.net.http.SslError error) {
-                handler.proceed();
+                handler.cancel();
             }
 
             private void tryNextFallback(WebView view, String failingUrl) {

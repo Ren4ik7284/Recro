@@ -107,12 +107,8 @@ fn clean_music_title(title: &str) -> String {
         "music video", "original mix", "extended mix", "topic",
     ];
 
-    let mut lower = cleaned.to_lowercase();
     for word in noise_words {
-        while let Some(idx) = lower.find(word) {
-            cleaned.replace_range(idx..idx + word.len(), " ");
-            lower.replace_range(idx..idx + word.len(), " ");
-        }
+        cleaned = crate::security::replace_case_insensitive(&cleaned, word, " ");
     }
 
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -294,6 +290,7 @@ async fn try_cloud_stream(
     cache_mime: &str,
     is_lossless_requested: bool,
     timeout: Duration,
+    permit: Option<Arc<tokio::sync::OwnedSemaphorePermit>>,
 ) -> Option<Response> {
     if CLOUD_FALLBACK_URL.is_empty() {
         return None;
@@ -355,6 +352,8 @@ async fn try_cloud_stream(
         return None;
     }
 
+    let expected_len = resp.content_length();
+
     // If prefetch request and returned 200 OK, save full stream to disk cache!
     if is_prefetch {
         if status.is_success() && !cache_file_path.is_empty() {
@@ -364,19 +363,25 @@ async fn try_cloud_stream(
                 let mut stream = resp.bytes_stream();
                 use tokio_stream::StreamExt;
                 let mut written = 0u64;
+                let mut stream_err = false;
                 while let Some(chunk_res) = stream.next().await {
                     if let Ok(chunk) = chunk_res {
                         written += chunk.len() as u64;
                         if f.write_all(&chunk).await.is_err() {
+                            stream_err = true;
                             break;
                         }
                     } else {
+                        stream_err = true;
                         break;
                     }
                 }
                 let _ = f.flush().await;
                 drop(f);
-                if written > 100_000 {
+                if !stream_err
+                    && written > 100_000
+                    && expected_len.is_none_or(|len| len == 0 || written == len)
+                {
                     let _ = tokio::fs::rename(&tmp_path, cache_file_path).await;
                     eprintln!("[STREAM] Prefetched & cached to disk: {} ({} bytes)", cache_file_path, written);
                 } else {
@@ -426,6 +431,7 @@ async fn try_cloud_stream(
         let tmp_fp = tmp_file_path.clone();
 
         tokio::spawn(async move {
+            let _permit = permit;
             use tokio::io::AsyncWriteExt;
             use tokio_stream::StreamExt;
 
@@ -433,30 +439,41 @@ async fn try_cloud_stream(
             let mut total_bytes = 0u64;
             let mut write_error = false;
             let mut client_disconnected = false;
+            let mut stream_error = false;
             let mut file = file_opt;
 
-            while let Some(chunk_res) = stream.next().await {
-                match chunk_res {
-                    Ok(bytes) => {
-                        if let Some(ref mut f) = file {
-                            if !write_error {
-                                if f.write_all(&bytes).await.is_err() {
-                                    write_error = true;
-                                } else {
-                                    total_bytes += bytes.len() as u64;
-                                }
-                            }
-                        }
-                        if tx.send(Ok(bytes)).await.is_err() {
-                            client_disconnected = true;
-                            break;
-                        }
-                    }
-                    Err(e) => {
-                        let io_err = std::io::Error::new(std::io::ErrorKind::Other, e.to_string());
-                        let _ = tx.send(Err(io_err)).await;
+            loop {
+                tokio::select! {
+                    _ = tx.closed() => {
                         client_disconnected = true;
                         break;
+                    }
+                    next_chunk = stream.next() => {
+                        let Some(chunk_res) = next_chunk else {
+                            break;
+                        };
+                        match chunk_res {
+                            Ok(bytes) => {
+                                total_bytes += bytes.len() as u64;
+                                if let Some(ref mut f) = file {
+                                    if !write_error {
+                                        if f.write_all(&bytes).await.is_err() {
+                                            write_error = true;
+                                        }
+                                    }
+                                }
+                                if tx.send(Ok(bytes)).await.is_err() {
+                                    client_disconnected = true;
+                                    break;
+                                }
+                            }
+                            Err(e) => {
+                                let io_err = std::io::Error::new(std::io::ErrorKind::Other, e.to_string());
+                                let _ = tx.send(Err(io_err)).await;
+                                stream_error = true;
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -464,7 +481,12 @@ async fn try_cloud_stream(
             if let Some(mut f) = file {
                 let _ = f.flush().await;
                 drop(f);
-                if !client_disconnected && !write_error && total_bytes > 200_000 {
+                if !client_disconnected
+                    && !stream_error
+                    && !write_error
+                    && total_bytes > 200_000
+                    && expected_len.is_none_or(|len| len == 0 || total_bytes == len)
+                {
                     let _ = tokio::fs::rename(&tmp_fp, &cfp).await;
                     eprintln!("[STREAM] Cloud stream cached to disk: {} ({} bytes)", cfp, total_bytes);
                 } else {
@@ -476,7 +498,11 @@ async fn try_cloud_stream(
         let body = Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx));
         Some((status, res_headers, body).into_response())
     } else {
-        let stream = resp.bytes_stream();
+        use tokio_stream::StreamExt;
+        let stream = resp.bytes_stream().map(move |item| {
+            let _ = &permit;
+            item
+        });
         let body = Body::from_stream(stream);
         Some((status, res_headers, body).into_response())
     }
@@ -490,14 +516,12 @@ pub async fn stream_audio(
 ) -> Result<Response, StatusCode> {
     let client_ip = get_client_ip(&headers, Some(addr));
     let is_prefetch = params.prefetch.unwrap_or(false);
-    if !is_prefetch {
-        check_rate_limit(
-            &state.endpoint_rate_limits,
-            &format!("stream:{}", client_ip),
-            600,
-            60,
-        )?;
-    }
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("stream:{}", client_ip),
+        if is_prefetch { 900 } else { 600 },
+        60,
+    )?;
 
     let mut target = String::new();
     eprintln!("[STREAM] New request: title={:?}, artist={:?}, id={:?}, quality={:?}, format={:?}", params.title, params.artist, params.id, params.quality, params.format);
@@ -559,11 +583,10 @@ pub async fn stream_audio(
         || target.contains(":8052")
         || target.contains("ep256.hostingradio.ru")
         || target.contains("europaplus256.mp3")
-        || target.contains("dacha")
-        || target.contains("дача")
         || target.contains("3B5A19735277E7D7B37FACC403CC5AE7")
+        || target.contains("DA5C043538839B160A74AC94A3C2DCA9")
     {
-        if target.contains("dacha") || target.contains("дача") || target.contains("3B5A19735277E7D7B37FACC403CC5AE7") || target.contains("DA5C043538839B160A74AC94A3C2DCA9") {
+        if target.contains("14_dacha_64") || target.contains("3B5A19735277E7D7B37FACC403CC5AE7") || target.contains("DA5C043538839B160A74AC94A3C2DCA9") {
             target = "http://microit.n340.com:9000/VgMv0WV17ZVx1uuo_12_dacha_128_reg_1093".to_string();
         } else if target.contains("top") || target.contains("default-2") {
             target = "https://europaplus.hostingradio.ru:8014/ep-top256.mp3".to_string();
@@ -573,26 +596,22 @@ pub async fn stream_audio(
     }
 
     if target.starts_with("http://") || target.starts_with("https://") {
-        let is_trusted_music_domain = target.contains("youtube.com")
-            || target.contains("youtu.be")
-            || target.contains("soundcloud.com")
-            || target.contains("audius.co")
-            || target.contains("audius")
-            || target.contains("archive.org")
-            || target.contains("sndcdn.com");
-        if !is_trusted_music_domain {
-            check_url_ssrf(&target).await?;
-        }
+        check_url_ssrf(&target).await?;
     }
 
     let is_live = params.is_live.unwrap_or(false);
+    let is_youtube_or_sc_cdn = crate::security::is_allowed_host(
+        &target,
+        &["youtube.com", "youtu.be", "soundcloud.com", "googlevideo.com", "sndcdn.com"],
+    );
+    let is_known_radio_host = crate::security::is_allowed_host(
+        &target,
+        &["hostingradio.ru", "somafm.com", "streamr.ru", "101.ru", "n340.com"],
+    );
     let is_direct_candidate = (target.starts_with("http://") || target.starts_with("https://"))
-        && !target.contains("youtube.com")
-        && !target.contains("youtu.be")
-        && !target.contains("soundcloud.com")
-        && !target.contains("googlevideo.com")
-        && !target.contains("sndcdn.com")
+        && !is_youtube_or_sc_cdn
         && (is_live
+            || is_known_radio_host
             || target.ends_with(".mp3")
             || target.ends_with(".flac")
             || target.ends_with(".wav")
@@ -600,13 +619,7 @@ pub async fn stream_audio(
             || target.ends_with(".aacp")
             || target.ends_with(".m3u8")
             || target.ends_with(".ogg")
-            || target.contains("/stream")
-            || target.contains("hostingradio.ru")
-            || target.contains("somafm.com")
-            || target.contains("streamr.ru")
-            || target.contains("101.ru")
-            || target.contains("n340.com")
-            || target.contains(":80"));
+            || target.contains("/stream"));
 
     if is_direct_candidate && params.ss.unwrap_or(0) == 0 {
         if params.prefetch.unwrap_or(false) {
@@ -724,7 +737,7 @@ pub async fn stream_audio(
         }
     }
 
-    let permit = if is_prefetch {
+    let permit = Arc::new(if is_prefetch {
         match state.stream_semaphore.clone().try_acquire_owned() {
             Ok(p) => p,
             Err(_) => return Ok(StatusCode::NO_CONTENT.into_response()),
@@ -739,7 +752,7 @@ pub async fn stream_audio(
             Ok(Ok(p)) => p,
             _ => return Err(StatusCode::TOO_MANY_REQUESTS),
         }
-    };
+    });
 
     let yt_cmd = get_yt_dlp_cmd();
 
@@ -779,6 +792,7 @@ pub async fn stream_audio(
                     cache_mime,
                     is_lossless_requested,
                     Duration::from_secs(12),
+                    Some(permit.clone()),
                 ).await {
                     return Ok(resp);
                 }
@@ -887,6 +901,7 @@ pub async fn stream_audio(
                     cache_mime,
                     is_lossless_requested,
                     Duration::from_secs(12),
+                    Some(permit.clone()),
                 ).await {
                     return Ok(resp);
                 }
@@ -998,6 +1013,7 @@ pub async fn stream_audio(
                     cache_mime,
                     is_lossless_requested,
                     Duration::from_secs(20),
+                    Some(permit.clone()),
                 ).await {
                     return Ok(resp);
                 }
@@ -1020,6 +1036,8 @@ pub async fn stream_audio(
     if direct_url.is_empty() {
         return Err(StatusCode::NOT_FOUND);
     }
+
+    check_url_ssrf(&direct_url).await?;
 
     let referer = if direct_url.contains("soundcloud") || direct_url.contains("sndcdn") {
         "https://soundcloud.com/"
@@ -1067,7 +1085,7 @@ pub async fn stream_audio(
                         "-y",
                         "-probesize", "65536",
                         "-analyzeduration", "500000",
-                        "-protocol_whitelist", "file,http,https,tcp,tls,crypto,data,hls,applehttp",
+                        "-protocol_whitelist", "http,https,tcp,tls,crypto,data,hls,applehttp",
                         "-user_agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
                         "-referer", &ref_hdr,
                         "-reconnect", "1",
@@ -1125,7 +1143,7 @@ pub async fn stream_audio(
         "-analyzeduration".to_string(),
         "500000".to_string(),
         "-protocol_whitelist".to_string(),
-        "file,http,https,tcp,tls,crypto,data,hls,applehttp".to_string(),
+        "http,https,tcp,tls,crypto,data,hls,applehttp".to_string(),
         "-user_agent".to_string(),
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36".to_string(),
         "-referer".to_string(),
@@ -1237,23 +1255,11 @@ pub async fn stream_audio(
 
     let stdout = match ffmpeg_child.stdout.take() {
         Some(s) => s,
-        None => return Err(StatusCode::INTERNAL_SERVER_ERROR),
-    };
-
-    let kill_notify = Arc::new(tokio::sync::Notify::new());
-    let kill_notify_child = kill_notify.clone();
-
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = tokio::time::sleep(Duration::from_secs(360)) => {
-                let _ = ffmpeg_child.kill().await;
-            }
-            _ = kill_notify_child.notified() => {
-                let _ = ffmpeg_child.kill().await;
-            }
-            _ = ffmpeg_child.wait() => {}
+        None => {
+            let _ = ffmpeg_child.kill().await;
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
         }
-    });
+    };
 
     let tmp_file_path = format!("{}.tmp.{}", cache_file_path, fastrand::u64(..));
     let file_opt = if !is_cloud_env() && params.ss.unwrap_or(0) == 0 && !is_live {
@@ -1265,7 +1271,6 @@ pub async fn stream_audio(
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(16);
     let cfp = cache_file_path.clone();
     let tmp_fp = tmp_file_path.clone();
-    let kill_on_disconnect = kill_notify.clone();
 
     tokio::spawn(async move {
         let _permit = permit;
@@ -1276,42 +1281,69 @@ pub async fn stream_audio(
         let mut total_bytes = 0u64;
         let mut write_error = false;
         let mut client_disconnected = false;
+        let mut timed_out = false;
+        let mut stream_read_error = false;
         let mut file = file_opt;
 
-        while let Some(chunk_res) = reader_stream.next().await {
-            match chunk_res {
-                Ok(bytes) => {
-                    if let Some(ref mut f) = file {
-                        if !write_error {
-                            if f.write_all(&bytes).await.is_err() {
-                                write_error = true;
-                            } else {
-                                total_bytes += bytes.len() as u64;
-                            }
-                        }
-                    }
-                    if tx.send(Ok(bytes)).await.is_err() {
-                        // Client stopped listening or skipped track — DO NOT cache truncated file!
-                        client_disconnected = true;
-                        break;
-                    }
+        let deadline = tokio::time::sleep(Duration::from_secs(360));
+        tokio::pin!(deadline);
+
+        loop {
+            tokio::select! {
+                _ = &mut deadline => {
+                    timed_out = true;
+                    break;
                 }
-                Err(e) => {
-                    let _ = tx.send(Err(e)).await;
+                _ = tx.closed() => {
                     client_disconnected = true;
                     break;
+                }
+                next_chunk = reader_stream.next() => {
+                    let Some(chunk_res) = next_chunk else {
+                        break;
+                    };
+                    match chunk_res {
+                        Ok(bytes) => {
+                            if let Some(ref mut f) = file {
+                                if !write_error {
+                                    if f.write_all(&bytes).await.is_err() {
+                                        write_error = true;
+                                    } else {
+                                        total_bytes += bytes.len() as u64;
+                                    }
+                                }
+                            }
+                            if tx.send(Ok(bytes)).await.is_err() {
+                                // Client stopped listening or skipped track — DO NOT cache truncated file!
+                                client_disconnected = true;
+                                break;
+                            }
+                        }
+                        Err(e) => {
+                            let _ = tx.send(Err(e)).await;
+                            stream_read_error = true;
+                            break;
+                        }
+                    }
                 }
             }
         }
 
-        if client_disconnected {
-            kill_on_disconnect.notify_one();
-        }
+        let clean_exit = if client_disconnected || timed_out || stream_read_error {
+            let _ = ffmpeg_child.kill().await;
+            let _ = ffmpeg_child.wait().await;
+            false
+        } else {
+            matches!(
+                tokio::time::timeout(Duration::from_secs(5), ffmpeg_child.wait()).await,
+                Ok(Ok(status)) if status.success()
+            )
+        };
 
         if let Some(mut f) = file {
             let _ = f.flush().await;
             drop(f);
-            if !client_disconnected && !write_error && total_bytes > 200_000 {
+            if clean_exit && !client_disconnected && !timed_out && !write_error && total_bytes > 200_000 {
                 let _ = tokio::fs::rename(&tmp_fp, &cfp).await;
                 eprintln!("[STREAM] Track fully streamed and safely cached to disk: {} ({} bytes)", cfp, total_bytes);
             } else {

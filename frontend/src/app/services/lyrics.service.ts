@@ -1,4 +1,4 @@
-import { Injectable, signal, computed, inject, effect } from '@angular/core';
+import { Injectable, signal, computed, inject, effect, OnDestroy } from '@angular/core';
 import { AudioService } from './audio.service';
 import { NavigationService } from './navigation.service';
 import { LibraryService } from './library.service';
@@ -32,11 +32,12 @@ import { BpmService } from './bpm.service';
 @Injectable({
   providedIn: 'root',
 })
-export class LyricsService {
+export class LyricsService implements OnDestroy {
   private readonly audioService = inject(AudioService);
   private readonly navService = inject(NavigationService);
   private readonly libraryService = inject(LibraryService);
   private readonly bpmService = inject(BpmService);
+  private visibilityListenerAbort: AbortController | null = null;
 
   readonly isLyricsOpen = signal<boolean>(false);
   readonly isLoading = signal<boolean>(false);
@@ -301,15 +302,60 @@ export class LyricsService {
           this.prefetchNextTrackLyrics(next);
         }
       });
+
+      // 4. Pause 60fps RAF loop automatically while audio is paused or browser tab is hidden
+      effect(() => {
+        const open = this.isLyricsOpen();
+        const ext = this.isExternalTrackingActive();
+        const playing = this.audioService.isPlaying();
+        if ((open || ext) && playing && typeof document !== 'undefined' && !document.hidden) {
+          this.startHighPrecisionTracking();
+        } else {
+          this.stopHighPrecisionTracking(true);
+        }
+      });
+
+      this.visibilityListenerAbort = new AbortController();
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) {
+            this.stopHighPrecisionTracking(true);
+          } else if ((this.isLyricsOpen() || this.isExternalTrackingActive()) && this.audioService.isPlaying()) {
+            this.startHighPrecisionTracking();
+          }
+        }, { signal: this.visibilityListenerAbort.signal });
+      }
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.stopHighPrecisionTracking(true);
+    this.visibilityListenerAbort?.abort();
+    if (this.updateIntervalId) {
+      clearInterval(this.updateIntervalId);
+      this.updateIntervalId = null;
+    }
+    if (this.autoScrollLockTimeout) {
+      clearTimeout(this.autoScrollLockTimeout);
+      this.autoScrollLockTimeout = null;
+    }
+    if (this.currentAbortController) {
+      this.currentAbortController.abort();
+      this.currentAbortController = null;
     }
   }
 
   // 60fps высокоточное отслеживание момента звука без рывков таймера
   public startHighPrecisionTracking() {
     if (this.rafId !== null || typeof window === 'undefined') return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!this.audioService.isPlaying()) return;
 
     const loop = () => {
-      if (this.isLyricsOpen() || this.isExternalTrackingActive()) {
+      const active = (this.isLyricsOpen() || this.isExternalTrackingActive())
+        && this.audioService.isPlaying()
+        && (typeof document === 'undefined' || !document.hidden);
+      if (active) {
         const exact = this.getSmoothedCurrentTime();
         this.precisePlaybackTime.set(exact);
         this.rafId = requestAnimationFrame(loop);
@@ -321,8 +367,8 @@ export class LyricsService {
     this.rafId = requestAnimationFrame(loop);
   }
 
-  public stopHighPrecisionTracking() {
-    if (this.rafId !== null && !this.isLyricsOpen() && !this.isExternalTrackingActive()) {
+  public stopHighPrecisionTracking(force = false) {
+    if (this.rafId !== null && (force || (!this.isLyricsOpen() && !this.isExternalTrackingActive()))) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
@@ -330,7 +376,7 @@ export class LyricsService {
 
   public setExternalTracking(active: boolean) {
     this.isExternalTrackingActive.set(active);
-    if (active) {
+    if (active && this.audioService.isPlaying()) {
       this.startHighPrecisionTracking();
     } else if (!this.isLyricsOpen()) {
       this.stopHighPrecisionTracking();
@@ -363,14 +409,14 @@ export class LyricsService {
   closeLyrics(popHistory = true) {
     this.isLyricsOpen.set(false);
     this.stopHighPrecisionTracking();
-    if (this.navService.currentTab() === 'profile') {
-      this.navService.setTab('all', null, false);
-    }
     if (popHistory) {
       this.navService.closeOverlay('lyrics');
     }
     if (this.navService.currentTab() === 'profile') {
       this.navService.setTab('all', null, false);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('recro:tab-sync', { detail: 'all' }));
+      }
     }
   }
 
@@ -487,12 +533,16 @@ export class LyricsService {
   }
 
   private async persistOffsetToCloud(track: any, offsetMs: number) {
-    if (!track || !track.id) return;
+    if (!track || !track.id || !this.libraryService.authService.isAuthenticated()) return;
     try {
       const backendUrl = this.libraryService.getBackendUrl();
       await fetch(`${backendUrl}/api/track/meta`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...this.libraryService.authService.getAuthHeaders(),
+        },
+        credentials: 'include',
         body: JSON.stringify({
           track_id: track.id,
           title: track.title,
@@ -506,12 +556,16 @@ export class LyricsService {
   }
 
   private async persistLyricsToCloud(track: any, syncedLyrics: string) {
-    if (!track || !track.id || !syncedLyrics) return;
+    if (!track || !track.id || !syncedLyrics || !this.libraryService.authService.isAuthenticated()) return;
     try {
       const backendUrl = this.libraryService.getBackendUrl();
       await fetch(`${backendUrl}/api/track/meta`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...this.libraryService.authService.getAuthHeaders(),
+        },
+        credentials: 'include',
         body: JSON.stringify({
           track_id: track.id,
           title: track.title,
@@ -774,6 +828,22 @@ export class LyricsService {
       if (res.ok) {
         const data = await res.json();
         if (data && data.lyrics) {
+          const matchTitle = cleanT || track.title || '';
+          const matchArtist = cleanA || track.artist || '';
+          const score = this.matchScore(
+            {
+              trackName: data.track_name || matchTitle,
+              artistName: data.artist_name || matchArtist,
+              duration: data.duration,
+              syncedLyrics: data.lyrics,
+            },
+            matchTitle,
+            matchArtist,
+            track.duration || 0
+          );
+          if (score < 40 && data.source !== 'genius' && data.source !== 'lyrics_ovh') {
+            return;
+          }
           const parsed = this.parseLrc(data.lyrics, (data.source || 'lrclib') as any);
           if (data.duration && data.duration > 0) {
             parsed.duration = data.duration;

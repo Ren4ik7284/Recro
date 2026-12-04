@@ -47,13 +47,13 @@ if [ -n "$RENDER" ] || [ -n "$RENDER_SERVICE_ID" ] || [ -n "$RAILWAY_ENVIRONMENT
 }
 
 (cors) {
-    @origin_present header Origin *
-    header @origin_present Access-Control-Allow-Origin "{header.Origin}"
-    header @origin_present Access-Control-Allow-Credentials "true"
-    header ?Access-Control-Allow-Origin "*"
+    @allowed_origin header_regexp origin Origin ^https?://(recro-player\.ru|www\.recro-player\.ru|recro-player(-[a-z0-9-]+)?\.vercel\.app|(recro|node-home)\.80\.87\.202\.157\.sslip\.io|80-87-202-157\.sslip\.io|localhost(:[0-9]+)?|127\.0\.0\.1(:[0-9]+)?)$
+    header @allowed_origin Access-Control-Allow-Origin "{header.Origin}"
+    header @allowed_origin Access-Control-Allow-Credentials "true"
+    header Vary Origin
     header Access-Control-Allow-Methods "GET, POST, OPTIONS, PUT, DELETE, PATCH, HEAD"
-    header Access-Control-Allow-Headers "*"
-    header Access-Control-Expose-Headers "*"
+    header Access-Control-Allow-Headers "Authorization, Content-Type, Accept, Range, Cache-Control, X-Requested-With"
+    header Access-Control-Expose-Headers "Content-Length, Accept-Ranges, Content-Range, X-Audio-Codec, X-Audio-Bitrate, X-Audio-Quality"
 }
 
 :${LISTEN_PORT} {
@@ -68,6 +68,7 @@ if [ -n "$RENDER" ] || [ -n "$RENDER_SERVICE_ID" ] || [ -n "$RAILWAY_ENVIRONMENT
     handle_path /cache/* {
         root * /var/www/recro/cache
         import cors
+        header X-Content-Type-Options "nosniff"
         header Cache-Control "public, max-age=604800, immutable"
         file_server
     }

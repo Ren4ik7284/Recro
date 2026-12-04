@@ -338,8 +338,10 @@ export class LibraryService implements OnDestroy {
   private syncTimeout: ReturnType<typeof setTimeout> | null = null;
   private syncPollInterval: ReturnType<typeof setInterval> | null = null;
   private visibilityHandler: (() => void) | null = null;
-  private focusHandler: (() => void) | null = null;
-  private eventSource: EventSource | null = null;
+  private networkMonitorAbort: AbortController | null = null;
+  private sseAbortController: AbortController | null = null;
+  private sseConnTimer: ReturnType<typeof setTimeout> | null = null;
+  private isSseOpen = false;
   private sseReconnectTimeout: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
@@ -376,12 +378,25 @@ export class LibraryService implements OnDestroy {
       if (isAuth) {
         this.connectRealtimeSync();
       } else {
-        if (this.eventSource) {
-          this.eventSource.close();
-          this.eventSource = null;
-        }
+        this.disconnectRealtimeSync();
       }
     });
+  }
+
+  private disconnectRealtimeSync() {
+    this.isSseOpen = false;
+    if (this.sseConnTimer) {
+      clearTimeout(this.sseConnTimer);
+      this.sseConnTimer = null;
+    }
+    if (this.sseAbortController) {
+      this.sseAbortController.abort();
+      this.sseAbortController = null;
+    }
+    if (this.sseReconnectTimeout) {
+      clearTimeout(this.sseReconnectTimeout);
+      this.sseReconnectTimeout = null;
+    }
   }
 
   ngOnDestroy(): void {
@@ -389,15 +404,8 @@ export class LibraryService implements OnDestroy {
     if (this.syncTimeout) clearTimeout(this.syncTimeout);
     if (this.edgeNodeMonitorInterval) clearInterval(this.edgeNodeMonitorInterval);
     if (this.visibilityHandler) document.removeEventListener('visibilitychange', this.visibilityHandler);
-    if (this.focusHandler) window.removeEventListener('focus', this.focusHandler);
-    if (this.eventSource) {
-      this.eventSource.close();
-      this.eventSource = null;
-    }
-    if (this.sseReconnectTimeout) {
-      clearTimeout(this.sseReconnectTimeout);
-      this.sseReconnectTimeout = null;
-    }
+    this.networkMonitorAbort?.abort();
+    this.disconnectRealtimeSync();
   }
 
   private lastFullClusterProbeTime = 0;
@@ -427,6 +435,9 @@ export class LibraryService implements OnDestroy {
   private startRealtimeClusterMonitor() {
     if (typeof window === 'undefined') return;
     if (this.edgeNodeMonitorInterval) clearInterval(this.edgeNodeMonitorInterval);
+    this.networkMonitorAbort?.abort();
+    this.networkMonitorAbort = new AbortController();
+    const signal = this.networkMonitorAbort.signal;
 
     // Фоновый сторож кластера в реальном времени (каждые 20 секунд):
     // Автоматически переключает между Москвой и Франкфуртом при включении/выключении VPN на лету!
@@ -445,77 +456,111 @@ export class LibraryService implements OnDestroy {
       this.checkBackendHealth(true);
     };
 
-    window.addEventListener('online', handleNetworkStateChange);
+    window.addEventListener('online', handleNetworkStateChange, { signal });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        // Пользователь переключился обратно из приложения VPN (Wireguard, Outline, OpenVPN) в плеер
         handleNetworkStateChange();
       }
-    });
+    }, { signal });
 
     if (typeof navigator !== 'undefined' && 'connection' in navigator) {
       try {
-        (navigator as any).connection?.addEventListener('change', handleNetworkStateChange);
+        (navigator as any).connection?.addEventListener('change', handleNetworkStateChange, { signal });
       } catch {}
     }
   }
 
   connectRealtimeSync() {
-    if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
-    if (this.eventSource) {
-      this.eventSource.close();
-      this.eventSource = null;
-    }
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    this.disconnectRealtimeSync();
     if (!this.authService.isAuthenticated()) return;
     if (!this.isBackendOnline() && this.isClusterInOfflineCooldown()) {
       this.scheduleSseReconnect();
       return;
     }
 
-    const token = this.authService.getAuthToken();
     const backendUrl = this.getBackendUrl();
-    const url = `${backendUrl}/api/sync/events${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    const url = `${backendUrl}/api/sync/events`;
+    const controller = new AbortController();
+    this.sseAbortController = controller;
 
-    try {
-      this.eventSource = new EventSource(url, { withCredentials: true });
+    this.sseConnTimer = setTimeout(() => {
+      if (this.sseAbortController === controller && !this.isSseOpen) {
+        console.warn('[SSE] Stream connection stalled, retrying...');
+        controller.abort();
+        this.sseRetryCount++;
+        this.scheduleSseReconnect();
+      }
+    }, 6000);
 
-      const connTimer = setTimeout(() => {
-        if (this.eventSource && this.eventSource.readyState === EventSource.CONNECTING) {
-          console.warn('[SSE] EventSource connection stalled, retrying...');
-          this.eventSource.close();
-          this.eventSource = null;
+    (async () => {
+      try {
+        const res = await fetch(url, {
+          headers: {
+            ...this.authService.getAuthHeaders(),
+            Accept: 'text/event-stream',
+          },
+          credentials: 'include',
+          signal: controller.signal,
+        });
+
+        if (this.sseConnTimer) {
+          clearTimeout(this.sseConnTimer);
+          this.sseConnTimer = null;
+        }
+        if (!res.ok || !res.body) {
+          if (res.status === 401) {
+            return;
+          }
+          throw new Error(`SSE HTTP ${res.status}`);
+        }
+
+        this.isSseOpen = true;
+        this.sseRetryCount = 0;
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let currentEvent = 'message';
+
+        while (!controller.signal.aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            if (!line) {
+              currentEvent = 'message';
+            } else if (line.startsWith('event:')) {
+              currentEvent = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              if (currentEvent === 'library_updated') {
+                this.syncWithBackendOnStartup(true);
+              } else if (currentEvent === 'profile_updated') {
+                this.authService.verifyRemoteSession(backendUrl);
+              }
+            }
+          }
+        }
+        if (!controller.signal.aborted && this.authService.isAuthenticated()) {
+          this.isSseOpen = false;
           this.sseRetryCount++;
           this.scheduleSseReconnect();
         }
-      }, 5000);
-
-      this.eventSource.onopen = () => {
-        clearTimeout(connTimer);
-        this.sseRetryCount = 0;
-      };
-
-      this.eventSource.addEventListener('library_updated', () => {
-        // Real-time synchronization triggered from another connected device
-        this.syncWithBackendOnStartup(true);
-      });
-
-      this.eventSource.addEventListener('profile_updated', () => {
-        // Real-time update for profile avatar/banner/tags
-        this.authService.verifyRemoteSession(backendUrl);
-      });
-
-      this.eventSource.onerror = () => {
-        clearTimeout(connTimer);
-        if (this.eventSource) {
-          this.eventSource.close();
-          this.eventSource = null;
+      } catch {
+        if (this.sseConnTimer) {
+          clearTimeout(this.sseConnTimer);
+          this.sseConnTimer = null;
         }
-        this.sseRetryCount++;
-        this.scheduleSseReconnect();
-      };
-    } catch (e) {
-      console.warn('Real-time sync SSE failed to connect:', e);
-    }
+        if (!controller.signal.aborted && this.authService.isAuthenticated()) {
+          this.isSseOpen = false;
+          this.sseRetryCount++;
+          this.scheduleSseReconnect();
+        }
+      }
+    })();
   }
 
   getBackendUrl(): string {
@@ -529,7 +574,7 @@ export class LibraryService implements OnDestroy {
 
     // Регулярная авто-синхронизация как резерв для SSE (раз в 45 секунд если SSE отключен)
     this.syncPollInterval = setInterval(() => {
-      if (!this.eventSource || this.eventSource.readyState !== EventSource.OPEN) {
+      if (!this.isSseOpen) {
         this.syncAllWithBackend();
       }
     }, 45_000);
@@ -564,50 +609,39 @@ export class LibraryService implements OnDestroy {
       savedTracks = [];
     }
 
-    // Восстановление треков, если они были сохранены под гостевым ключом или до смены сессии
+    // Строгая изоляция по текущему storageUserId — никогда не подгружаем треки других аккаунтов!
     if (typeof localStorage !== 'undefined') {
-      const fallbackKeys = [
-        'signal_tracks_guest',
-        'signal_library_tracks',
-        'signal_tracks',
-      ];
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith('signal_tracks_') && k !== this.STORAGE_KEY_TRACKS) {
-            fallbackKeys.push(k);
-          }
-        }
-      } catch {}
-
       const candidateMap = new Map<string, Track>(savedTracks.map((t) => [t.id, t]));
-      for (const key of fallbackKeys) {
-        try {
-          const raw = localStorage.getItem(key);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) {
-              for (const pt of parsed) {
-                if (
-                  pt &&
-                  pt.id &&
-                  !deletedIds.has(pt.id) &&
-                  !pt.id.startsWith('default-track-') &&
-                  !pt.id.startsWith('radio-') &&
-                  !pt.isLiveStream &&
-                  !candidateMap.has(pt.id)
-                ) {
-                  candidateMap.set(pt.id, pt);
+      if (this.storageUserId === 'guest') {
+        const legacyGuestKeys = ['signal_library_tracks', 'signal_tracks'];
+        for (const key of legacyGuestKeys) {
+          try {
+            const raw = localStorage.getItem(key);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) {
+                for (const pt of parsed) {
+                  if (
+                    pt &&
+                    pt.id &&
+                    !deletedIds.has(pt.id) &&
+                    !pt.id.startsWith('default-track-') &&
+                    !pt.id.startsWith('radio-') &&
+                    !pt.isLiveStream &&
+                    !candidateMap.has(pt.id)
+                  ) {
+                    candidateMap.set(pt.id, pt);
+                  }
                 }
               }
             }
-          }
-        } catch {}
+          } catch {}
+        }
       }
 
-      // Восстанавливаем также сохраненные оффлайн-треки из базы
+      // Восстанавливаем только оффлайн-треки, принадлежащие текущему пользователю
       try {
-        const offlineList = this.offlineService.getOfflineTracks();
+        const offlineList = this.offlineService.getOfflineTracksForUser(this.storageUserId);
         if (offlineList && offlineList.length > 0) {
           for (const ot of offlineList) {
             if (
@@ -939,7 +973,7 @@ export class LibraryService implements OnDestroy {
           return payload as T;
         }
         if (timer) clearTimeout(timer);
-        if (!parseJson) {
+        if (!parseJson && res.status < 500) {
           return res as unknown as T;
         }
         throw new Error(`HTTP ${res.status}`);
@@ -1198,14 +1232,22 @@ export class LibraryService implements OnDestroy {
   importPlaylist(title: string, tracks: Track[]): Playlist {
     const newTracks: Track[] = [];
     const finalTrackIds: string[] = [];
+    const cur = this.tracks();
+    const byId = new Map(cur.map((x) => [x.id, x]));
+    const byUrl = new Map<string, Track>();
+    for (const x of cur) {
+      if (x.audioUrl) byUrl.set(x.audioUrl, x);
+    }
 
     for (const t of tracks) {
-      const existing = this.tracks().find((x) => x.id === t.id || x.audioUrl === t.audioUrl);
+      const existing = byId.get(t.id) || (t.audioUrl ? byUrl.get(t.audioUrl) : undefined);
       if (existing) {
         finalTrackIds.push(existing.id);
       } else {
         const playlistTrack: Track = { ...t, playlistOnly: true };
         newTracks.push(playlistTrack);
+        byId.set(playlistTrack.id, playlistTrack);
+        if (playlistTrack.audioUrl) byUrl.set(playlistTrack.audioUrl, playlistTrack);
         finalTrackIds.push(playlistTrack.id);
       }
     }
@@ -1676,7 +1718,7 @@ export class LibraryService implements OnDestroy {
   }
 
   addTrackToLibrary(track: Track) {
-    const existing = this.tracks().find((t) => t.id === track.id || t.audioUrl === track.audioUrl);
+    const existing = this.tracks().find((t) => t.id === track.id || (Boolean(track.audioUrl) && t.audioUrl === track.audioUrl));
     if (!existing) {
       this.tracks.update((cur) => [{ ...track, playlistOnly: false }, ...cur]);
       this.persistTracks();
@@ -1693,11 +1735,20 @@ export class LibraryService implements OnDestroy {
   addMultipleTracks(tracks: Track[]) {
     const toAdd: Track[] = [];
     const idsToUnmarkPlaylistOnly = new Set<string>();
+    const cur = this.tracks();
+    const byId = new Map(cur.map((x) => [x.id, x]));
+    const byUrl = new Map<string, Track>();
+    for (const x of cur) {
+      if (x.audioUrl) byUrl.set(x.audioUrl, x);
+    }
 
     for (const t of tracks) {
-      const existing = this.tracks().find((x) => x.id === t.id || x.audioUrl === t.audioUrl);
+      const existing = byId.get(t.id) || (t.audioUrl ? byUrl.get(t.audioUrl) : undefined);
       if (!existing) {
-        toAdd.push({ ...t, playlistOnly: false });
+        const added = { ...t, playlistOnly: false };
+        toAdd.push(added);
+        byId.set(added.id, added);
+        if (added.audioUrl) byUrl.set(added.audioUrl, added);
       } else if (existing.playlistOnly) {
         idsToUnmarkPlaylistOnly.add(existing.id);
       }
@@ -1768,7 +1819,7 @@ export class LibraryService implements OnDestroy {
           };
         }
         if (lowerName.includes('europa plus') || st.id === 'default-2' || st.id === 'default-3' || (st.streamUrl && st.streamUrl.includes('emgsound.ru')) || isBroken(st.streamUrl)) {
-          if (lowerName.includes('top 40') || st.id === 'default-2' || (st.streamUrl && st.streamUrl.includes('top'))) {
+          if (lowerName.includes('top 40') || st.id === 'default-2' || (st.streamUrl && st.streamUrl.includes('ep-top'))) {
             return {
               ...st,
               streamUrl: 'https://europaplus.hostingradio.ru:8014/ep-top256.mp3',
@@ -1859,7 +1910,7 @@ export class LibraryService implements OnDestroy {
       }
 
       const lowerTitle = (t.title || '').toLowerCase();
-      const isRadio = t.isLiveStream || t.id.startsWith('radio-') || lowerTitle.includes('европа плюс') || lowerTitle.includes('europa plus') || lowerTitle.includes('дача') || lowerTitle.includes('dacha');
+      const isRadio = Boolean(t.isLiveStream || t.id.startsWith('radio-') || t.id.startsWith('default-'));
       if (isRadio && (lowerTitle.includes('дача') || lowerTitle.includes('dacha') || t.id.includes('default-11') || audioUrl.includes('gkvr.ru') || audioUrl.includes('14_dacha_64') || audioUrl.includes('3B5A19735277E7D7B37FACC403CC5AE7') || audioUrl.includes('DA5C043538839B160A74AC94A3C2DCA9') || (audioUrl.includes('stream2.n340.com') && !audioUrl.includes(':9000')))) {
         return {
           ...t,
@@ -1870,7 +1921,7 @@ export class LibraryService implements OnDestroy {
         };
       }
       if (isRadio && (isBroken(audioUrl) || audioUrl.includes('emgsound.ru'))) {
-        const isTop = lowerTitle.includes('top 40') || t.id.includes('default-2') || audioUrl.includes('top');
+        const isTop = lowerTitle.includes('top 40') || t.id.includes('default-2') || audioUrl.includes('ep-top');
         const newUrl = isTop
           ? 'https://europaplus.hostingradio.ru:8014/ep-top256.mp3'
           : 'https://ep128server.streamr.ru:8030/ep128';
@@ -2025,7 +2076,7 @@ export class LibraryService implements OnDestroy {
       plays: 0,
       isFavorite: false,
       addedAt: new Date().toISOString().split('T')[0],
-      isLiveStream: isLive || duration === 0,
+      isLiveStream: isLive,
     };
 
     this.tracks.update((current) => [newTrack, ...current]);
@@ -2151,15 +2202,12 @@ export class LibraryService implements OnDestroy {
     this.persistTracks();
     this.persistPlaylists();
 
-    // Clean up from all fallback keys in localStorage immediately
+    // Clean up only current user's storage keys (never touch other users' cached data)
     if (typeof localStorage !== 'undefined') {
       try {
-        const purgeKeys = ['signal_tracks_guest', 'signal_tracks', 'signal_library_tracks'];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && (k.startsWith('signal_tracks_') || k.startsWith('signal_favs_'))) {
-            purgeKeys.push(k);
-          }
+        const purgeKeys = [this.STORAGE_KEY_TRACKS, this.STORAGE_KEY_FAVORITES];
+        if (this.storageUserId === 'guest') {
+          purgeKeys.push('signal_tracks_guest', 'signal_tracks', 'signal_library_tracks', 'signal_favs_guest', 'signal_favs');
         }
         for (const k of Array.from(new Set(purgeKeys))) {
           const raw = localStorage.getItem(k);
@@ -2345,10 +2393,14 @@ export class LibraryService implements OnDestroy {
     let importedTracks = 0;
     if (Array.isArray(data.tracks)) {
       const current = this.tracks();
+      const existingIds = new Set(current.map((x) => x.id));
+      const existingUrls = new Set(current.map((x) => x.audioUrl).filter(Boolean));
       const newTracks: Track[] = [];
       for (const t of data.tracks) {
-        if (t && t.id && t.title && !current.some((x) => x.id === t.id || x.audioUrl === t.audioUrl)) {
+        if (t && t.id && t.title && !existingIds.has(t.id) && (!t.audioUrl || !existingUrls.has(t.audioUrl))) {
           newTracks.push(t);
+          existingIds.add(t.id);
+          if (t.audioUrl) existingUrls.add(t.audioUrl);
         }
       }
       if (newTracks.length > 0) {
@@ -2807,8 +2859,13 @@ export class LibraryService implements OnDestroy {
 
     guestTracks = (guestTracks || []).filter((t) => !t.id.startsWith('default-track-'));
 
-    // 2. Загружаем локальный кэш вошедшего пользователя
+    // 2. Загружаем локальный кэш, настройки микса и дизлайки вошедшего пользователя
+    this.mixConfig.set(this.loadInitialMixConfig());
+    this.dislikedTrackIds.set(this.loadInitialDislikes());
     this.initLibrary();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('recro:user-session-changed', { detail: { userId: this.storageUserId } }));
+    }
 
     // 3. Если были гостевые треки, мигрируем их в профиль пользователя
     if (guestTracks.length > 0) {
@@ -2853,12 +2910,18 @@ export class LibraryService implements OnDestroy {
   }
 
   onUserLoggedOut() {
+    this.disconnectRealtimeSync();
     this.revokeBlobUrlsForRemovedTracks(this.tracks(), []);
     this.tracks.set([]);
     this.playlists.set([]);
     this.activePlaylistId.set(null);
     this.radioStations.set([...this.defaultRadioStations]);
+    this.mixConfig.set({ ...DEFAULT_MIX_CONFIG });
+    this.dislikedTrackIds.set(this.loadInitialDislikes());
     this.isCloudSynced.set(false);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('recro:user-session-changed', { detail: { userId: 'guest' } }));
+    }
 
     try {
       localStorage.removeItem('signal_tracks_guest');

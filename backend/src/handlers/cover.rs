@@ -64,27 +64,29 @@ pub async fn resolve_media(
 
     // 3. Pinterest (pin.it или pinterest.com)
     let is_pinterest = lower.contains("pin.it") || lower.contains("pinterest.");
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .user_agent("facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)")
-        .redirect(reqwest::redirect::Policy::limited(10))
-        .build()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let client = crate::security::build_ssrf_safe_client(
+        Duration::from_secs(12),
+        10,
+        Some("facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"),
+    );
 
     let mut target_url = raw_target.to_string();
 
     // Если это короткая ссылка pin.it, следуем за редиректом
-    if lower.contains("pin.it") {
-        let no_redirect_client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(8))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if crate::security::is_allowed_host(raw_target, &["pin.it"]) {
+        let no_redirect_client = crate::security::build_ssrf_safe_client(Duration::from_secs(8), 0, None);
 
         if let Ok(resp) = no_redirect_client.get(raw_target).send().await {
             if let Some(loc) = resp.headers().get(reqwest::header::LOCATION) {
                 if let Ok(loc_str) = loc.to_str() {
-                    target_url = loc_str.to_string();
+                    if let Ok(base) = reqwest::Url::parse(raw_target) {
+                        if let Ok(resolved_loc) = base.join(loc_str) {
+                            let loc_url = resolved_loc.to_string();
+                            if check_url_ssrf(&loc_url).await.is_ok() {
+                                target_url = loc_url;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -109,10 +111,25 @@ pub async fn resolve_media(
         target_url.clone()
     };
 
-    let page_resp = client.get(&fetch_url).send().await
+    if check_url_ssrf(&fetch_url).await.is_err() {
+        return Err((StatusCode::BAD_REQUEST, "Invalid or prohibited URL".to_string()));
+    }
+
+    let mut page_resp = client.get(&fetch_url).send().await
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("Failed to fetch target URL: {}", e)))?;
 
-    let body = page_resp.text().await.unwrap_or_default();
+    const MAX_PAGE_BYTES: usize = 2 * 1024 * 1024;
+    if page_resp.content_length().is_some_and(|l| l > MAX_PAGE_BYTES as u64) {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "Target page too large".to_string()));
+    }
+    let mut page_buf = Vec::new();
+    while let Ok(Some(chunk)) = page_resp.chunk().await {
+        if page_buf.len() + chunk.len() > MAX_PAGE_BYTES {
+            break;
+        }
+        page_buf.extend_from_slice(&chunk);
+    }
+    let body = String::from_utf8_lossy(&page_buf).into_owned();
 
     // Проверяем наличие mp4 (видео обои Pinterest)
     if is_pinterest || body.contains(".mp4") {
@@ -154,7 +171,9 @@ pub async fn resolve_media(
 
     // Проверяем OpenGraph og:video
     if let Some(pos) = body.find("property=\"og:video\"") {
-        let snippet = &body[pos.saturating_sub(100)..std::cmp::min(body.len(), pos + 250)];
+        let start = body.floor_char_boundary(pos.saturating_sub(100));
+        let end = body.ceil_char_boundary(std::cmp::min(body.len(), pos + 250));
+        let snippet = &body[start..end];
         if let Some(c_pos) = snippet.find("content=\"") {
             let after = &snippet[c_pos + 9..];
             if let Some(end) = after.find('"') {
@@ -189,7 +208,9 @@ pub async fn resolve_media(
 
     // Проверяем og:image
     if let Some(pos) = body.find("property=\"og:image\"") {
-        let snippet = &body[pos.saturating_sub(100)..std::cmp::min(body.len(), pos + 250)];
+        let start = body.floor_char_boundary(pos.saturating_sub(100));
+        let end = body.ceil_char_boundary(std::cmp::min(body.len(), pos + 250));
+        let snippet = &body[start..end];
         if let Some(c_pos) = snippet.find("content=\"") {
             let after = &snippet[c_pos + 9..];
             if let Some(end) = after.find('"') {
@@ -303,37 +324,40 @@ fn generate_svg_cover(title: &str, artist: &str) -> String {
 }
 
 static COVER_HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
-    let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= 5 {
-            attempt.error("too many redirects")
-        } else {
-            if let Some(host) = attempt.url().host_str() {
-                let lower = host.to_lowercase();
-                if lower == "localhost"
-                    || lower.ends_with(".local")
-                    || lower.ends_with(".internal")
-                    || lower.ends_with(".lan")
-                {
-                    return attempt.error("redirect to internal host forbidden");
-                }
-                if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-                    if crate::security::is_private_or_restricted_ip(ip) {
-                        return attempt.error("redirect to private IP forbidden");
-                    }
-                }
-            }
-            attempt.follow()
-        }
-    });
-
-    reqwest::Client::builder()
-        .redirect(redirect_policy)
-        .timeout(Duration::from_millis(5000))
-        .pool_idle_timeout(Duration::from_secs(90))
-        .pool_max_idle_per_host(10)
-        .build()
-        .unwrap_or_default()
+    crate::security::build_ssrf_safe_client(Duration::from_millis(5000), 5, None)
 });
+
+fn sniff_raster_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Some("image/png")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+fn sanitize_cover_content_type(raw_ct: &str, bytes: &[u8]) -> Option<&'static str> {
+    let base_ct = raw_ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if base_ct.contains("svg") {
+        return None;
+    }
+    match base_ct.as_str() {
+        "image/jpeg" | "image/jpg" => Some("image/jpeg"),
+        "image/png" => Some("image/png"),
+        "image/webp" => Some("image/webp"),
+        "image/gif" => Some("image/gif"),
+        "image/avif" => Some("image/avif"),
+        "image/bmp" => Some("image/bmp"),
+        "image/x-icon" | "image/vnd.microsoft.icon" => Some("image/x-icon"),
+        "application/octet-stream" => sniff_raster_mime(bytes),
+        _ => None,
+    }
+}
 
 const MAX_COVER_CACHE_ITEMS: usize = 250;
 const MAX_COVER_CACHE_BYTES: usize = 24 * 1024 * 1024;
@@ -404,6 +428,16 @@ pub async fn proxy_cover(
                 let mut res_headers = HeaderMap::new();
                 res_headers.insert(header::CONTENT_TYPE, cached_ct.clone());
                 res_headers.insert(
+                    header::X_CONTENT_TYPE_OPTIONS,
+                    HeaderValue::from_static("nosniff"),
+                );
+                if cached_ct.to_str().unwrap_or("").contains("svg") {
+                    res_headers.insert(
+                        header::CONTENT_SECURITY_POLICY,
+                        HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+                    );
+                }
+                res_headers.insert(
                     header::CACHE_CONTROL,
                     HeaderValue::from_static("public, max-age=2592000, immutable"),
                 );
@@ -456,13 +490,17 @@ pub async fn proxy_cover(
 
             let client = &*COVER_HTTP_CLIENT;
             for cand in candidate_urls {
-                if let Ok(resp) = client
+                if let Ok(mut resp) = client
                     .get(&cand)
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
                     .send()
                     .await
                 {
                     if resp.status().is_success() {
+                        const MAX_PROXY_COVER_BYTES: usize = 10 * 1024 * 1024;
+                        if resp.content_length().is_some_and(|l| l > MAX_PROXY_COVER_BYTES as u64) {
+                            continue;
+                        }
                         let content_type = resp
                             .headers()
                             .get(header::CONTENT_TYPE)
@@ -470,18 +508,32 @@ pub async fn proxy_cover(
                             .unwrap_or("image/jpeg")
                             .to_string();
 
-                        let ct_lower = content_type.to_lowercase();
-                        if ct_lower.starts_with("image/") || ct_lower == "application/octet-stream" {
-                            if let Ok(bytes) = resp.bytes().await {
-                                if !bytes.is_empty() && bytes.len() <= 10 * 1024 * 1024 {
-                                    let valid_ct = HeaderValue::from_str(&content_type)
-                                        .unwrap_or_else(|_| HeaderValue::from_static("image/jpeg"));
+                        let ct_lower = content_type.to_ascii_lowercase();
+                        let base_ct = ct_lower.split(';').next().unwrap_or("").trim();
+                        if !base_ct.contains("svg") && (base_ct.starts_with("image/") || base_ct == "application/octet-stream") {
+                            let mut buf = Vec::new();
+                            let mut exceeded = false;
+                            while let Ok(Some(chunk)) = resp.chunk().await {
+                                if buf.len() + chunk.len() > MAX_PROXY_COVER_BYTES {
+                                    exceeded = true;
+                                    break;
+                                }
+                                buf.extend_from_slice(&chunk);
+                            }
+                            if !exceeded && !buf.is_empty() {
+                                if let Some(safe_mime) = sanitize_cover_content_type(&content_type, &buf) {
+                                    let bytes = Bytes::from(buf);
+                                    let valid_ct = HeaderValue::from_static(safe_mime);
 
                                     // Store in RAM cache with LRU / TTL / byte-budget eviction protection
                                     insert_cover_cache(&state, cache_key.clone(), bytes.clone(), valid_ct.clone());
 
                                     let mut res_headers = HeaderMap::new();
                                     res_headers.insert(header::CONTENT_TYPE, valid_ct);
+                                    res_headers.insert(
+                                        header::X_CONTENT_TYPE_OPTIONS,
+                                        HeaderValue::from_static("nosniff"),
+                                    );
                                     res_headers.insert(
                                         header::CACHE_CONTROL,
                                         HeaderValue::from_static("public, max-age=2592000, immutable"),
@@ -508,6 +560,14 @@ pub async fn proxy_cover(
 
     let mut res_headers = HeaderMap::new();
     res_headers.insert(header::CONTENT_TYPE, svg_ct);
+    res_headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    res_headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+    );
     res_headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=86400, immutable"),

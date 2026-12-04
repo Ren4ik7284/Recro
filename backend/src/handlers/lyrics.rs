@@ -1,13 +1,16 @@
 use axum::{
-    extract::{Query, State},
-    http::StatusCode,
+    extract::{ConnectInfo, Query, State},
+    http::{HeaderMap, StatusCode},
     Json,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use crate::auth::extract_claims_from_headers;
+use crate::security::{check_rate_limit, get_client_ip, replace_case_insensitive, truncate_before_case_insensitive};
 use crate::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -63,12 +66,8 @@ pub fn clean_title(title: &str) -> String {
         "премьера песни", "клип", "новинка", "хит", "slowed + reverb", "slowed & reverb",
         "slowed reverb", "slowed", "reverb", "speed up", "sped up", "bass boosted",
     ];
-    let mut lower = s.to_lowercase();
     for word in noise {
-        while let Some(idx) = lower.find(word) {
-            s.replace_range(idx..idx + word.len(), " ");
-            lower.replace_range(idx..idx + word.len(), " ");
-        }
+        s = replace_case_insensitive(&s, word, " ");
     }
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -76,12 +75,8 @@ pub fn clean_title(title: &str) -> String {
 pub fn clean_artist(artist: &str) -> String {
     let mut s = artist.to_string();
     let noise = ["topic", "vevo", "records", "music", "official", "channel", "label"];
-    let mut lower = s.to_lowercase();
     for word in noise {
-        while let Some(idx) = lower.find(word) {
-            s.replace_range(idx..idx + word.len(), " ");
-            lower.replace_range(idx..idx + word.len(), " ");
-        }
+        s = replace_case_insensitive(&s, word, " ");
     }
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -92,14 +87,7 @@ pub fn extract_primary_artist(artist: &str) -> String {
         " with ", " при уч. ", " при уч ", " с участием ",
         " & ", " and ", " x ", " х ", " / ", ", ", ",",
     ];
-    let mut s = artist.to_string();
-    let lower = s.to_lowercase();
-    for marker in feat_markers {
-        if let Some(idx) = lower.find(marker) {
-            s.truncate(idx);
-            break;
-        }
-    }
+    let s = truncate_before_case_insensitive(artist, &feat_markers);
     clean_artist(&s)
 }
 
@@ -1385,12 +1373,42 @@ pub async fn get_track_meta(
 
 pub async fn save_track_meta(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(payload): Json<TrackMetaPayload>,
 ) -> Result<StatusCode, StatusCode> {
+    let claims = extract_claims_from_headers(&headers).map_err(|(code, _)| code)?;
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("track_meta:{}:{}", claims.sub, client_ip),
+        60,
+        60,
+    )?;
+
     let now = chrono::Utc::now().timestamp();
     let track_id = payload.track_id.trim();
-    if track_id.is_empty() {
+    if track_id.is_empty() || track_id.len() > 256 {
         return Err(StatusCode::BAD_REQUEST);
+    }
+    let title = payload.title.trim();
+    let artist = payload.artist.trim();
+    if title.len() > 256 || artist.len() > 256 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if let Some(ref lrc) = payload.synced_lyrics {
+        if lrc.len() > 262_144 {
+            return Err(StatusCode::PAYLOAD_TOO_LARGE);
+        }
+    }
+    let duration = payload.duration.unwrap_or(0.0);
+    if !duration.is_finite() || duration < 0.0 || duration > 86_400.0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if let Some(bpm) = payload.bpm {
+        if !bpm.is_finite() || !(20.0..=350.0).contains(&bpm) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
     }
 
     sqlx::query(
@@ -1408,9 +1426,9 @@ pub async fn save_track_meta(
         "#
     )
     .bind(track_id)
-    .bind(payload.title.trim())
-    .bind(payload.artist.trim())
-    .bind(payload.duration.unwrap_or(0.0))
+    .bind(title)
+    .bind(artist)
+    .bind(duration)
     .bind(payload.bpm)
     .bind(payload.lyrics_offset_ms)
     .bind(&payload.synced_lyrics)
@@ -1437,9 +1455,9 @@ pub async fn save_track_meta(
         "#,
         vec![
             crate::turso::TursoValue::text(track_id),
-            crate::turso::TursoValue::text(payload.title.trim()),
-            crate::turso::TursoValue::text(payload.artist.trim()),
-            crate::turso::TursoValue::float(payload.duration.unwrap_or(0.0)),
+            crate::turso::TursoValue::text(title),
+            crate::turso::TursoValue::text(artist),
+            crate::turso::TursoValue::float(duration),
             crate::turso::TursoValue::text_opt(payload.bpm.map(|b| b.to_string())),
             crate::turso::TursoValue::text_opt(payload.lyrics_offset_ms.map(|o| o.to_string())),
             crate::turso::TursoValue::text_opt(payload.synced_lyrics),

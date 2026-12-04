@@ -95,7 +95,8 @@ export class AuthService {
     if (typeof document === 'undefined') return;
     try {
       const expires = new Date(Date.now() + days * 864e5).toUTCString();
-      document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+      const secure = typeof window !== 'undefined' && window.location?.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax${secure}`;
     } catch {}
   }
 
@@ -112,7 +113,8 @@ export class AuthService {
   private deleteCookie(name: string) {
     if (typeof document === 'undefined') return;
     try {
-      document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
+      const secure = typeof window !== 'undefined' && window.location?.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax${secure}`;
     } catch {}
   }
 
@@ -126,9 +128,8 @@ export class AuthService {
       } catch {}
     }
     this.setCookie('recro_jwt_token', token, 365);
-    try {
-      this.setCookie('recro_user_data', JSON.stringify(user), 365);
-    } catch {}
+    // Do not mirror large user profile JSON into cookies (4KB limit & header bloat)
+    this.deleteCookie('recro_user_data');
   }
 
   private restoreSession() {
@@ -266,7 +267,8 @@ export class AuthService {
           }, base).catch(() => {});
         }
       } else if (res.status === 401) {
-        console.warn('[AuthService] /api/auth/me returned 401, preserving local cached session.');
+        console.warn('[AuthService] /api/auth/me returned 401, clearing expired session.');
+        this.clearSession();
       }
     } catch {}
   }
@@ -312,7 +314,7 @@ export class AuthService {
       });
 
       const data = await res.json().catch(() => null);
-      if (!res.ok) {
+      if (!res.ok || !data?.token || !data?.user) {
         this.authError.set(data?.error || 'Ошибка входа в систему');
         return false;
       }
@@ -369,7 +371,7 @@ export class AuthService {
       });
 
       const data = await res.json().catch(() => null);
-      if (!res.ok) {
+      if (!res.ok || !data?.token || !data?.user) {
         this.authError.set(data?.error || 'Ошибка регистрации');
         return false;
       }
@@ -432,12 +434,12 @@ export class AuthService {
       const res = await fetch(`${base}/api/auth/google`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
+        credentials: 'include',
         body: JSON.stringify({ credential }),
       });
 
       const data = await res.json().catch(() => null);
-      if (!res.ok) {
+      if (!res.ok || !data?.token || !data?.user) {
         this.authError.set(data?.error || 'Ошибка входа через Google');
         return false;
       }
@@ -509,11 +511,11 @@ export class AuthService {
           this.currentUser.set(merged);
           try {
             localStorage.setItem(this.USER_STORAGE_KEY, JSON.stringify(merged));
-            this.setCookie('recro_user_data', JSON.stringify(merged), 365);
           } catch {}
           return true;
         } else if (res.status === 401) {
-          console.warn('[AuthService] /api/auth/profile returned 401, preserving local cached session.');
+          console.warn('[AuthService] /api/auth/profile returned 401, clearing expired session.');
+          this.clearSession();
           return false;
         }
       } catch {}

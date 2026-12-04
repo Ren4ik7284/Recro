@@ -1,4 +1,4 @@
-import { Injectable, signal, computed, inject, effect } from '@angular/core';
+import { Injectable, signal, computed, inject, effect, OnDestroy } from '@angular/core';
 import { Track } from '../models/track.model';
 import { LibraryService } from './library.service';
 import { OfflineService } from './offline.service';
@@ -10,12 +10,15 @@ export type LosslessScalingMode = 'studio' | 'spatial' | 'bass' | 'off';
 @Injectable({
   providedIn: 'root',
 })
-export class AudioService {
+export class AudioService implements OnDestroy {
   private libraryService = inject(LibraryService);
   private offlineService = inject(OfflineService);
   readonly recService = inject(RecommendationService);
   private navService = inject(NavigationService);
   private audio: HTMLAudioElement;
+  private audioListenerAbort: AbortController | null = null;
+  private globalListenerAbort: AbortController | null = null;
+  private retriedBlobReqIds = new Set<number>();
 
   // Web Audio API Nodes for Lossless Scaling DSP & Normalization & Crossfade & Visualizer
   private audioCtx: AudioContext | null = null;
@@ -165,12 +168,11 @@ export class AudioService {
   readonly isLiveStream = computed(() => {
     const track = this.currentTrack();
     if (!track) return false;
-    if (track.isLiveStream) return true;
-    const d = this.duration();
-    if ((track.duration && track.duration > 0) || (d > 0 && isFinite(d))) {
-      return false;
+    if (track.isLiveStream || track.format === 'stream' || track.id.startsWith('radio-')) {
+      return true;
     }
-    return true;
+    const d = this.duration();
+    return d === Infinity;
   });
 
   getPreciseCurrentTime(): number {
@@ -429,7 +431,7 @@ export class AudioService {
       this.audio.preload = 'metadata';
     }
 
-    this.audio.volume = this.effectiveVolume(this.volume());
+    this.audio.volume = this.isMuted() ? 0 : this.effectiveVolume(this.volume());
     this.audio.loop = (this.repeatMode() === 'one');
 
     if (typeof window !== 'undefined') {
@@ -458,9 +460,75 @@ export class AudioService {
       };
     }
 
+    this.setupGlobalListeners();
     this.setupEventListeners();
     this.setupMediaSession();
 
+  }
+
+  ngOnDestroy(): void {
+    this.audioListenerAbort?.abort();
+    this.globalListenerAbort?.abort();
+    if (this.fadeIntervalId) {
+      clearInterval(this.fadeIntervalId);
+      this.fadeIntervalId = null;
+    }
+    if (this.errorTimeoutId) {
+      clearTimeout(this.errorTimeoutId);
+      this.errorTimeoutId = null;
+    }
+    this.clearStartupWatchdog();
+    this.releaseWakeLock();
+    if (this.audioCtx && this.audioCtx.state !== 'closed') {
+      this.audioCtx.close().catch(() => {});
+    }
+  }
+
+  /**
+   * Recreates HTMLAudioElement unattached to Web Audio when switching to non-CORS opaque playback,
+   * avoiding browser specification silence when MediaElementAudioSourceNode has bound a previous element.
+   */
+  private swapAudioElementForOpaque() {
+    try {
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+    } catch {}
+    if (this.sourceNode) {
+      try { this.sourceNode.disconnect(); } catch {}
+      this.sourceNode = null;
+    }
+    this.isAudioGraphReady = false;
+    this.audioListenerAbort?.abort();
+
+    if (typeof document !== 'undefined') {
+      const oldAudio = this.audio;
+      const newAudio = document.createElement('audio');
+      newAudio.setAttribute('playsinline', 'true');
+      newAudio.setAttribute('webkit-playsinline', 'true');
+      newAudio.setAttribute('x-webkit-airplay', 'allow');
+      newAudio.preload = 'metadata';
+      newAudio.style.position = 'fixed';
+      newAudio.style.top = '-9999px';
+      newAudio.style.left = '-9999px';
+      newAudio.style.width = '1px';
+      newAudio.style.height = '1px';
+      newAudio.style.opacity = '0.01';
+      newAudio.style.pointerEvents = 'none';
+      if (oldAudio.parentNode) {
+        oldAudio.parentNode.replaceChild(newAudio, oldAudio);
+      } else if (document.body) {
+        document.body.appendChild(newAudio);
+      }
+      this.audio = newAudio;
+    } else {
+      this.audio = new Audio();
+      this.audio.preload = 'metadata';
+    }
+
+    this.audio.volume = this.isMuted() ? 0 : this.effectiveVolume(this.volume());
+    this.audio.loop = (this.repeatMode() === 'one');
+    this.setupEventListeners();
   }
 
   /**
@@ -639,11 +707,12 @@ export class AudioService {
       Boolean(navigator.maxTouchPoints && navigator.maxTouchPoints > 1)
     );
 
-    if (!this.isCrossfadeEnabled() || this.isLiveStream() || isMobile) {
+    const targetVol = this.isMuted() ? 0 : this.effectiveVolume(this.volume());
+    if (!this.isCrossfadeEnabled() || this.isLiveStream() || isMobile || targetVol <= 0) {
       if (this.gainNode && this.audioCtx) {
         this.gainNode.gain.setValueAtTime(1.0, this.audioCtx.currentTime);
       }
-      this.audio.volume = this.effectiveVolume(this.volume());
+      this.audio.volume = targetVol;
       return;
     }
 
@@ -653,13 +722,13 @@ export class AudioService {
         this.gainNode.gain.cancelScheduledValues(now);
         this.gainNode.gain.setValueAtTime(0.7, now);
         this.gainNode.gain.linearRampToValueAtTime(1.0, now + durationSec);
+        this.audio.volume = targetVol;
         return;
       } catch {}
     }
 
     // HTML5 Audio volume fallback for non-web-audio desktop
-    const targetVol = this.effectiveVolume(this.volume());
-    const startVol = Math.max(0.01, targetVol * 0.7);
+    const startVol = targetVol * 0.7;
     this.audio.volume = startVol;
     const steps = 6;
     const stepTime = Math.max(15, (durationSec * 1000) / steps);
@@ -762,7 +831,57 @@ export class AudioService {
     this.isCrossfadeEnabled.update((v) => !v);
   }
 
+  private setupGlobalListeners() {
+    this.globalListenerAbort?.abort();
+    this.globalListenerAbort = new AbortController();
+    const signal = this.globalListenerAbort.signal;
+
+    if (typeof document !== 'undefined') {
+      const keepAudioAlive = () => {
+        if (this.audioCtx && this.audioCtx.state === 'suspended' && this.isPlaying()) {
+          this.audioCtx.resume().catch(() => {});
+        }
+        if (this.isPlaying()) {
+          if (this.audio.paused && !this.audio.ended && this.hasAudioStartedPlaying) {
+            this.audio.play().catch(() => {});
+          }
+        }
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        keepAudioAlive();
+        if (document.visibilityState === 'visible') {
+          this.requestWakeLock();
+          this.updateMediaSessionPosition();
+        }
+      }, { signal });
+      window.addEventListener('focus', keepAudioAlive, { signal });
+      window.addEventListener('blur', keepAudioAlive, { signal });
+    }
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('recro:cluster-failover', (event: any) => {
+        const detail = event?.detail;
+        this.handleRealtimeClusterFailover(
+          detail?.activeNode,
+          detail?.previousNode,
+          detail?.reason,
+          detail?.nodeName
+        );
+      }, { signal });
+    }
+  }
+
   private setupEventListeners() {
+    this.audioListenerAbort?.abort();
+    this.audioListenerAbort = new AbortController();
+    const audioSig = this.audioListenerAbort.signal;
+    const rawAdd = this.audio.addEventListener.bind(this.audio);
+    this.audio.addEventListener = ((type: string, listener: any, opts?: any) => {
+      const merged = typeof opts === 'object' && opts !== null ? { ...opts, signal: audioSig } : { capture: Boolean(opts), signal: audioSig };
+      return rawAdd(type, listener, merged);
+    }) as any;
+
     let stallTimer: any = null;
     let lastProgressTime = Date.now();
 
@@ -1009,29 +1128,49 @@ export class AudioService {
       if (!this.audio.getAttribute('src')) return;
       console.warn('[AudioService] Audio element error:', e);
       const cur = this.currentTrack();
+      const failedReqId = this.currentPlayRequestId;
       if (cur && this.audio.src.startsWith('blob:')) {
-        console.warn('[AudioService] Audio element transient error on blob, re-resolving blob URL without deleting cache');
-        this.offlineService.getOfflineBlobUrl(cur.id).then((freshUrl) => {
-          if (freshUrl && this.currentTrack()?.id === cur.id) {
-            this.audio.src = freshUrl;
-            this.audio.play().catch(() => {});
-          } else {
-            this.playTrack({ ...cur, isOffline: false });
-          }
-        }).catch(() => {
+        const failedBlobUrl = this.audio.src;
+        this.offlineService.invalidateCachedBlobUrl(cur.id);
+        if (!this.retriedBlobReqIds.has(failedReqId)) {
+          this.retriedBlobReqIds.add(failedReqId);
+          console.warn('[AudioService] Audio element transient error on blob, re-resolving blob URL once before online fallback');
+          this.offlineService.getOfflineBlobUrl(cur.id).then((freshUrl) => {
+            if (failedReqId !== this.currentPlayRequestId) return;
+            if (freshUrl && freshUrl !== failedBlobUrl && this.currentTrack()?.id === cur.id) {
+              this.audio.src = freshUrl;
+              this.audio.play().catch((err) => {
+                if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') {
+                  this.playTrack({ ...cur, isOffline: false });
+                }
+              });
+            } else {
+              this.playTrack({ ...cur, isOffline: false });
+            }
+          }).catch(() => {
+            if (failedReqId === this.currentPlayRequestId) {
+              this.playTrack({ ...cur, isOffline: false });
+            }
+          });
+        } else {
+          console.warn('[AudioService] Re-resolved blob URL also failed, falling back cleanly to online/stop');
           this.playTrack({ ...cur, isOffline: false });
-        });
+        }
         return;
       }
 
       // Если произошла ошибка при crossOrigin = 'anonymous' (частый сбой CORS на VPN),
-      // мгновенно снимаем crossorigin и пробуем воспроизвести как opaque media!
+      // мгновенно снимаем crossorigin (отвязывая MediaElementSource при необходимости) и пробуем opaque media!
       if (this.audio.hasAttribute('crossorigin')) {
         console.warn('[AudioService] Potential CORS/VPN block detected, retrying without crossorigin attribute');
-        this.audio.removeAttribute('crossorigin');
         const retryUrl = this.audio.src;
+        if (this.sourceNode) {
+          this.swapAudioElementForOpaque();
+        }
+        this.audio.removeAttribute('crossorigin');
         if (retryUrl && !retryUrl.startsWith('blob:')) {
           try {
+            this.audio.src = retryUrl;
             this.audio.load();
             this.audio.play().catch((err) => {
               if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
@@ -1048,43 +1187,6 @@ export class AudioService {
 
       this.handlePlaybackFailure('native_error');
     });
-
-    if (typeof document !== 'undefined') {
-      const keepAudioAlive = () => {
-        if (this.audioCtx && this.audioCtx.state === 'suspended' && this.isPlaying()) {
-          this.audioCtx.resume().catch(() => {});
-        }
-        if (this.isPlaying()) {
-          // If track should play but browser tried to pause it on background/window blur
-          if (this.audio.paused && !this.audio.ended && this.hasAudioStartedPlaying) {
-            console.log('[AudioService] Ensuring audio playback stays active during window/tab state change');
-            this.audio.play().catch(() => {});
-          }
-        }
-      };
-
-      document.addEventListener('visibilitychange', () => {
-        keepAudioAlive();
-        if (document.visibilityState === 'visible') {
-          this.requestWakeLock();
-          this.updateMediaSessionPosition();
-        }
-      });
-      window.addEventListener('focus', keepAudioAlive);
-      window.addEventListener('blur', keepAudioAlive);
-    }
-
-    if (typeof window !== 'undefined') {
-      window.addEventListener('recro:cluster-failover', (event: any) => {
-        const detail = event?.detail;
-        this.handleRealtimeClusterFailover(
-          detail?.activeNode,
-          detail?.previousNode,
-          detail?.reason,
-          detail?.nodeName
-        );
-      });
-    }
   }
 
   private handleRealtimeClusterFailover(
@@ -1153,17 +1255,25 @@ export class AudioService {
         return;
       }
 
+      const prevBase = this.libraryService.getBackendUrl();
+      let activeBase = prevBase;
+
       if (attempt === 1) {
-        await this.libraryService.checkBackendHealth(true).catch(() => {});
+        const probedWinner = await this.libraryService.checkBackendHealth(true).catch(() => '');
         if (reqId !== this.currentPlayRequestId) return;
         if (isBackendStream && !this.libraryService.isBackendOnline()) {
           console.warn('[AudioService] All cluster nodes unreachable during playback failure; stopping retries.');
           this.stopGracefullyOnError('Сервер недоступен или нет подключения к сети.');
           return;
         }
+        if (probedWinner && probedWinner !== prevBase) {
+          activeBase = probedWinner;
+        } else {
+          activeBase = await this.libraryService.failoverBackend();
+        }
+      } else {
+        activeBase = await this.libraryService.failoverBackend();
       }
-
-      const activeBase = await this.libraryService.failoverBackend();
       if (reqId !== this.currentPlayRequestId) return;
 
       let altUrl = '';
@@ -1519,10 +1629,9 @@ export class AudioService {
       this.consecutiveTrackFailures = 0;
     }
 
-    // 1. Initialize Web Audio API on user gesture (non-blocking)
-    this.initAudioContext();
-    if (this.audioCtx && this.audioCtx.state === 'suspended') {
-      this.audioCtx.resume().catch(() => {});
+    // 1. Check whether track should use offline blob (respect explicit isOffline === false online fallback)
+    if (this.retriedBlobReqIds.size > 50) {
+      this.retriedBlobReqIds.clear();
     }
 
     this.isFadingOut = false;
@@ -1586,7 +1695,7 @@ export class AudioService {
 
     // 1. Для оффлайн-треков получаем локальный blob URL ДО старта, исключая сброс и прерывание аудиопотока
     let playUrl = track.audioUrl;
-    if (this.offlineService.isTrackOffline(track.id)) {
+    if (track.isOffline !== false && this.offlineService.isTrackOffline(track.id)) {
       const cachedBlobUrl = this.offlineService.getCachedBlobUrlSync(track.id);
       if (cachedBlobUrl) {
         playUrl = cachedBlobUrl;
@@ -1598,16 +1707,33 @@ export class AudioService {
       }
     }
 
-    if (playUrl && (track.isLiveStream || track.id.startsWith('radio-') || track.id.startsWith('default-') || playUrl.includes('dacha') || playUrl.includes('europa') || playUrl.includes('hostingradio') || playUrl.includes('streamr.ru') || playUrl.includes(':8052') || playUrl.includes('ep256') || playUrl.includes('gkvr.ru') || playUrl.includes('emgsound.ru'))) {
+    const isExplicitRadioOrLegacyHost = Boolean(
+      track.isLiveStream ||
+      track.id.startsWith('radio-') ||
+      track.id.startsWith('default-') ||
+      (playUrl && (
+        playUrl.includes('hostingradio.ru') ||
+        playUrl.includes('streamr.ru') ||
+        playUrl.includes(':8052') ||
+        playUrl.includes('ep256') ||
+        playUrl.includes('gkvr.ru') ||
+        playUrl.includes('emgsound.ru') ||
+        playUrl.includes('14_dacha_64') ||
+        playUrl.includes('3B5A19735277E7D7B37FACC403CC5AE7') ||
+        playUrl.includes('DA5C043538839B160A74AC94A3C2DCA9')
+      ))
+    );
+
+    if (playUrl && isExplicitRadioOrLegacyHost) {
       const lower = (track.title || '').toLowerCase();
-      if (lower.includes('дача') || lower.includes('dacha') || track.id.includes('default-11') || playUrl.includes('dacha') || playUrl.includes('gkvr.ru')) {
+      if (lower.includes('дача') || lower.includes('dacha') || track.id.includes('default-11') || playUrl.includes('14_dacha_64') || playUrl.includes('gkvr.ru')) {
         playUrl = 'http://microit.n340.com:9000/VgMv0WV17ZVx1uuo_12_dacha_128_reg_1093';
-      } else if (lower.includes('top 40') || track.id.includes('default-2') || playUrl.includes('top')) {
+      } else if (lower.includes('top 40') || track.id.includes('default-2') || playUrl.includes('ep-top')) {
         playUrl = 'https://europaplus.hostingradio.ru:8014/ep-top256.mp3';
       } else if (lower.includes('europa') || track.id.includes('default-3') || playUrl.includes('ep128') || playUrl.includes('streamr.ru')) {
         playUrl = 'https://ep128server.streamr.ru:8030/ep128';
       }
-      track.audioUrl = playUrl;
+      track = { ...track, audioUrl: playUrl };
     }
 
     // Discard stale request if a newer track was requested
@@ -1621,7 +1747,14 @@ export class AudioService {
 
     if (this.canUseCrossOrigin(playUrl)) {
       this.audio.crossOrigin = 'anonymous';
+      this.initAudioContext();
+      if (this.audioCtx && this.audioCtx.state === 'suspended') {
+        this.audioCtx.resume().catch(() => {});
+      }
     } else {
+      if (this.sourceNode) {
+        this.swapAudioElementForOpaque();
+      }
       this.audio.removeAttribute('crossorigin');
     }
 
@@ -1881,11 +2014,14 @@ export class AudioService {
     if (this.canUseCrossOrigin(newUrl)) {
       this.audio.crossOrigin = 'anonymous';
     } else {
+      if (this.sourceNode) {
+        this.swapAudioElementForOpaque();
+      }
       this.audio.removeAttribute('crossorigin');
     }
 
     const wasPlaying = this.isPlaying();
-    ++this.currentPlayRequestId;
+    const seekReqId = ++this.currentPlayRequestId;
     this.audio.src = newUrl;
     try {
       this.audio.load();
@@ -1895,11 +2031,20 @@ export class AudioService {
       this.audio
         .play()
         .then(() => {
+          if (seekReqId !== this.currentPlayRequestId) return;
           this.isPlaying.set(true);
           this.updateMediaSessionPlaybackState('playing');
           this.updateMediaSessionPosition();
         })
-        .catch(() => {});
+        .catch((err) => {
+          if (seekReqId !== this.currentPlayRequestId) return;
+          if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+            this.isPlaying.set(false);
+            this.updateMediaSessionPlaybackState('paused');
+            return;
+          }
+          this.handlePlaybackFailure('seek_play_error');
+        });
     } else {
       this.isPlaying.set(false);
       this.updateMediaSessionPlaybackState('paused');
@@ -2125,10 +2270,19 @@ export class AudioService {
     } else {
       if (this.originalQueue.length > 0) {
         const restored = [...this.originalQueue];
-        this.queue.set(restored);
         if (curTrack) {
           const idx = restored.findIndex((t) => t.id === curTrack.id);
-          this.queueIndex.set(idx >= 0 ? idx : 0);
+          if (idx >= 0) {
+            this.queue.set(restored);
+            this.queueIndex.set(idx);
+          } else {
+            const combined = [curTrack, ...restored];
+            this.queue.set(combined);
+            this.queueIndex.set(0);
+          }
+        } else {
+          this.queue.set(restored);
+          this.queueIndex.set(0);
         }
         this.originalQueue = [];
       }
@@ -2220,8 +2374,10 @@ export class AudioService {
   }
 
   clearQueue() {
-    this.queue.set(this.currentTrack() ? [this.currentTrack()!] : []);
-    this.queueIndex.set(0);
+    this.originalQueue = [];
+    const cur = this.currentTrack();
+    this.queue.set(cur ? [cur] : []);
+    this.queueIndex.set(cur ? 0 : -1);
   }
 
   formatStreamUrl(track: Track): string {

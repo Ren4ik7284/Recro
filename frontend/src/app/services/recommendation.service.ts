@@ -919,7 +919,7 @@ export class RecommendationService {
     this.cleanupOldPlays();
     this.syncWithListeningHistory();
 
-    // Auto-calibrate taste vector from user library whenever tracks load or change
+      // Auto-calibrate taste vector from user library whenever tracks load or change
     effect(() => {
       const tracks = this.libraryService.tracks();
       untracked(() => {
@@ -932,6 +932,20 @@ export class RecommendationService {
         }
       });
     });
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('recro:user-session-changed', () => {
+        this.cachedArtistStatsCtx = null;
+        this.vectorCache.clear();
+        this.recentPlays.clear();
+        this.recentTitles.clear();
+        this.onlineDiscoveryPool = [];
+        this.lastCalibratedLibraryKey = '';
+        this.resetMixSession();
+        this.loadSavedRecentPlays();
+        this.loadSavedRecentStarters();
+      });
+    }
   }
 
   setMixMood(mood: MixMood) {
@@ -1732,6 +1746,49 @@ export class RecommendationService {
    * - Progressive cooldown fatigue penalty (-250 / -90 / -45 / -20 pts)
    * - Daily frequency cap penalty (-20 to -150 pts if played multiple times today)
    */
+  private cachedArtistStatsCtx: {
+    key: string;
+    hasJunkAffinity: boolean;
+    artistStats: Map<string, { weight: number; hasCollabLib: boolean }>;
+  } | null = null;
+
+  private getPrecomputedScoringContext() {
+    const userCandidates = this.getAllLocalCandidates();
+    const len = userCandidates.length;
+    const key = `${len}:${userCandidates[0]?.id || ''}:${userCandidates[len - 1]?.id || ''}:${this.libraryService.getStorageUserId()}`;
+    if (this.cachedArtistStatsCtx && this.cachedArtistStatsCtx.key === key) {
+      return this.cachedArtistStatsCtx;
+    }
+
+    const artistStats = new Map<string, { weight: number; hasCollabLib: boolean }>();
+    let hasJunkAffinity = false;
+
+    for (const libTrack of userCandidates) {
+      if (!hasJunkAffinity && JUNK_GENRES_REGEX.test(`${libTrack.genre} ${libTrack.title} ${libTrack.artist}`)) {
+        hasJunkAffinity = true;
+      }
+      const libArtists = extractAllArtists(libTrack.artist, libTrack.title)
+        .map((a) => normalizeArtist(a))
+        .filter(Boolean);
+      if (libArtists.length === 0) continue;
+
+      const weight = (libTrack.isFavorite ? 18 : 6) + Math.min(12, (libTrack.plays || 0) * 1.5);
+      const isCollab = libArtists.length > 1;
+      for (const la of libArtists) {
+        const existing = artistStats.get(la);
+        if (existing) {
+          if (weight > existing.weight) existing.weight = weight;
+          if (isCollab) existing.hasCollabLib = true;
+        } else {
+          artistStats.set(la, { weight, hasCollabLib: isCollab });
+        }
+      }
+    }
+
+    this.cachedArtistStatsCtx = { key, hasJunkAffinity, artistStats };
+    return this.cachedArtistStatsCtx;
+  }
+
   scoreTrack(
     track: Track,
     mood: MixMood,
@@ -1739,13 +1796,16 @@ export class RecommendationService {
     targetNorm: number,
     currentTrack?: Track | null,
     recentArtists?: Set<string>,
-    poolSize?: number
+    poolSize?: number,
+    precomputedCtx?: { hasJunkAffinity: boolean; artistStats: Map<string, { weight: number; hasCollabLib: boolean }> }
   ): number {
     if (this.isDisliked(track)) return -9999;
     if (this.libraryService.isArtistDisliked(track.artist)) return -9999;
 
+    const scoringCtx = precomputedCtx || this.getPrecomputedScoringContext();
+
     // Strict Junk/Incompatible Genre Rejector (Classical, Quiet Jazz, Ambient Sleep)
-    if (!this.hasUserAffinityForJunk() && JUNK_GENRES_REGEX.test(`${track.genre} ${track.title} ${track.artist} ${track.album || ''}`)) {
+    if (!scoringCtx.hasJunkAffinity && JUNK_GENRES_REGEX.test(`${track.genre} ${track.title} ${track.artist} ${track.album || ''}`)) {
       return -9999;
     }
 
@@ -1848,21 +1908,19 @@ export class RecommendationService {
     }
 
     const trackArtists = extractAllArtists(track.artist, track.title).map((a) => normalizeArtist(a));
-    const userCandidates = this.getAllLocalCandidates();
+    const artistStats = scoringCtx.artistStats;
     let hasCollabWithFavorites = false;
     let maxArtistPlayWeight = 0;
 
-    for (const libTrack of userCandidates) {
-      const libArtists = extractAllArtists(libTrack.artist, libTrack.title).map((a) => normalizeArtist(a));
-      for (const ta of trackArtists) {
-        if (ta && libArtists.includes(ta)) {
-          const weight = (libTrack.isFavorite ? 18 : 6) + Math.min(12, (libTrack.plays || 0) * 1.5);
-          if (weight > maxArtistPlayWeight) {
-            maxArtistPlayWeight = weight;
-          }
-          if (trackArtists.length > 1 || libArtists.length > 1) {
-            hasCollabWithFavorites = true;
-          }
+    for (const ta of trackArtists) {
+      if (!ta) continue;
+      const stat = artistStats.get(ta);
+      if (stat) {
+        if (stat.weight > maxArtistPlayWeight) {
+          maxArtistPlayWeight = stat.weight;
+        }
+        if (trackArtists.length > 1 || stat.hasCollabLib) {
+          hasCollabWithFavorites = true;
         }
       }
     }
@@ -1933,10 +1991,11 @@ export class RecommendationService {
       if (norm) contextArtists.add(norm);
     }
 
+    const scoringCtx = this.getPrecomputedScoringContext();
     const scored = available
       .map((track) => ({
         track,
-        score: this.scoreTrack(track, mood, targetVec, targetNorm, currentTrack, contextArtists, available.length),
+        score: this.scoreTrack(track, mood, targetVec, targetNorm, currentTrack, contextArtists, available.length, scoringCtx),
       }))
       .filter((item) => item.score > -5000);
 

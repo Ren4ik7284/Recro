@@ -59,12 +59,7 @@ pub async fn search_music(
     let is_direct_url = query.starts_with("http://") || query.starts_with("https://");
 
     if is_direct_url {
-        let is_trusted = query.contains("youtube.com")
-            || query.contains("youtu.be")
-            || query.contains("soundcloud.com");
-        if !is_trusted {
-            check_url_ssrf(query).await?;
-        }
+        check_url_ssrf(query).await?;
 
         let mut tracks = execute_yt_dlp_search(&yt_cmd, query, 15, &base_url).await;
         if tracks.is_empty() && !is_cloud_env() && !CLOUD_FALLBACK_URL.is_empty() {
@@ -187,12 +182,7 @@ pub async fn extract_info(
     }
 
     if url.starts_with("http://") || url.starts_with("https://") {
-        let is_trusted = url.contains("youtube.com")
-            || url.contains("youtu.be")
-            || url.contains("soundcloud.com");
-        if !is_trusted {
-            check_url_ssrf(url).await?;
-        }
+        check_url_ssrf(url).await?;
     }
 
     let _permit = match tokio::time::timeout(

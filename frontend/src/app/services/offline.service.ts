@@ -1,6 +1,7 @@
 import { Injectable, signal, inject, Injector } from '@angular/core';
 import { Track } from '../models/track.model';
 import { LibraryService } from './library.service';
+import { AuthService } from './auth.service';
 
 const IDB_NAME = 'signal_offline_db';
 const IDB_STORE = 'audio_blobs';
@@ -137,6 +138,16 @@ export class OfflineService {
     this.blobUrlByTrackId.clear();
   }
 
+  invalidateCachedBlobUrl(trackId: string) {
+    const existing = this.blobUrlByTrackId.get(trackId);
+    if (existing) {
+      try {
+        URL.revokeObjectURL(existing);
+      } catch {}
+      this.blobUrlByTrackId.delete(trackId);
+    }
+  }
+
   async clearAllOfflineData(): Promise<void> {
     this.revokeAllBlobUrls();
     this.offlineTrackIds.set(new Set());
@@ -223,7 +234,16 @@ export class OfflineService {
     return this.downloadingTrackIds().has(trackId);
   }
 
-  getOfflineTracks(): Track[] {
+  private getActiveUserId(): string {
+    try {
+      const auth = this.injector.get(AuthService, null);
+      return auth?.currentUser()?.id || 'guest';
+    } catch {
+      return 'guest';
+    }
+  }
+
+  getOfflineTracks(): (Track & { ownerUserId?: string })[] {
     if (typeof window === 'undefined') return [];
     try {
       const raw = localStorage.getItem(this.STORAGE_KEY_OFFLINE);
@@ -231,6 +251,13 @@ export class OfflineService {
     } catch {
       return [];
     }
+  }
+
+  getOfflineTracksForUser(userId: string): Track[] {
+    return this.getOfflineTracks().filter((t) => {
+      if (!t.ownerUserId) return userId === 'guest';
+      return t.ownerUserId === userId;
+    });
   }
 
   async saveBlobOffline(track: Track, blob: Blob): Promise<boolean> {
@@ -257,7 +284,7 @@ export class OfflineService {
       }
 
       const existing = this.getOfflineTracks().filter((t) => t.id !== track.id);
-      const updatedTrack: Track = { ...track, isOffline: true };
+      const updatedTrack = { ...track, isOffline: true, ownerUserId: this.getActiveUserId() };
       existing.push(updatedTrack);
       localStorage.setItem(this.STORAGE_KEY_OFFLINE, JSON.stringify(existing));
 
@@ -350,7 +377,7 @@ export class OfflineService {
       }
 
       const existing = this.getOfflineTracks().filter((t) => t.id !== track.id);
-      const updatedTrack: Track = { ...track, isOffline: true };
+      const updatedTrack = { ...track, isOffline: true, ownerUserId: this.getActiveUserId() };
       existing.push(updatedTrack);
       localStorage.setItem(this.STORAGE_KEY_OFFLINE, JSON.stringify(existing));
 

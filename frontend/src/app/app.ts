@@ -60,6 +60,7 @@ declare global {
     VisualizerComponent,
     LyricsComponent,
     ProfileComponent,
+    FloatingMiniPlayerComponent,
     LiveBackgroundComponent,
     LiveBackgroundSettingsComponent,
   ],
@@ -118,7 +119,11 @@ export class App implements OnInit, OnDestroy {
     const rowHeight = this.isMobileViewport() ? this.MOBILE_TRACK_ROW_HEIGHT : this.DESKTOP_TRACK_ROW_HEIGHT;
     const relScroll = Math.max(0, this.mainScrollTop() - this.trackListOffsetTop());
     const visibleCount = Math.max(12, Math.ceil(this.mainViewportHeight() / rowHeight));
-    const startIndex = Math.max(0, Math.floor(relScroll / rowHeight) - this.TRACK_OVERSCAN_ROWS);
+    const maxStartIndex = Math.max(0, total - visibleCount);
+    const startIndex = Math.min(
+      maxStartIndex,
+      Math.max(0, Math.floor(relScroll / rowHeight) - this.TRACK_OVERSCAN_ROWS)
+    );
     const endIndex = Math.min(total, startIndex + visibleCount + this.TRACK_OVERSCAN_ROWS * 2);
     const topSpacerPx = startIndex * rowHeight;
     const bottomSpacerPx = Math.max(0, (total - endIndex) * rowHeight);
@@ -194,6 +199,27 @@ export class App implements OnInit, OnDestroy {
         this.showToast(notice.message);
       }
     });
+
+    // Reset virtual scroll viewport offset when list filters change so list never renders scrolled past short results
+    let lastFilterKey = '';
+    effect(() => {
+      const key = `${this.libraryService.selectedView()}|${this.libraryService.selectedGenre()}|${this.libraryService.searchQuery()}|${this.libraryService.activePlaylistId() || ''}`;
+      if (lastFilterKey && lastFilterKey !== key) {
+        this.mainScrollTop.set(0);
+        const mainEl = this.mainScrollContainerRef()?.nativeElement;
+        if (mainEl) mainEl.scrollTop = 0;
+      }
+      lastFilterKey = key;
+    });
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('recro:tab-sync', (ev: any) => {
+        const nextTab = ev?.detail;
+        if (nextTab && this.activeTab() !== nextTab) {
+          this.setView(nextTab, undefined, false);
+        }
+      });
+    }
   }
 
   readonly draggedQueueIndex = signal<number | null>(null);
@@ -1452,6 +1478,9 @@ export class App implements OnInit, OnDestroy {
       this.libraryService.removeTrackFromPlaylist(pl.id, track.id);
       this.showToast(`Трек убран из плейлиста "${pl.title}"`);
     } else {
+      if (this.audioService.currentTrack()?.id === track.id) {
+        this.audioService.stopPlayback();
+      }
       this.libraryService.deleteTrack(track.id);
       this.showToast(`Трек "${track.title}" удален`);
     }
@@ -1666,8 +1695,12 @@ export class App implements OnInit, OnDestroy {
     if (!track) return;
 
     this.libraryService.addTrackToLibrary(track);
-    this.audioService.playTrack(track, this.libraryService.tracks());
-    this.showToast(`Воспроизведение: ${track.title}`);
+    if (playNow) {
+      this.audioService.playTrack(track, this.libraryService.tracks());
+      this.showToast(`Воспроизведение: ${track.title}`);
+    } else {
+      this.showToast(`Трек «${track.title}» добавлен в медиатеку`);
+    }
 
     this.closeAddModal();
     this.youtubeUrlInput.set('');
@@ -2096,19 +2129,24 @@ export class App implements OnInit, OnDestroy {
     const file = this.uploadFile();
     if (!file) return;
 
-    const track = await this.libraryService.addUploadedFile(
-      file,
-      this.uploadTitle() || undefined,
-      this.uploadArtist() || undefined,
-      this.uploadGenre() || undefined
-    );
+    try {
+      const track = await this.libraryService.addUploadedFile(
+        file,
+        this.uploadTitle() || undefined,
+        this.uploadArtist() || undefined,
+        this.uploadGenre() || undefined
+      );
 
-    this.showToast(`Файл "${track.title}" добавлен`);
-    this.closeAddModal();
-    this.uploadFile.set(null);
-    this.uploadFileName.set('');
+      this.showToast(`Файл "${track.title}" добавлен`);
+      this.closeAddModal();
+      this.uploadFile.set(null);
+      this.uploadFileName.set('');
 
-    this.audioService.playTrack(track, this.libraryService.tracks());
+      this.audioService.playTrack(track, this.libraryService.tracks());
+    } catch (err) {
+      console.error('[App] Upload failed:', err);
+      this.showToast('Не удалось загрузить аудиофайл');
+    }
   }
 
   exportLibrary() {

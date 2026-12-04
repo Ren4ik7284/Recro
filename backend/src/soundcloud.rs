@@ -96,7 +96,7 @@ impl SoundCloudClient {
         while let Some(found) = js[idx..].find(needle) {
             let pos = idx + found + needle.len();
             idx = pos;
-            let slice = &js[pos..std::cmp::min(pos + 60, js.len())];
+            let slice = &js[pos..js.floor_char_boundary(std::cmp::min(pos + 60, js.len()))];
             let trimmed = slice.trim_start();
             let remainder = if let Some(stripped) = trimmed.strip_prefix(':') {
                 stripped.trim_start()

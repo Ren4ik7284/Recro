@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use tower_http::cors::{AllowHeaders, AllowOrigin, CorsLayer};
+use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -159,32 +159,61 @@ async fn main() {
         axum::http::Method::PATCH,
     ];
 
-    let cors = if let Ok(origins_str) = std::env::var("ALLOWED_ORIGINS") {
-        let allowed: Vec<axum::http::HeaderValue> = origins_str
-            .split(',')
-            .filter_map(|s| s.trim().parse().ok())
-            .collect();
-        if allowed.is_empty() {
-            CorsLayer::new()
-                .allow_origin(AllowOrigin::mirror_request())
-                .allow_credentials(true)
-                .allow_methods(allowed_methods)
-                .allow_headers(AllowHeaders::mirror_request())
-                .expose_headers(exposed_headers)
-        } else {
-            CorsLayer::new()
-                .allow_origin(allowed)
-                .allow_credentials(true)
-                .allow_methods(allowed_methods)
-                .allow_headers(AllowHeaders::mirror_request())
-                .expose_headers(exposed_headers)
-        }
-    } else {
+    let allowed_headers = [
+        axum::http::header::AUTHORIZATION,
+        axum::http::header::CONTENT_TYPE,
+        axum::http::header::ACCEPT,
+        axum::http::header::RANGE,
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderName::from_static("x-requested-with"),
+    ];
+
+    let env_origins: Option<Vec<axum::http::HeaderValue>> = std::env::var("ALLOWED_ORIGINS")
+        .ok()
+        .map(|s| {
+            s.split(',')
+                .filter_map(|v| v.trim().parse().ok())
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty());
+
+    let cors = if let Some(allowed) = env_origins {
         CorsLayer::new()
-            .allow_origin(AllowOrigin::mirror_request())
+            .allow_origin(allowed)
             .allow_credentials(true)
             .allow_methods(allowed_methods)
-            .allow_headers(AllowHeaders::mirror_request())
+            .allow_headers(allowed_headers)
+            .expose_headers(exposed_headers)
+    } else {
+        CorsLayer::new()
+            .allow_origin(tower_http::cors::AllowOrigin::predicate(|origin, _| {
+                let Ok(s) = origin.to_str() else {
+                    return false;
+                };
+                let lower = s.trim_end_matches('/').to_ascii_lowercase();
+                if matches!(
+                    lower.as_str(),
+                    "https://recro-player.ru"
+                        | "https://www.recro-player.ru"
+                        | "https://recro-player.vercel.app"
+                        | "https://recro.80.87.202.157.sslip.io"
+                        | "https://node-home.80.87.202.157.sslip.io"
+                        | "https://80-87-202-157.sslip.io"
+                        | "http://localhost:4200"
+                        | "http://127.0.0.1:4200"
+                        | "http://localhost:8085"
+                        | "http://127.0.0.1:8085"
+                        | "http://localhost"
+                        | "https://localhost"
+                        | "capacitor://localhost"
+                ) {
+                    return true;
+                }
+                lower.starts_with("https://recro-player-") && lower.ends_with(".vercel.app")
+            }))
+            .allow_credentials(true)
+            .allow_methods(allowed_methods)
+            .allow_headers(allowed_headers)
             .expose_headers(exposed_headers)
     };
 
@@ -200,7 +229,11 @@ async fn main() {
             }
         });
 
-    let mut app = Router::new()
+    let upload_routes = Router::new()
+        .route("/api/background/upload", post(handlers::background::upload_background))
+        .layer(RequestBodyLimitLayer::new(25 * 1024 * 1024));
+
+    let api_routes = Router::new()
         .route("/api/health", get(health_check))
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
@@ -227,9 +260,11 @@ async fn main() {
         .route("/api/stream", get(stream_audio))
         .route("/api/lyrics", get(get_lyrics))
         .route("/api/track/meta", get(get_track_meta).post(save_track_meta))
-        .route("/api/background/upload", post(handlers::background::upload_background))
+        .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024));
+
+    let mut app = api_routes
+        .merge(upload_routes)
         .layer(axum::middleware::from_fn(security_headers_middleware))
-        .layer(RequestBodyLimitLayer::new(25 * 1024 * 1024))
         .layer(cors)
         .with_state(state);
 

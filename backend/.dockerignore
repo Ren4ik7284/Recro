@@ -1,0 +1,13 @@
+.git
+target
+.jwt_secret*
+cookies*.txt
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+charts_cache
+cache
+dist_frontend
+tmp

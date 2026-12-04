@@ -647,12 +647,15 @@ export class LiveBackgroundService implements OnDestroy {
 
     // Upload to server storage (compressed via ffmpeg) for cross-device persistence
     const backendUrl = this.libraryService?.getBackendUrl() || '';
-    if (backendUrl) {
+    const canUploadToServer = !this.authService || this.authService.isAuthenticated();
+    if (backendUrl && canUploadToServer) {
       const formData = new FormData();
       formData.append('file', file, file.name);
 
       fetch(`${backendUrl}/api/background/upload`, {
         method: 'POST',
+        headers: this.authService?.getAuthHeaders() ?? {},
+        credentials: 'include',
         body: formData,
       })
         .then((res) => (res.ok ? res.json() : null))

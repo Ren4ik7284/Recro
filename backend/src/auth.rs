@@ -90,16 +90,28 @@ fn get_jwt_secret() -> &'static [u8] {
             }
         }
 
-        // If no secret file exists, generate a strong random 64-char key and persist it
-        let mut new_secret = String::with_capacity(64);
-        for _ in 0..64 {
-            new_secret.push(fastrand::alphanumeric());
-        }
-        let _ = std::fs::write(".jwt_secret", &new_secret);
-        #[cfg(unix)]
+        // If no secret file exists, generate a strong CSPRNG 64-char hex key (256 bits) and persist it with 0o600
+        let new_secret = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(".jwt_secret", std::fs::Permissions::from_mode(0o600));
+            use std::io::Write;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            if let Ok(mut file) = opts.open(".jwt_secret") {
+                let _ = file.write_all(new_secret.as_bytes());
+                return new_secret.into_bytes();
+            }
+        }
+        // If another thread/process created .jwt_secret concurrently, try reading it back before overwriting
+        if let Ok(existing) = std::fs::read_to_string(".jwt_secret") {
+            let trimmed = existing.trim();
+            if trimmed.len() >= 32 {
+                return trimmed.as_bytes().to_vec();
+            }
         }
         new_secret.into_bytes()
     })
@@ -126,32 +138,13 @@ pub fn create_jwt(user_id: &str, username: &str) -> Result<String, String> {
 }
 
 pub fn verify_jwt(token: &str) -> Result<Claims, String> {
-    if let Ok(data) = decode::<Claims>(
+    decode::<Claims>(
         token,
         &DecodingKey::from_secret(get_jwt_secret()),
         &Validation::default(),
-    ) {
-        return Ok(data.claims);
-    }
-
-    const ALT_SECRETS: &[&[u8]] = &[
-        b"recro_production_jwt_master_secret_2026_super_stable_key_998877_permanent",
-        b"super_secret_jwt_random_key_replace_in_prod",
-        b"signal-audio-secret-key-change-in-prod",
-        b"8-kxca0ccKlB6XuP5*re!zh4A8UCp6NCj=y2wcKxY#my63IL0JWDSKh$hvcgE4Kz",
-    ];
-
-    for &sec in ALT_SECRETS {
-        if let Ok(data) = decode::<Claims>(
-            token,
-            &DecodingKey::from_secret(sec),
-            &Validation::default(),
-        ) {
-            return Ok(data.claims);
-        }
-    }
-
-    Err("Invalid token".to_string())
+    )
+    .map(|data| data.claims)
+    .map_err(|_| "Invalid token".to_string())
 }
 
 pub fn extract_token_from_cookie(headers: &HeaderMap) -> Option<&str> {

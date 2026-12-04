@@ -89,7 +89,18 @@ fn get_charts_cache_dir() -> PathBuf {
     base
 }
 
+fn is_valid_chart_id(chart_id: &str) -> bool {
+    !chart_id.is_empty()
+        && chart_id.len() <= 64
+        && chart_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn load_chart_from_disk(chart_id: &str) -> Option<ChartDetail> {
+    if !is_valid_chart_id(chart_id) {
+        return None;
+    }
     let path = get_charts_cache_dir().join(format!("{}.json", chart_id));
     if path.exists() {
         if let Ok(content) = fs::read_to_string(&path) {
@@ -104,6 +115,9 @@ fn load_chart_from_disk(chart_id: &str) -> Option<ChartDetail> {
 }
 
 fn save_chart_to_disk(detail: &ChartDetail) {
+    if !is_valid_chart_id(&detail.id) {
+        return;
+    }
     let path = get_charts_cache_dir().join(format!("{}.json", detail.id));
     if let Ok(json) = serde_json::to_string(detail) {
         let _ = fs::write(path, json);
@@ -313,6 +327,9 @@ async fn fetch_chart_tracks(chart_id: &str, base_url: &str) -> Result<Vec<Search
 }
 
 pub async fn get_or_update_chart(chart_id: &str) -> Option<ChartDetail> {
+    if !is_valid_chart_id(chart_id) {
+        return None;
+    }
     let base_url = get_base_url();
 
     // 1. Check in-memory cache
@@ -446,6 +463,9 @@ pub async fn get_chart_by_id(
     State(_state): State<AppState>,
     Path(chart_id): Path<String>,
 ) -> Result<Json<ChartDetail>, StatusCode> {
+    if !is_valid_chart_id(&chart_id) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     if let Some(detail) = get_or_update_chart(&chart_id).await {
         Ok(Json(detail))
     } else {

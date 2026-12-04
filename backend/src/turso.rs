@@ -444,44 +444,23 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
         None => return,
     };
 
-    // 0: user_sync_meta
-    if let Some(item) = results.get(0) {
-        if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
-            if let Some(r) = rows.get(0) {
-                if r.len() >= 4 {
-                    let uid = cell_as_str(&r[0]).unwrap_or_default();
-                    let updated_at = cell_as_i64(&r[1]).unwrap_or(0);
-                    let mix_settings = cell_as_str(&r[2]);
-                    let disliked_tracks = cell_as_str(&r[3]);
+    let Ok(mut tx) = pool.begin().await else {
+        eprintln!("[Turso] Failed to start SQLite transaction for user {}", user_id);
+        return;
+    };
 
-                    let _ = sqlx::query(
-                        r#"
-                        INSERT INTO user_sync_meta (user_id, updated_at, mix_settings, disliked_tracks)
-                        VALUES (?, ?, ?, ?)
-                        ON CONFLICT(user_id) DO UPDATE SET
-                            updated_at = excluded.updated_at,
-                            mix_settings = COALESCE(excluded.mix_settings, user_sync_meta.mix_settings),
-                            disliked_tracks = COALESCE(excluded.disliked_tracks, user_sync_meta.disliked_tracks)
-                        "#,
-                    )
-                    .bind(uid)
-                    .bind(updated_at)
-                    .bind(mix_settings)
-                    .bind(disliked_tracks)
-                    .execute(pool)
-                    .await;
-                }
-            }
-        }
-    }
-
+    // Apply relational rows first (tracks, playlists, radio_stations, profile) before bumping sync timestamp
     // 1: tracks
     if let Some(item) = results.get(1) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
-            let _ = sqlx::query("DELETE FROM tracks WHERE user_id = ?")
+            if let Err(e) = sqlx::query("DELETE FROM tracks WHERE user_id = ?")
                 .bind(user_id)
-                .execute(pool)
-                .await;
+                .execute(&mut *tx)
+                .await
+            {
+                eprintln!("[Turso] Failed clearing tracks in sync_down_user: {}", e);
+                return;
+            }
 
             for r in rows {
                 if r.len() >= 18 {
@@ -504,7 +483,7 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
                     let playlist_only = cell_as_i64(&r[16]).unwrap_or(0);
                     let added_at = cell_as_str(&r[17]);
 
-                    let _ = sqlx::query(
+                    if let Err(e) = sqlx::query(
                         r#"
                         INSERT OR REPLACE INTO tracks (
                             id, user_id, title, artist, album, duration, audio_url, cover_url,
@@ -531,8 +510,12 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
                     .bind(is_offline)
                     .bind(playlist_only)
                     .bind(added_at)
-                    .execute(pool)
-                    .await;
+                    .execute(&mut *tx)
+                    .await
+                    {
+                        eprintln!("[Turso] Failed inserting track in sync_down_user: {}", e);
+                        return;
+                    }
                 }
             }
         }
@@ -541,10 +524,14 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
     // 2: playlists
     if let Some(item) = results.get(2) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
-            let _ = sqlx::query("DELETE FROM playlists WHERE user_id = ?")
+            if let Err(e) = sqlx::query("DELETE FROM playlists WHERE user_id = ?")
                 .bind(user_id)
-                .execute(pool)
-                .await;
+                .execute(&mut *tx)
+                .await
+            {
+                eprintln!("[Turso] Failed clearing playlists in sync_down_user: {}", e);
+                return;
+            }
 
             for r in rows {
                 if r.len() >= 8 {
@@ -557,7 +544,7 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
                     let track_ids = cell_as_str(&r[6]).unwrap_or_else(|| "[]".to_string());
                     let created_at = cell_as_i64(&r[7]).unwrap_or(0);
 
-                    let _ = sqlx::query(
+                    if let Err(e) = sqlx::query(
                         r#"
                         INSERT OR REPLACE INTO playlists (id, user_id, title, description, cover_text, cover_url, track_ids, created_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -571,8 +558,12 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
                     .bind(cover_url)
                     .bind(track_ids)
                     .bind(created_at)
-                    .execute(pool)
-                    .await;
+                    .execute(&mut *tx)
+                    .await
+                    {
+                        eprintln!("[Turso] Failed inserting playlist in sync_down_user: {}", e);
+                        return;
+                    }
                 }
             }
         }
@@ -581,6 +572,15 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
     // 3: radio_stations
     if let Some(item) = results.get(3) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
+            if let Err(e) = sqlx::query("DELETE FROM radio_stations WHERE user_id = ?")
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await
+            {
+                eprintln!("[Turso] Failed clearing radio_stations in sync_down_user: {}", e);
+                return;
+            }
+
             for r in rows {
                 if r.len() >= 9 {
                     let id = cell_as_str(&r[0]).unwrap_or_default();
@@ -593,7 +593,7 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
                     let favicon = cell_as_str(&r[7]);
                     let is_custom = cell_as_i64(&r[8]).unwrap_or(0);
 
-                    let _ = sqlx::query(
+                    if let Err(e) = sqlx::query(
                         r#"
                         INSERT OR REPLACE INTO radio_stations (id, user_id, name, stream_url, genre, country, bitrate, favicon, is_custom)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -608,8 +608,12 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
                     .bind(bitrate)
                     .bind(favicon)
                     .bind(is_custom)
-                    .execute(pool)
-                    .await;
+                    .execute(&mut *tx)
+                    .await
+                    {
+                        eprintln!("[Turso] Failed inserting station in sync_down_user: {}", e);
+                        return;
+                    }
                 }
             }
         }
@@ -625,7 +629,7 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
                     let banner = cell_as_str(&r[2]);
                     let profile_tags = cell_as_str(&r[3]);
 
-                    let _ = sqlx::query(
+                    if let Err(e) = sqlx::query(
                         r#"
                         UPDATE users SET
                             avatar_url = COALESCE(?, avatar_url),
@@ -638,11 +642,54 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
                     .bind(banner)
                     .bind(profile_tags)
                     .bind(uid)
-                    .execute(pool)
-                    .await;
+                    .execute(&mut *tx)
+                    .await
+                    {
+                        eprintln!("[Turso] Failed updating profile in sync_down_user: {}", e);
+                        return;
+                    }
                 }
             }
         }
+    }
+
+    // 0: user_sync_meta (updated LAST inside transaction so partial failures rollback cleanly)
+    if let Some(item) = results.get(0) {
+        if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
+            if let Some(r) = rows.get(0) {
+                if r.len() >= 4 {
+                    let uid = cell_as_str(&r[0]).unwrap_or_default();
+                    let updated_at = cell_as_i64(&r[1]).unwrap_or(0);
+                    let mix_settings = cell_as_str(&r[2]);
+                    let disliked_tracks = cell_as_str(&r[3]);
+
+                    if let Err(e) = sqlx::query(
+                        r#"
+                        INSERT INTO user_sync_meta (user_id, updated_at, mix_settings, disliked_tracks)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET
+                            updated_at = excluded.updated_at,
+                            mix_settings = COALESCE(excluded.mix_settings, user_sync_meta.mix_settings),
+                            disliked_tracks = COALESCE(excluded.disliked_tracks, user_sync_meta.disliked_tracks)
+                        "#,
+                    )
+                    .bind(uid)
+                    .bind(updated_at)
+                    .bind(mix_settings)
+                    .bind(disliked_tracks)
+                    .execute(&mut *tx)
+                    .await
+                    {
+                        eprintln!("[Turso] Failed writing user_sync_meta in sync_down_user: {}", e);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    if let Err(e) = tx.commit().await {
+        eprintln!("[Turso] Failed committing sync_down_user transaction: {}", e);
     }
 }
 
@@ -742,8 +789,16 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
 
                     let _ = sqlx::query(
                         r#"
-                        INSERT OR REPLACE INTO users (id, username, password_hash, google_id, email, avatar_url, banner_url, profile_tags, created_at)
+                        INSERT INTO users (id, username, password_hash, google_id, email, avatar_url, banner_url, profile_tags, created_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(id) DO UPDATE SET
+                            username = excluded.username,
+                            password_hash = CASE WHEN excluded.password_hash != '' THEN excluded.password_hash ELSE users.password_hash END,
+                            google_id = COALESCE(excluded.google_id, users.google_id),
+                            email = COALESCE(excluded.email, users.email),
+                            avatar_url = COALESCE(excluded.avatar_url, users.avatar_url),
+                            banner_url = COALESCE(excluded.banner_url, users.banner_url),
+                            profile_tags = COALESCE(excluded.profile_tags, users.profile_tags)
                         "#,
                     )
                     .bind(&id)
@@ -778,8 +833,12 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
 
                     let _ = sqlx::query(
                         r#"
-                        INSERT OR REPLACE INTO user_sync_meta (user_id, updated_at, mix_settings, disliked_tracks)
+                        INSERT INTO user_sync_meta (user_id, updated_at, mix_settings, disliked_tracks)
                         VALUES (?, ?, ?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET
+                            updated_at = excluded.updated_at,
+                            mix_settings = COALESCE(excluded.mix_settings, user_sync_meta.mix_settings),
+                            disliked_tracks = COALESCE(excluded.disliked_tracks, user_sync_meta.disliked_tracks)
                         "#,
                     )
                     .bind(user_id)

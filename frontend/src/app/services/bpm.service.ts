@@ -160,11 +160,17 @@ export class BpmService {
       libTrack.bpm = bpm;
     }
 
+    if (!this.libraryService.authService.isAuthenticated()) return;
+
     try {
       const backendUrl = this.libraryService.getBackendUrl();
       await fetch(`${backendUrl}/api/track/meta`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...this.libraryService.authService.getAuthHeaders(),
+        },
+        credentials: 'include',
         body: JSON.stringify({
           track_id: track.id,
           title: track.title,

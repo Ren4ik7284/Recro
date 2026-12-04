@@ -42,22 +42,19 @@ fn strip_video_title_noise(title: &str) -> String {
         "full album", "album version", "audio track", "prod by", "prod. by", "produced by",
     ];
 
-    let mut lower = s.to_lowercase();
     for word in noise_patterns {
-        while let Some(idx) = lower.find(word) {
+        while let Some((idx, match_end)) = crate::security::find_case_insensitive_range(&s, word) {
             let start = s[..idx].rfind(|c| c == '(' || c == '[' || c == '{');
             let end = s[idx..].find(|c| c == ')' || c == ']' || c == '}').map(|e| idx + e);
 
             if let (Some(b_start), Some(b_end)) = (start, end) {
-                if b_end >= idx + word.len() && !s[b_start..=b_end].contains('\n') {
+                if b_end >= match_end && !s[b_start..=b_end].contains('\n') {
                     s.replace_range(b_start..=b_end, " ");
-                    lower = s.to_lowercase();
                     continue;
                 }
             }
 
-            s.replace_range(idx..idx + word.len(), " ");
-            lower = s.to_lowercase();
+            s.replace_range(idx..match_end, " ");
         }
     }
 

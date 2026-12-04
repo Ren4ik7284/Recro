@@ -99,6 +99,7 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibilityChange);
+      document.addEventListener('fullscreenchange', this.onFullscreenChange);
     }
   }
 
@@ -123,6 +124,7 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      document.removeEventListener('fullscreenchange', this.onFullscreenChange);
     }
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -141,6 +143,11 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     } else if (this.audioService.isPlaying()) {
       this.startRenderLoop();
     }
+  };
+
+  private onFullscreenChange = (): void => {
+    if (typeof document === 'undefined') return;
+    this.isFullscreen.set(Boolean(document.fullscreenElement));
   };
 
   @HostListener('window:keydown', ['$event'])
@@ -315,6 +322,8 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     this.resizeObserver.observe(this.canvasRef.nativeElement);
   }
 
+  private currentCanvasDpr = 1;
+
   private adjustCanvasResolution() {
     const canvas = this.canvasRef?.nativeElement;
     if (!canvas) return;
@@ -322,6 +331,7 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     const rect = canvas.getBoundingClientRect();
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const dpr = Math.min(rawDpr, 1.5);
+    this.currentCanvasDpr = dpr;
 
     const width = Math.floor(rect.width * dpr);
     const height = Math.floor(rect.height * dpr);
@@ -427,9 +437,10 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     const canvas = this.canvasRef?.nativeElement;
     if (!canvas) return;
 
-    // Автоматическое обновление цвета альбома при смене трека
+    // Автоматическое обновление цвета альбома и сброс позиции караоке при смене трека
     const curTrack = this.audioService.currentTrack();
     if (curTrack && curTrack.id !== this.lastTrackId) {
+      this.lastActiveLyricsIndex = -1;
       this.updateTrackColor(curTrack);
     }
 
@@ -672,8 +683,13 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
 
     const centerX = w / 2;
     const centerY = h / 2;
-    const isMobile = w < 600 || h < 600;
-    const baseRadius = Math.max(70, Math.min(w, h) * (isMobile ? 0.28 : 0.23));
+    const dpr = this.currentCanvasDpr || 1;
+    const cssWidth = w / dpr;
+    const cssHeight = h / dpr;
+    const isMobile = cssWidth < 600 || cssHeight < 600;
+    const cssBaseRadius = Math.max(70, Math.min(cssWidth, cssHeight) * (isMobile ? 0.28 : 0.23));
+    const diameter = Math.round(cssBaseRadius * 2);
+    const baseRadius = cssBaseRadius * dpr;
     const numBars = isMobile ? 48 : 64;
     const sens = this.sensitivity();
 
@@ -681,11 +697,10 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     for (let i = 0; i < 8; i++) {
       bassSum += this.freqData[i];
     }
-    const targetPulse = (bassSum / 8 / 255) * (isMobile ? 8 : 14) * sens;
+    const targetPulse = (bassSum / 8 / 255) * (isMobile ? 8 : 14) * dpr * sens;
     this.smoothedPulse = this.smoothedPulse * 0.8 + targetPulse * 0.2;
     const currentRadius = baseRadius + this.smoothedPulse;
 
-    const diameter = Math.round(baseRadius * 2);
     if (this.circleDiameter() !== diameter) {
       this.circleDiameter.set(diameter);
     }

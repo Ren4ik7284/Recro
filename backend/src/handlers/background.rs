@@ -1,15 +1,18 @@
 use axum::{
-    extract::{Multipart, State},
-    http::StatusCode,
+    extract::{ConnectInfo, Multipart, State},
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Json},
 };
 use serde_json::json;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::Stdio;
 use tokio::fs;
 use tokio::process::Command;
 use uuid::Uuid;
 
+use crate::auth::extract_claims_from_headers;
+use crate::security::{check_rate_limit, get_client_ip};
 use crate::AppState;
 
 fn get_backgrounds_dir() -> PathBuf {
@@ -21,35 +24,109 @@ fn get_backgrounds_dir() -> PathBuf {
     }
 }
 
+fn sniff_allowed_image_ext(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Some("png")
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else {
+        None
+    }
+}
+
+fn looks_like_allowed_video_or_gif(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return true;
+    }
+    // WebM / Matroska EBML header
+    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return true;
+    }
+    // MP4 / MOV ISO Base Media File Format ('ftyp' at offset 4)
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        return true;
+    }
+    // AVI ('RIFF....AVI ')
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"AVI " {
+        return true;
+    }
+    false
+}
+
 pub async fn upload_background(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
+    let claims = extract_claims_from_headers(&headers).map_err(|(code, msg)| {
+        (code, Json(json!({ "error": msg })))
+    })?;
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("bg_upload:{}:{}", claims.sub, client_ip),
+        10,
+        300,
+    )
+    .map_err(|code| {
+        (
+            code,
+            Json(json!({ "error": "Too many background uploads, wait a few minutes" })),
+        )
+    })?;
+
     const MAX_BG_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
     let bg_dir = get_backgrounds_dir();
-    let _ = fs::create_dir_all(&bg_dir).await;
+    fs::create_dir_all(&bg_dir).await.map_err(|e| {
+        eprintln!("[BG_UPLOAD] Failed to create dir: {}", e);
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": "Failed to prepare storage directory" })),
+        )
+    })?;
 
     let mut original_name = String::from("wallpaper");
     let mut uploaded_bytes: Option<Vec<u8>> = None;
     let mut content_type = String::new();
 
-    while let Ok(Some(field)) = multipart.next_field().await {
+    loop {
+        let field_opt = multipart.next_field().await.map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "Invalid multipart form data" })),
+            )
+        })?;
+        let Some(field) = field_opt else {
+            break;
+        };
         if let Some(name) = field.file_name() {
             original_name = name.to_string();
         }
         if let Some(ct) = field.content_type() {
             content_type = ct.to_string();
         }
-        if let Ok(data) = field.bytes().await {
-            if data.len() > MAX_BG_UPLOAD_BYTES {
-                return Err((
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    Json(json!({ "error": "Background file exceeds 25 MB limit" })),
-                ));
-            }
-            uploaded_bytes = Some(data.to_vec());
-            break;
+        let data = field.bytes().await.map_err(|e| {
+            let status = e.status();
+            let msg = if status == StatusCode::PAYLOAD_TOO_LARGE {
+                "Background file exceeds 25 MB limit"
+            } else {
+                "Failed to read uploaded file"
+            };
+            (status, Json(json!({ "error": msg })))
+        })?;
+        if data.len() > MAX_BG_UPLOAD_BYTES {
+            return Err((
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(json!({ "error": "Background file exceeds 25 MB limit" })),
+            ));
         }
+        uploaded_bytes = Some(data.to_vec());
+        break;
     }
 
     let raw_data = match uploaded_bytes {
@@ -71,17 +148,24 @@ pub async fn upload_background(
         || lower_name.ends_with(".mkv");
     let is_gif = content_type.contains("gif") || lower_name.ends_with(".gif");
 
-    let tmp_input = std::env::temp_dir().join(format!("raw_bg_{}", file_id));
-    if let Err(e) = fs::write(&tmp_input, &raw_data).await {
-        eprintln!("[BG_UPLOAD] Failed to write temp file: {}", e);
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": "Failed to buffer file" })),
-        ));
-    }
-
     if is_video || is_gif {
-        // Transcode and compress video or GIF into lightweight web-ready MP4 (scale to max 1920, H.264, silent, faststart)
+        if !looks_like_allowed_video_or_gif(&raw_data) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "Unsupported or invalid video/GIF file format" })),
+            ));
+        }
+
+        let tmp_input = std::env::temp_dir().join(format!("raw_bg_{}", file_id));
+        if let Err(e) = fs::write(&tmp_input, &raw_data).await {
+            eprintln!("[BG_UPLOAD] Failed to write temp file: {}", e);
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Failed to buffer file" })),
+            ));
+        }
+
+        // Transcode and compress video or GIF into lightweight web-ready MP4 (no network protocols allowed)
         let out_filename = format!("{}.mp4", file_id);
         let out_path = bg_dir.join(&out_filename);
 
@@ -106,6 +190,8 @@ pub async fn upload_background(
         cmd.kill_on_drop(true);
         cmd.args([
             "-y",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             tmp_input.to_str().unwrap_or(""),
             "-c:v",
@@ -133,6 +219,7 @@ pub async fn upload_background(
                 Ok(Ok(status)) => status.success(),
                 _ => {
                     let _ = child.kill().await;
+                    let _ = fs::remove_file(&out_path).await;
                     false
                 }
             }
@@ -151,39 +238,36 @@ pub async fn upload_background(
                 "name": original_name,
                 "size": final_size
             })));
-        } else {
-            // Fallback: save raw data
-            let fallback_name = format!("{}.mp4", file_id);
-            let fallback_path = bg_dir.join(&fallback_name);
-            let _ = fs::write(&fallback_path, &raw_data).await;
-            return Ok(Json(json!({
-                "status": "ok",
-                "url": format!("/cache/backgrounds/{}", fallback_name),
-                "mediaType": "video",
-                "name": original_name,
-                "size": raw_data.len()
-            })));
         }
+
+        let _ = fs::remove_file(&out_path).await;
+        Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "error": "Failed to process uploaded video or GIF" })),
+        ))
     } else {
-        // Static image (PNG/JPEG/WEBP)
-        let ext = if lower_name.ends_with(".png") {
-            "png"
-        } else if lower_name.ends_with(".webp") {
-            "webp"
-        } else {
-            "jpg"
+        let Some(ext) = sniff_allowed_image_ext(&raw_data) else {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "Unsupported image format (JPEG, PNG, WEBP, GIF only)" })),
+            ));
         };
         let out_filename = format!("{}.{}", file_id, ext);
         let out_path = bg_dir.join(&out_filename);
-        let _ = fs::write(&out_path, &raw_data).await;
-        let _ = fs::remove_file(&tmp_input).await;
+        fs::write(&out_path, &raw_data).await.map_err(|e| {
+            eprintln!("[BG_UPLOAD] Failed to write image file: {}", e);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Failed to save background image" })),
+            )
+        })?;
 
-        return Ok(Json(json!({
+        Ok(Json(json!({
             "status": "ok",
             "url": format!("/cache/backgrounds/{}", out_filename),
             "mediaType": "image",
             "name": original_name,
             "size": raw_data.len()
-        })));
+        })))
     }
 }
