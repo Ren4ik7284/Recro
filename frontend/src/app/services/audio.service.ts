@@ -824,11 +824,17 @@ export class AudioService implements OnDestroy {
 
   toggleNormalization() {
     this.isNormalizationEnabled.update((v) => !v);
+    if (this.isNormalizationEnabled()) {
+      this.ensureAudioContext();
+    }
     this.rebuildAudioGraphConnections();
   }
 
   toggleCrossfade() {
     this.isCrossfadeEnabled.update((v) => !v);
+    if (this.isCrossfadeEnabled()) {
+      this.ensureAudioContext();
+    }
   }
 
   private setupGlobalListeners() {
@@ -1747,9 +1753,16 @@ export class AudioService implements OnDestroy {
 
     if (this.canUseCrossOrigin(playUrl)) {
       this.audio.crossOrigin = 'anonymous';
-      this.initAudioContext();
-      if (this.audioCtx && this.audioCtx.state === 'suspended') {
-        this.audioCtx.resume().catch(() => {});
+      if (
+        this.isVisualizerOpen() ||
+        this.isLosslessScalingActive() ||
+        this.isNormalizationEnabled() ||
+        this.isCrossfadeEnabled()
+      ) {
+        this.initAudioContext();
+        if (this.audioCtx && this.audioCtx.state === 'suspended') {
+          this.audioCtx.resume().catch(() => {});
+        }
       }
     } else {
       if (this.sourceNode) {

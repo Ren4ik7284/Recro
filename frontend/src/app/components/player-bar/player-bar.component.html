@@ -1,7 +1,7 @@
 @if (audioService.currentTrack()) {
 <footer class="app-player-bar" (click)="onBarClick($event)">
-  <!-- Mobile Mini Scrubber Bar along top edge -->
-  <div class="mobile-mini-scrubber mobile-only" [style.width.%]="audioService.progressPercent()"></div>
+  <!-- Mobile Mini Scrubber Bar along top edge (GPU transform, zero layout thrash) -->
+  <div class="mobile-mini-scrubber mobile-only" [style.transform]="'scaleX(' + (audioService.progressPercent() / 100) + ')'"></div>
 
   <!-- Left Column: Current Track Info (tapping opens mobile full player) -->
   <div class="player-left" (click)="onLeftClick($event)">

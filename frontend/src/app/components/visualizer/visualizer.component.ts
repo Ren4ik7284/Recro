@@ -341,7 +341,7 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     if (typeof document !== 'undefined' && document.hidden) return;
     if (this.mode() === 'full' && !this.audioService.isVisualizerOpen()) return;
 
-    const frameInterval = this.mode() === 'mini' ? 1000 / 30 : 0;
+    const frameInterval = this.mode() === 'mini' ? 1000 / 20 : 0;
     let lastDrawTime = 0;
 
     const render = (now: number) => {
@@ -565,6 +565,9 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     ctx.restore();
   }
 
+  private static readonly MINI_BAR_RADII: [number, number, number, number] = [2, 2, 0, 0];
+  private static readonly FULL_BAR_RADII: [number, number, number, number] = [3, 3, 0, 0];
+
   private drawBars(ctx: CanvasRenderingContext2D, w: number, h: number) {
     const isMini = this.mode() === 'mini';
     const numBars = isMini ? 24 : 54;
@@ -606,7 +609,7 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
       ctx.fillStyle = colors.gradient;
       if (ctx.roundRect) {
         ctx.beginPath();
-        ctx.roundRect(x, y, barWidth, barHeight, isMini ? [2, 2, 0, 0] : [3, 3, 0, 0]);
+        ctx.roundRect(x, y, barWidth, barHeight, isMini ? VisualizerComponent.MINI_BAR_RADII : VisualizerComponent.FULL_BAR_RADII);
         ctx.fill();
       } else {
         ctx.fillRect(x, y, barWidth, barHeight);

@@ -238,9 +238,9 @@ export class LyricsService implements OnDestroy {
         } catch {}
       }
 
-      // 1. Фоновый таймер — обновляет время только при активном воспроизведении синхронизированного текста (RAF берёт управление когда открыт)
+      // 1. Фоновый таймер — обновляет время только при открытом режиме текста песни
       this.updateIntervalId = setInterval(() => {
-        if (!this.isLyricsOpen() && this.audioService.isPlaying() && this.currentLyrics()?.isSynced) {
+        if (this.isLyricsOpen() && this.audioService.isPlaying() && this.currentLyrics()?.isSynced) {
           this.precisePlaybackTime.set(this.getSmoothedCurrentTime());
         }
       }, 150);

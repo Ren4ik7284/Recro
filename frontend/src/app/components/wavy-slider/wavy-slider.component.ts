@@ -203,7 +203,7 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
 
   private requestDraw(): void {
     if (!this.isBrowser) return;
-    if (this.animFrameId === null) {
+    if (this.animFrameId === null && this.isVisible()) {
       requestAnimationFrame(() => this.draw());
     }
   }
@@ -274,7 +274,8 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
     const height = this.cachedHeight > 0 ? this.cachedHeight : (canvas.height > 0 ? canvas.height : 24);
     if (width <= 0 || height <= 0) return;
 
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const dpr = Math.min(rawDpr, 1.5);
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

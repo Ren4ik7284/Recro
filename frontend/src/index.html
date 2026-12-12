@@ -85,7 +85,15 @@
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('/sw.js?v=66').then(function(reg) {
+        var hadController = Boolean(navigator.serviceWorker.controller);
+        var reloadingForSw = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function() {
+          if (hadController && !reloadingForSw) {
+            reloadingForSw = true;
+            window.location.reload();
+          }
+        });
+        navigator.serviceWorker.register('/sw.js?v=71').then(function(reg) {
           reg.update();
         }).catch(function() {});
       });

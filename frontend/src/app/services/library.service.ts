@@ -439,14 +439,18 @@ export class LibraryService implements OnDestroy {
     this.networkMonitorAbort = new AbortController();
     const signal = this.networkMonitorAbort.signal;
 
-    // Фоновый сторож кластера в реальном времени (каждые 20 секунд):
-    // Автоматически переключает между Москвой и Франкфуртом при включении/выключении VPN на лету!
+    // Фоновый сторож кластера (каждые 45 секунд):
+    // Быстро проверяет активный узел, и только при сбое или редкой рекалибровке опрашивает резервы.
+    let ticksSinceFullProbe = 0;
     this.edgeNodeMonitorInterval = setInterval(async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      ticksSinceFullProbe++;
+      const shouldProbeFull = !this.isBackendOnline() || ticksSinceFullProbe >= 4;
+      if (shouldProbeFull) ticksSinceFullProbe = 0;
       try {
-        await this.checkBackendHealth(true);
+        await this.checkBackendHealth(shouldProbeFull);
       } catch {}
-    }, 20_000);
+    }, 45_000);
 
     // Мгновенные триггеры при изменении состояния сети (VPN toggle, смена интерфейса, возврат во вкладку):
     const handleNetworkStateChange = () => {
@@ -927,13 +931,19 @@ export class LibraryService implements OnDestroy {
           rtt: number;
         }
 
+        const raceAbort = new AbortController();
+
         const pingNode = async (url: string): Promise<NodePingResult> => {
           const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
           const timeout = url.includes('onrender.com') ? 25000 : 4000;
+          const reqController = new AbortController();
+          const onRaceAbort = () => reqController.abort();
+          raceAbort.signal.addEventListener('abort', onRaceAbort, { once: true });
+          const timer = setTimeout(() => reqController.abort(), timeout);
 
           try {
             const res = await fetch(`${url}/api/health?_t=${Date.now()}`, {
-              signal: AbortSignal.timeout(timeout),
+              signal: reqController.signal,
               cache: 'no-store',
             });
             if (res.ok) {
@@ -941,16 +951,38 @@ export class LibraryService implements OnDestroy {
               console.log(`[Cluster] Node ok: ${getNodeDisplayName(url)} in ${rtt}ms (${url})`);
               return { url, rtt };
             }
-          } catch {}
+          } catch {} finally {
+            clearTimeout(timer);
+            raceAbort.signal.removeEventListener('abort', onRaceAbort);
+          }
 
           throw new Error(`Node ${url} unreachable`);
         };
 
-        const settled = await Promise.allSettled(candidates.map((u) => pingNode(u)));
-        const successful = settled
-          .filter((r): r is PromiseFulfilledResult<NodePingResult> => r.status === 'fulfilled')
-          .map((r) => r.value)
-          .sort((a, b) => a.rtt - b.rtt);
+        const successful: NodePingResult[] = [];
+        let abortTimer: ReturnType<typeof setTimeout> | null = null;
+        try {
+          const probePromises = candidates.map((u) =>
+            pingNode(u).then((res) => {
+              successful.push(res);
+              // Give same-origin sibling nodes a 40ms window, then immediately abort slow/dead tails
+              if (!abortTimer) {
+                abortTimer = setTimeout(() => raceAbort.abort(), 40);
+              }
+              return res;
+            })
+          );
+          await Promise.any(probePromises);
+          if (candidates.length > 1) {
+            await new Promise((r) => setTimeout(r, 45));
+          }
+          raceAbort.abort();
+          await Promise.allSettled(probePromises);
+        } finally {
+          if (abortTimer) clearTimeout(abortTimer);
+          raceAbort.abort();
+        }
+        successful.sort((a, b) => a.rtt - b.rtt);
 
         if (successful.length === 0) {
           throw new Error('All cluster nodes unreachable');
