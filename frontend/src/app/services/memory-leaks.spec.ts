@@ -168,4 +168,91 @@ describe('Memory leak regressions', () => {
       (window as any).AudioContext = origAudioCtx;
     }
   });
+
+  it('prevents infinite onCoverError loops on apostrophe titles and settles on SVG data URI', () => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), LibraryService],
+    });
+    const lib = TestBed.inject(LibraryService);
+
+    const img = document.createElement('img');
+    img.src = `${lib.getBackendUrl()}/api/cover?url=https%3A%2F%2Fis1-ssl.mzstatic.com%2Fbroken.jpg&w=120`;
+
+    const assignments: string[] = [];
+    let currentSrc = img.src;
+    Object.defineProperty(img, 'src', {
+      get: () => currentSrc,
+      set: (val: string) => {
+        assignments.push(val);
+        currentSrc = new URL(val, window.location.origin).href;
+      },
+      configurable: true,
+    });
+
+    const track = { title: "It's the Most Wonderful Time", artist: "Andy's Band" };
+    // 1st error: attempts backend fallback once (canonical URL has %27 while fallback has raw apostrophe)
+    lib.handleCoverError({ target: img } as unknown as Event, track);
+    expect(assignments.length).toBe(1);
+    expect(assignments[0]).toContain('/api/cover?title=');
+    expect(currentSrc).toContain('%27');
+
+    // 2nd error: fallback itself fails -> switches to inline SVG placeholder immediately
+    lib.handleCoverError({ target: img } as unknown as Event, track);
+    expect(assignments.length).toBe(2);
+    expect(currentSrc.startsWith('data:image/svg+xml')).toBe(true);
+
+    // 3rd+ error: completely stops (never retries network)
+    lib.handleCoverError({ target: img } as unknown as Event, track);
+    lib.handleCoverError({ target: img } as unknown as Event, track);
+    expect(assignments.length).toBe(2);
+  });
+
+  it('routes external CDN artwork through /api/cover with bounded width parameter', () => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), LibraryService],
+    });
+    const lib = TestBed.inject(LibraryService);
+
+    const artistUrl = lib.formatCoverUrl(
+      'https://image-cdn-ak.spotifycdn.com/image/ab6761610000e5ebaf20f7db5288bce9beede034',
+      undefined,
+      'Justin Bieber',
+      240
+    );
+    expect(artistUrl).toContain('/api/cover?url=');
+    expect(artistUrl).toContain('&w=240');
+
+    const trackRowUrl = lib.formatCoverUrl(
+      '/api/cover?url=https%3A%2F%2Fis1-ssl.mzstatic.com%2Fcover.jpg',
+      'Track',
+      'Artist',
+      120
+    );
+    expect(trackRowUrl).toContain('/api/cover?url=');
+    expect(trackRowUrl).toContain('&w=120');
+  });
+
+  it('deduplicates concurrent getHomeExplore() calls into a single /api/home fetch', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), LibraryService],
+    });
+    const lib = TestBed.inject(LibraryService);
+
+    const fetchSpy = vi.spyOn(lib as any, 'fetchWithClusterFailover').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          popular_tracks: [],
+          popular_artists: [],
+          popular_albums: [],
+          charts: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const [a, b] = await Promise.all([lib.getHomeExplore(), lib.getHomeExplore()]);
+    expect(a).toBeTruthy();
+    expect(b).toBe(a);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
 });

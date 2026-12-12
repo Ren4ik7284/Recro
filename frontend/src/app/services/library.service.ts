@@ -707,10 +707,16 @@ export class LibraryService implements OnDestroy {
     this.radioStations.set(savedStations);
   }
 
+  private static readonly SVG_PLACEHOLDER_DATA_URI =
+    'data:image/svg+xml;charset=utf-8,' +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" rx="10" fill="#111827"/><circle cx="60" cy="60" r="24" fill="none" stroke="#4b5563" stroke-width="4"/><circle cx="60" cy="60" r="6" fill="#6b7280"/></svg>'
+    );
+
   private readonly coverUrlCache = new Map<string, string | undefined>();
 
-  formatCoverUrl(coverUrl?: string, title?: string, artist?: string): string | undefined {
-    const key = `${coverUrl || ''}|${title || ''}|${artist || ''}`;
+  formatCoverUrl(coverUrl?: string, title?: string, artist?: string, width?: number): string | undefined {
+    const key = `${coverUrl || ''}|${title || ''}|${artist || ''}|${width || 0}`;
     if (this.coverUrlCache.has(key)) {
       return this.coverUrlCache.get(key);
     }
@@ -721,26 +727,38 @@ export class LibraryService implements OnDestroy {
     if (title) queryParams.push(`title=${encodeURIComponent(title)}`);
     if (artist) queryParams.push(`artist=${encodeURIComponent(artist)}`);
     const glue = queryParams.length > 0 ? `&${queryParams.join('&')}` : '';
+    const sizeParam = width ? `&w=${width}` : '';
 
     let result: string | undefined;
 
     if (!coverUrl) {
       if (title) {
-        result = `${activeBase}/api/cover?title=${encodeURIComponent(title)}${artist ? `&artist=${encodeURIComponent(artist)}` : ''}`;
+        result = `${activeBase}/api/cover?title=${encodeURIComponent(title)}${artist ? `&artist=${encodeURIComponent(artist)}` : ''}${sizeParam}`;
       } else {
         result = undefined;
       }
+    } else if (coverUrl.startsWith('data:') || coverUrl.startsWith('blob:')) {
+      result = coverUrl;
     } else if (coverUrl.includes('/api/cover')) {
       const idx = coverUrl.indexOf('/api/cover');
-      result = `${activeBase}${coverUrl.slice(idx)}`;
+      let tail = coverUrl.slice(idx).replace(/([?&])w=\d+/g, '$1').replace(/[?&]$/, '').replace('?&', '?');
+      if (width) {
+        tail += `${tail.includes('?') ? '&' : '?'}w=${width}`;
+      }
+      result = `${activeBase}${tail}`;
     } else if (coverUrl.startsWith('/')) {
       result = `${activeBase}${coverUrl}`;
     } else if (
+      width ||
       coverUrl.includes('ytimg.com') ||
       coverUrl.includes('sndcdn.com') ||
-      coverUrl.includes('soundcloud.com')
+      coverUrl.includes('soundcloud.com') ||
+      coverUrl.includes('spotifycdn.com') ||
+      coverUrl.includes('scdn.co') ||
+      coverUrl.includes('mzstatic.com') ||
+      coverUrl.includes('dzcdn.net')
     ) {
-      result = `${activeBase}/api/cover?url=${encodeURIComponent(coverUrl)}${glue}`;
+      result = `${activeBase}/api/cover?url=${encodeURIComponent(coverUrl)}${glue}${sizeParam}`;
     } else if (isHttps && coverUrl.startsWith('http://')) {
       result = coverUrl.replace(/^http:\/\//, 'https://');
     } else {
@@ -753,9 +771,43 @@ export class LibraryService implements OnDestroy {
     return result;
   }
 
-  getFallbackCoverUrl(title?: string, artist?: string): string {
+  getFallbackCoverUrl(title?: string, artist?: string, width?: number): string {
     const activeBase = this.getBackendUrl();
-    return `${activeBase}/api/cover?title=${encodeURIComponent(title || 'Track')}&artist=${encodeURIComponent(artist || 'Artist')}`;
+    const sizeParam = width ? `&w=${width}` : '';
+    return `${activeBase}/api/cover?title=${encodeURIComponent(title || 'Track')}&artist=${encodeURIComponent(artist || 'Artist')}${sizeParam}`;
+  }
+
+  handleCoverError(
+    event: Event,
+    target?: { title?: string; artist?: string } | string | null,
+    artistArg?: string
+  ): void {
+    const img = event.target as HTMLImageElement | null;
+    if (!img || img.src.startsWith('data:image/svg+xml')) return;
+
+    const title = typeof target === 'string' ? target : target?.title;
+    const artist = typeof target === 'string' ? artistArg : target?.artist;
+
+    if (title || artist) {
+      const fallback = this.getFallbackCoverUrl(title, artist, 120);
+      let canonicalFallback = fallback;
+      try {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+        canonicalFallback = new URL(fallback, origin).href;
+      } catch {}
+
+      if (
+        img.dataset['coverFallbackTried'] !== canonicalFallback &&
+        img.src !== canonicalFallback &&
+        img.src !== fallback
+      ) {
+        img.dataset['coverFallbackTried'] = canonicalFallback;
+        img.src = fallback;
+        return;
+      }
+    }
+
+    img.src = LibraryService.SVG_PLACEHOLDER_DATA_URI;
   }
 
   getDirectStreamNode(): string {
@@ -877,7 +929,7 @@ export class LibraryService implements OnDestroy {
 
         const pingNode = async (url: string): Promise<NodePingResult> => {
           const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
-          const timeout = url.includes('onrender.com') ? 8000 : 4000;
+          const timeout = url.includes('onrender.com') ? 25000 : 4000;
 
           try {
             const res = await fetch(`${url}/api/health?_t=${Date.now()}`, {
@@ -955,7 +1007,9 @@ export class LibraryService implements OnDestroy {
       try {
         const url = path.startsWith('http') ? path : `${baseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
         const controller = new AbortController();
-        const effectiveTimeout = baseUrl.includes('node-home') ? 1000 : timeoutMs;
+        const effectiveTimeout = baseUrl.includes('node-home')
+          ? 1000
+          : (baseUrl.includes('onrender.com') ? Math.max(timeoutMs, 20000) : timeoutMs);
         timer = setTimeout(() => controller.abort(), effectiveTimeout);
 
         const res = await fetch(url, { ...init, signal: controller.signal });
@@ -2733,6 +2787,7 @@ export class LibraryService implements OnDestroy {
   }
 
   private readonly STORAGE_KEY_HOME_CACHE = 'recro_cached_home_data';
+  private inFlightHomeExplore: Promise<HomeExploreData | null> | null = null;
 
   getCachedHomeExplore(): HomeExploreData | null {
     if (typeof window === 'undefined') return null;
@@ -2744,46 +2799,58 @@ export class LibraryService implements OnDestroy {
   }
 
   async getHomeExplore(): Promise<HomeExploreData | null> {
+    if (this.inFlightHomeExplore) {
+      return this.inFlightHomeExplore;
+    }
+
+    const promise = (async (): Promise<HomeExploreData | null> => {
+      try {
+        const res = await this.fetchWithClusterFailover('/api/home', undefined, 6500);
+        if (!res.ok) return null;
+        const data = await res.json();
+        const popular_tracks: Track[] = (data.popular_tracks || []).map((item: any) => ({
+          id: item.id,
+          title: item.title,
+          artist: item.artist,
+          duration: Math.round(item.duration || 0),
+          audioUrl: item.audio_url,
+          coverUrl: this.formatCoverUrl(item.cover_url),
+          genre: 'Top',
+          format: 'mp3',
+          bitrate: '320 kbps',
+          plays: item.plays || 0,
+          isFavorite: this.isTrackInLibrary(item.id),
+          addedAt: new Date().toISOString().split('T')[0],
+        }));
+
+        const popular_albums: ReleaseItem[] = (data.popular_albums || []).map((item: any) => ({
+          ...item,
+          cover_url: this.formatCoverUrl(item.cover_url),
+        }));
+
+        const result: HomeExploreData = {
+          ...data,
+          popular_tracks,
+          popular_albums,
+        };
+
+        try {
+          localStorage.setItem(this.STORAGE_KEY_HOME_CACHE, JSON.stringify(result));
+        } catch {}
+
+        return result;
+      } catch {
+        return null;
+      }
+    })();
+
+    this.inFlightHomeExplore = promise;
     try {
-      const res = await this.fetchWithClusterFailover('/api/home', undefined, 6500);
-      if (!res.ok) return null;
-      const data = await res.json();
-      try {
-        localStorage.setItem(this.STORAGE_KEY_HOME_CACHE, JSON.stringify(data));
-      } catch {}
-      const popular_tracks: Track[] = (data.popular_tracks || []).map((item: any) => ({
-        id: item.id,
-        title: item.title,
-        artist: item.artist,
-        duration: Math.round(item.duration || 0),
-        audioUrl: item.audio_url,
-        coverUrl: this.formatCoverUrl(item.cover_url),
-        genre: 'Top',
-        format: 'mp3',
-        bitrate: '320 kbps',
-        plays: item.plays || 0,
-        isFavorite: this.isTrackInLibrary(item.id),
-        addedAt: new Date().toISOString().split('T')[0],
-      }));
-
-      const popular_albums: ReleaseItem[] = (data.popular_albums || []).map((item: any) => ({
-        ...item,
-        cover_url: this.formatCoverUrl(item.cover_url),
-      }));
-
-      const result: HomeExploreData = {
-        ...data,
-        popular_tracks,
-        popular_albums,
-      };
-
-      try {
-        localStorage.setItem(this.STORAGE_KEY_HOME_CACHE, JSON.stringify(result));
-      } catch {}
-
-      return result;
-    } catch {
-      return null;
+      return await promise;
+    } finally {
+      if (this.inFlightHomeExplore === promise) {
+        this.inFlightHomeExplore = null;
+      }
     }
   }
 

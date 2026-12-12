@@ -8,7 +8,7 @@
     <div class="now-playing-cover">
       @if (audioService.currentTrack(); as cur) {
         <img 
-          [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist)" 
+          [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 120)" 
           alt="cover" 
           class="cover-img-thumbnail"
           loading="eager"

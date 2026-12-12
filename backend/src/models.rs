@@ -81,6 +81,7 @@ pub struct CoverParams {
     pub url: Option<String>,
     pub title: Option<String>,
     pub artist: Option<String>,
+    pub w: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

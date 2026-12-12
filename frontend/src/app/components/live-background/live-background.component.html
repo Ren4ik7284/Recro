@@ -1,4 +1,4 @@
-<div class="live-bg-container" [style.--bg-blur.px]="bgService.blurLevel()">
+<div class="live-bg-container" [style.--bg-blur]="bgService.blurLevel() > 0 ? ('blur(' + bgService.blurLevel() + 'px)') : 'none'">
   <!-- Custom user uploaded GIF / Image / Video -->
   @if (bgService.activePreset() === 'custom' && bgService.customMediaUrl(); as url) {
     @if (bgService.customMediaType() === 'video') {

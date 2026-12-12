@@ -196,6 +196,7 @@ async fn main() {
                     "https://recro-player.ru"
                         | "https://www.recro-player.ru"
                         | "https://recro-player.vercel.app"
+                        | "https://recro.onrender.com"
                         | "https://recro.80.87.202.157.sslip.io"
                         | "https://node-home.80.87.202.157.sslip.io"
                         | "https://80-87-202-157.sslip.io"

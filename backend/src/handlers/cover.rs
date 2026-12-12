@@ -302,12 +302,14 @@ fn generate_svg_cover(title: &str, artist: &str) -> String {
       <stop offset="0%" stop-color="{c1}"/>
       <stop offset="100%" stop-color="{c2}"/>
     </linearGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="40" result="blur"/>
-    </filter>
+    <radialGradient id="glowGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="{c1}" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="{c2}" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="{c2}" stop-opacity="0"/>
+    </radialGradient>
   </defs>
   <rect width="500" height="500" rx="24" fill="url(#bg)"/>
-  <circle cx="250" cy="210" r="130" fill="url(#accent)" opacity="0.30" filter="url(#glow)"/>
+  <circle cx="250" cy="210" r="185" fill="url(#glowGrad)"/>
   <circle cx="250" cy="210" r="100" fill="none" stroke="url(#accent)" stroke-width="2.5" opacity="0.45"/>
   <circle cx="250" cy="210" r="70" fill="none" stroke="url(#accent)" stroke-width="1.5" stroke-dasharray="5 7" opacity="0.55"/>
   <circle cx="250" cy="210" r="42" fill="#090d16" stroke="url(#accent)" stroke-width="2.5"/>
@@ -406,6 +408,87 @@ fn insert_cover_cache(
     insert_cover_cache_map(&state.cover_cache, key, bytes, ct);
 }
 
+static COVER_RESIZE_SEM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+fn normalize_cover_width(w: Option<u32>) -> Option<u32> {
+    match w {
+        Some(v) if v > 0 && v <= 140 => Some(120),
+        Some(v) if v > 140 && v <= 320 => Some(240),
+        _ => None,
+    }
+}
+
+fn cover_cache_hash(key: &str) -> String {
+    let mut h1: u64 = 0xcbf29ce484222325;
+    let mut h2: u64 = 0xaf63bd4c8601b7df;
+    for &b in key.as_bytes() {
+        h1 ^= b as u64;
+        h1 = h1.wrapping_mul(0x100000001b3);
+        h2 = h2.wrapping_mul(0x100000001b3);
+        h2 ^= b as u64;
+    }
+    format!("{:016x}{:016x}", h1, h2)
+}
+
+fn get_cover_disk_cache_path(key: &str) -> Option<std::path::PathBuf> {
+    let base_dir = std::env::var("CACHE_DIR").unwrap_or_else(|_| "/var/www/recro/cache".to_string());
+    let base_path = std::path::Path::new(&base_dir);
+    if !base_path.exists() {
+        return None;
+    }
+    let covers_dir = base_path.join("covers");
+    if std::fs::create_dir_all(&covers_dir).is_err() {
+        return None;
+    }
+    Some(covers_dir.join(format!("{}.webp", cover_cache_hash(key))))
+}
+
+async fn resize_cover_webp(raw: &[u8], width: u32) -> Option<Vec<u8>> {
+    use tokio::io::AsyncWriteExt;
+    let _permit = COVER_RESIZE_SEM.acquire().await.ok()?;
+    let vf = format!(
+        "scale={0}:{0}:force_original_aspect_ratio=increase,crop={0}:{0}",
+        width
+    );
+    let mut cmd = tokio::process::Command::new("ffmpeg");
+    cmd.kill_on_drop(true)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .args([
+            "-loglevel",
+            "error",
+            "-i",
+            "pipe:0",
+            "-vf",
+            &vf,
+            "-frames:v",
+            "1",
+            "-f",
+            "webp",
+            "-q:v",
+            "80",
+            "-compression_level",
+            "4",
+            "pipe:1",
+        ]);
+
+    let mut child = cmd.spawn().ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(raw).await;
+        let _ = stdin.shutdown().await;
+    }
+    let out = tokio::time::timeout(Duration::from_secs(4), child.wait_with_output())
+        .await
+        .ok()?
+        .ok()?;
+    if out.status.success() && !out.stdout.is_empty() {
+        Some(out.stdout)
+    } else {
+        None
+    }
+}
+
 pub async fn proxy_cover(
     State(state): State<BackendState>,
     Query(params): Query<CoverParams>,
@@ -413,12 +496,17 @@ pub async fn proxy_cover(
     let raw_target = params.url.as_deref().unwrap_or("").trim();
     let title = params.title.as_deref().unwrap_or("").trim();
     let artist = params.artist.as_deref().unwrap_or("").trim();
+    let target_w = normalize_cover_width(params.w);
 
-    // Cache key incorporates URL or Title+Artist
-    let cache_key = if !raw_target.is_empty() {
+    // Cache key incorporates URL or Title+Artist plus discrete target width
+    let base_key = if !raw_target.is_empty() {
         raw_target.to_string()
     } else {
         format!("meta:{}:{}", artist, title)
+    };
+    let cache_key = match target_w {
+        Some(w) => format!("{}:w{}", base_key, w),
+        None => base_key,
     };
 
     // 1. In-Memory RAM Cache: Sub-millisecond serving directly from memory!
@@ -446,42 +534,117 @@ pub async fn proxy_cover(
         }
     }
 
+    // 1.5 Persistent disk cache for resized WebP thumbnails on VPS
+    let disk_cache_path = if target_w.is_some() {
+        get_cover_disk_cache_path(&cache_key)
+    } else {
+        None
+    };
+    if let Some(ref disk_path) = disk_cache_path {
+        if let Ok(disk_bytes) = tokio::fs::read(disk_path).await {
+            if !disk_bytes.is_empty() {
+                let bytes = Bytes::from(disk_bytes);
+                let ct = HeaderValue::from_static("image/webp");
+                insert_cover_cache(&state, cache_key.clone(), bytes.clone(), ct.clone());
+                let mut res_headers = HeaderMap::new();
+                res_headers.insert(header::CONTENT_TYPE, ct);
+                res_headers.insert(
+                    header::X_CONTENT_TYPE_OPTIONS,
+                    HeaderValue::from_static("nosniff"),
+                );
+                res_headers.insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=2592000, immutable"),
+                );
+                return Ok((StatusCode::OK, res_headers, bytes).into_response());
+            }
+        }
+    }
+
     // 2. If valid HTTP target is supplied, attempt fetch with intelligent fallback
     if !raw_target.is_empty() && (raw_target.starts_with("http://") || raw_target.starts_with("https://")) {
         if check_url_ssrf(raw_target).await.is_ok() {
             let mut candidate_urls = Vec::new();
 
-            // 1. YouTube Lossless Visual Scaling: prefer maxresdefault (1080p) -> sddefault (640p) -> hqdefault (480p)
-            if raw_target.contains("hqdefault.jpg") || raw_target.contains("mqdefault.jpg") || raw_target.contains("sddefault.jpg") {
-                candidate_urls.push(raw_target.replace("hqdefault.jpg", "maxresdefault.jpg").replace("mqdefault.jpg", "maxresdefault.jpg").replace("sddefault.jpg", "maxresdefault.jpg"));
-                candidate_urls.push(raw_target.replace("hqdefault.jpg", "sddefault.jpg").replace("mqdefault.jpg", "sddefault.jpg"));
-                candidate_urls.push(raw_target.to_string());
-            } else if raw_target.contains("maxresdefault.jpg") {
-                candidate_urls.push(raw_target.to_string());
-                candidate_urls.push(raw_target.replace("maxresdefault.jpg", "sddefault.jpg"));
-                candidate_urls.push(raw_target.replace("maxresdefault.jpg", "hqdefault.jpg"));
-            }
+            if let Some(tw) = target_w {
+                if raw_target.contains("mzstatic.com") && raw_target.contains("600x600bb") {
+                    let sz = if tw <= 120 { "200x200bb" } else { "300x300bb" };
+                    candidate_urls.push(raw_target.replace("600x600bb", sz));
+                    candidate_urls.push(raw_target.to_string());
+                } else if raw_target.contains("maxresdefault.jpg")
+                    || raw_target.contains("sddefault.jpg")
+                    || raw_target.contains("hqdefault.jpg")
+                {
+                    let mq = raw_target
+                        .replace("maxresdefault.jpg", "mqdefault.jpg")
+                        .replace("sddefault.jpg", "mqdefault.jpg")
+                        .replace("hqdefault.jpg", "mqdefault.jpg");
+                    let hq = raw_target
+                        .replace("maxresdefault.jpg", "hqdefault.jpg")
+                        .replace("sddefault.jpg", "hqdefault.jpg");
+                    candidate_urls.push(mq);
+                    if hq != raw_target {
+                        candidate_urls.push(hq);
+                    }
+                    candidate_urls.push(raw_target.to_string());
+                } else if raw_target.contains("-t500x500.")
+                    || raw_target.contains("-original.")
+                    || raw_target.contains("-large.")
+                {
+                    let pref = if tw <= 120 { "-large." } else { "-t300x300." };
+                    candidate_urls.push(
+                        raw_target
+                            .replace("-t500x500.", pref)
+                            .replace("-original.", pref)
+                            .replace("-large.", pref),
+                    );
+                    candidate_urls.push(raw_target.to_string());
+                } else if raw_target.contains("/1000x1000-")
+                    || raw_target.contains("/500x500-")
+                    || raw_target.contains("/250x250-")
+                {
+                    let pref = if tw <= 120 { "/120x120-" } else { "/250x250-" };
+                    candidate_urls.push(
+                        raw_target
+                            .replace("/1000x1000-", pref)
+                            .replace("/500x500-", pref)
+                            .replace("/250x250-", pref),
+                    );
+                    candidate_urls.push(raw_target.to_string());
+                }
+            } else {
+                // 1. YouTube Lossless Visual Scaling: prefer maxresdefault (1080p) -> sddefault (640p) -> hqdefault (480p)
+                if raw_target.contains("hqdefault.jpg") || raw_target.contains("mqdefault.jpg") || raw_target.contains("sddefault.jpg") {
+                    candidate_urls.push(raw_target.replace("hqdefault.jpg", "maxresdefault.jpg").replace("mqdefault.jpg", "maxresdefault.jpg").replace("sddefault.jpg", "maxresdefault.jpg"));
+                    candidate_urls.push(raw_target.replace("hqdefault.jpg", "sddefault.jpg").replace("mqdefault.jpg", "sddefault.jpg"));
+                    candidate_urls.push(raw_target.to_string());
+                } else if raw_target.contains("maxresdefault.jpg") {
+                    candidate_urls.push(raw_target.to_string());
+                    candidate_urls.push(raw_target.replace("maxresdefault.jpg", "sddefault.jpg"));
+                    candidate_urls.push(raw_target.replace("maxresdefault.jpg", "hqdefault.jpg"));
+                }
 
-            // 2. SoundCloud Lossless Visual Scaling: prefer -t500x500 (500x500) / -original -> -large (100x100)
-            if raw_target.contains("-large.") {
-                candidate_urls.push(raw_target.replace("-large.", "-t500x500."));
-                candidate_urls.push(raw_target.replace("-large.", "-original."));
-                candidate_urls.push(raw_target.to_string());
-            } else if raw_target.contains("-t500x500.") {
-                candidate_urls.push(raw_target.replace("-t500x500.", "-original."));
-                candidate_urls.push(raw_target.to_string());
-                candidate_urls.push(raw_target.replace("-t500x500.", "-large."));
-            } else if raw_target.contains("-original.") {
-                candidate_urls.push(raw_target.to_string());
-                candidate_urls.push(raw_target.replace("-original.", "-t500x500."));
-                candidate_urls.push(raw_target.replace("-original.", "-large."));
-            }
+                // 2. SoundCloud Lossless Visual Scaling: prefer -t500x500 (500x500) / -original -> -large (100x100)
+                if raw_target.contains("-large.") {
+                    candidate_urls.push(raw_target.replace("-large.", "-t500x500."));
+                    candidate_urls.push(raw_target.replace("-large.", "-original."));
+                    candidate_urls.push(raw_target.to_string());
+                } else if raw_target.contains("-t500x500.") {
+                    candidate_urls.push(raw_target.replace("-t500x500.", "-original."));
+                    candidate_urls.push(raw_target.to_string());
+                    candidate_urls.push(raw_target.replace("-t500x500.", "-large."));
+                } else if raw_target.contains("-original.") {
+                    candidate_urls.push(raw_target.to_string());
+                    candidate_urls.push(raw_target.replace("-original.", "-t500x500."));
+                    candidate_urls.push(raw_target.replace("-original.", "-large."));
+                }
 
-            // 3. Deezer Lossless Visual Scaling: prefer 1000x1000 -> 500x500 -> 250x250
-            if raw_target.contains("/250x250-") || raw_target.contains("/120x120-") {
-                candidate_urls.push(raw_target.replace("/250x250-", "/1000x1000-").replace("/120x120-", "/1000x1000-"));
-                candidate_urls.push(raw_target.replace("/120x120-", "/500x500-").replace("/250x250-", "/500x500-"));
-                candidate_urls.push(raw_target.to_string());
+                // 3. Deezer Lossless Visual Scaling: prefer 1000x1000 -> 500x500 -> 250x250
+                if raw_target.contains("/250x250-") || raw_target.contains("/120x120-") {
+                    candidate_urls.push(raw_target.replace("/250x250-", "/1000x1000-").replace("/120x120-", "/1000x1000-"));
+                    candidate_urls.push(raw_target.replace("/120x120-", "/500x500-").replace("/250x250-", "/500x500-"));
+                    candidate_urls.push(raw_target.to_string());
+                }
             }
 
             if candidate_urls.is_empty() {
@@ -522,8 +685,25 @@ pub async fn proxy_cover(
                             }
                             if !exceeded && !buf.is_empty() {
                                 if let Some(safe_mime) = sanitize_cover_content_type(&content_type, &buf) {
-                                    let bytes = Bytes::from(buf);
-                                    let valid_ct = HeaderValue::from_static(safe_mime);
+                                    let (bytes, valid_ct) = if let (Some(tw), true) = (target_w, safe_mime != "image/gif") {
+                                        if let Some(resized) = resize_cover_webp(&buf, tw).await {
+                                            if let Some(ref disk_path) = disk_cache_path {
+                                                let path_clone = disk_path.clone();
+                                                let data_clone = resized.clone();
+                                                tokio::spawn(async move {
+                                                    let tmp = path_clone.with_extension("webp.tmp");
+                                                    if tokio::fs::write(&tmp, &data_clone).await.is_ok() {
+                                                        let _ = tokio::fs::rename(&tmp, &path_clone).await;
+                                                    }
+                                                });
+                                            }
+                                            (Bytes::from(resized), HeaderValue::from_static("image/webp"))
+                                        } else {
+                                            (Bytes::from(buf), HeaderValue::from_static(safe_mime))
+                                        }
+                                    } else {
+                                        (Bytes::from(buf), HeaderValue::from_static(safe_mime))
+                                    };
 
                                     // Store in RAM cache with LRU / TTL / byte-budget eviction protection
                                     insert_cover_cache(&state, cache_key.clone(), bytes.clone(), valid_ct.clone());
@@ -602,5 +782,19 @@ mod tests {
         assert!(total <= MAX_COVER_CACHE_BYTES);
         assert!(guard.len() <= MAX_COVER_CACHE_ITEMS);
         assert!(guard.contains_key("k29"));
+    }
+
+    #[test]
+    fn test_normalize_cover_width_and_svg_no_blur() {
+        assert_eq!(normalize_cover_width(None), None);
+        assert_eq!(normalize_cover_width(Some(0)), None);
+        assert_eq!(normalize_cover_width(Some(44)), Some(120));
+        assert_eq!(normalize_cover_width(Some(120)), Some(120));
+        assert_eq!(normalize_cover_width(Some(240)), Some(240));
+        assert_eq!(normalize_cover_width(Some(600)), None);
+
+        let svg = generate_svg_cover("Don't Stop", "Artist");
+        assert!(!svg.contains("feGaussianBlur"));
+        assert!(svg.contains("radialGradient"));
     }
 }

@@ -1,6 +1,7 @@
 import { Injectable, signal, effect, inject } from '@angular/core';
 import { AudioService } from './audio.service';
 import { LiveBackgroundService } from './live-background.service';
+import { LibraryService } from './library.service';
 
 export interface AmbientPalette {
   primary: string;
@@ -21,6 +22,7 @@ const PALETTE_CANVAS_SIZE = 64;
 export class AmbientService {
   private readonly audioService = inject(AudioService);
   private readonly bgService = inject(LiveBackgroundService, { optional: true });
+  private readonly libraryService = inject(LibraryService, { optional: true });
   private readonly STORAGE_KEY = 'recro_ambient_glow';
 
   readonly isEnabled = signal<boolean>(
@@ -71,7 +73,8 @@ export class AmbientService {
     this.palette.set(textFallback);
 
     if (coverUrl && typeof window !== 'undefined') {
-      this.extractPaletteFromImage(coverUrl);
+      const thumbUrl = this.libraryService?.formatCoverUrl(coverUrl, title, artist, 120) || coverUrl;
+      this.extractPaletteFromImage(thumbUrl);
     }
   }
 

@@ -160,8 +160,12 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
     const canvas = this._canvasElement;
     if (!canvas) return;
     const parent = canvas.parentElement;
-    const w = parent?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
-    const h = parent?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 600);
+    const vw = parent?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
+    const vh = parent?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 600);
+    // Render procedural backgrounds at bounded internal resolution (~0.5-0.65x) to reduce framebuffer memory
+    const scale = Math.min(0.65, 840 / Math.max(1, vw));
+    const w = Math.max(320, Math.round(vw * scale));
+    const h = Math.max(180, Math.round(vh * scale));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;

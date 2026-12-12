@@ -16,13 +16,16 @@
   width: calc(100% + 40px);
   height: calc(100% + 40px);
   object-fit: cover;
-  filter: blur(var(--bg-blur, 8px));
+  filter: var(--bg-blur, none);
   transform: scale(1.05);
   opacity: 0;
-  transition: opacity 0.35s ease-in-out, filter 0.3s ease;
-  will-change: opacity, filter;
+  transition: opacity 0.35s ease-in-out;
   pointer-events: none;
   user-select: none;
+
+  &.canvas-element {
+    filter: none;
+  }
 
   &.loaded {
     opacity: 1;

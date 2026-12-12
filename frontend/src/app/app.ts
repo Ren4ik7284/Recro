@@ -32,7 +32,8 @@ import { FloatingMiniPlayerComponent } from './components/floating-mini-player/f
 import { NavigationService } from './services/navigation.service';
 import { AmbientService } from './services/ambient.service';
 import { PwaService, InstallPlatform } from './services/pwa.service';
-import { TimerService, TIMER_MOODS, TimerMood } from './services/timer.service';
+import { TimerService } from './services/timer.service';
+import { SleepTimerModalComponent } from './components/sleep-timer-modal/sleep-timer-modal.component';
 import { PLAYLIST_COVER_PRESETS, PlaylistCoverPreset } from './components/profile/profile-presets';
 import { ThemeService } from './services/theme.service';
 import { I18nService } from './services/i18n.service';
@@ -63,6 +64,7 @@ declare global {
     FloatingMiniPlayerComponent,
     LiveBackgroundComponent,
     LiveBackgroundSettingsComponent,
+    SleepTimerModalComponent,
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',
@@ -355,8 +357,8 @@ export class App implements OnInit, OnDestroy {
     return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   }
 
-  formatCover(url?: string, title?: string, artist?: string): string | undefined {
-    return this.libraryService.formatCoverUrl(url, title, artist) || url;
+  formatCover(url?: string, title?: string, artist?: string, width?: number): string | undefined {
+    return this.libraryService.formatCoverUrl(url, title, artist, width) || url;
   }
 
   dismissInitialLoading(delayMs: number = 80) {
@@ -504,14 +506,8 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
-  onCoverError(event: Event, track?: Track | null) {
-    const img = event.target as HTMLImageElement;
-    if (img && track) {
-      const fallback = this.libraryService.getFallbackCoverUrl(track.title, track.artist);
-      if (img.src !== fallback) {
-        img.src = fallback;
-      }
-    }
+  onCoverError(event: Event, target?: { title?: string; artist?: string } | Track | null) {
+    this.libraryService.handleCoverError(event, target);
   }
 
   private sheetTouchStartY = 0;
@@ -1222,6 +1218,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   async loadHomeData() {
+    if (this.isLoadingHome()) return;
     this.isLoadingHome.set(true);
     try {
       const data = await this.libraryService.getHomeExplore();
@@ -1241,16 +1238,28 @@ export class App implements OnInit, OnDestroy {
 
   private lastHomeFetchTime = Date.now();
 
+  private getHomeFingerprint(d: HomeExploreData | null): string {
+    if (!d) return '';
+    return [
+      (d.popular_tracks || []).map((t) => t.id).join(','),
+      (d.popular_artists || []).map((a) => a.name).join(','),
+      (d.popular_albums || []).map((a) => a.id).join(','),
+      (d.charts || []).map((c) => c.id).join(','),
+    ].join('|');
+  }
+
   async refreshHomeDataSilently() {
     try {
       const data = await this.libraryService.getHomeExplore();
       if (data) {
-        this.homeData.set(data);
-        if (data.charts && data.charts.length > 0) {
-          this.charts.set(data.charts);
+        if (this.getHomeFingerprint(data) !== this.getHomeFingerprint(this.homeData())) {
+          this.homeData.set(data);
+          if (data.charts && data.charts.length > 0) {
+            this.charts.set(data.charts);
+          }
+          this.cdr.markForCheck();
         }
         this.lastHomeFetchTime = Date.now();
-        this.cdr.markForCheck();
       }
     } catch {
       // silent background refresh failure is non-fatal

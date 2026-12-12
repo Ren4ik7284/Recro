@@ -40,6 +40,10 @@ export function resolveDefaultBackend(): string {
     return MONOBLOCK_NODE;
   }
 
+  if (host.includes('vercel.app')) {
+    return RENDER_NODE;
+  }
+
   return MOSCOW_NODE;
 }
 
@@ -53,6 +57,8 @@ export function getClusterCandidates(): string[] {
 
   if (host.includes('onrender.com')) {
     candidates.push(window.location.origin.replace(/\/+$/, ''), MOSCOW_NODE, MOSCOW_DIRECT_NODE);
+  } else if (host.includes('vercel.app')) {
+    candidates.push(RENDER_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE);
   } else {
     candidates.push(MOSCOW_NODE, MOSCOW_DIRECT_NODE, RENDER_NODE);
   }

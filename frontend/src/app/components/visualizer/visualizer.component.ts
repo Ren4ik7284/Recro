@@ -283,13 +283,7 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onCoverError(event: Event, track?: Track | null) {
-    const img = event.target as HTMLImageElement;
-    if (img && track) {
-      const fallback = this.libraryService.getFallbackCoverUrl(track.title, track.artist);
-      if (img.src !== fallback) {
-        img.src = fallback;
-      }
-    }
+    this.libraryService.handleCoverError(event, track);
   }
 
   close() {
