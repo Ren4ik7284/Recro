@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recro-pwa-v72';
+const CACHE_NAME = 'recro-pwa-v73';
 const OFFLINE_AUDIO_CACHE = 'recro-offline-tracks-v1';
 
 const ASSETS_TO_CACHE = [
@@ -82,21 +82,36 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        try {
-          // Fetch fresh HTML from network with a 5-second timeout so slow network, VPN or offline still works
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 5000);
+        const navTimeoutMs = url.hostname.includes('onrender.com') ? 15000 : 6000;
+        let timerId;
+        const networkPromise = fetch(event.request, { cache: 'no-cache' })
+          .then(async (networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              await Promise.all([
+                cache.put(event.request, networkResponse.clone()),
+                cache.put('/index.html', networkResponse.clone()),
+              ]);
+            }
+            return networkResponse;
+          });
 
-          const networkResponse = await fetch(event.request, { signal: controller.signal });
-          clearTimeout(timeoutId);
+        try {
+          // Wait up to navTimeoutMs for fresh HTML; if server wakes up slightly later, background promise still refreshes cache
+          const networkResponse = await Promise.race([
+            networkPromise,
+            new Promise((_, reject) => {
+              timerId = setTimeout(() => reject(new Error('nav_timeout')), navTimeoutMs);
+            }),
+          ]);
+          clearTimeout(timerId);
 
           if (networkResponse && networkResponse.status === 200) {
-            cache.put(event.request, networkResponse.clone());
-            cache.put('/index.html', networkResponse.clone());
             return networkResponse;
           }
         } catch (_err) {
-          // Network failed or timed out -> fall back to cache below
+          clearTimeout(timerId);
+          // Network failed or timed out -> keep background revalidation alive and fall back to cache below
+          event.waitUntil(networkPromise.catch(() => {}));
         }
 
         const cached = (await cache.match('/index.html')) || (await cache.match('/'));

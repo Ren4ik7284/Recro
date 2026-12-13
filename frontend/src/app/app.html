@@ -1,5 +1,5 @@
 <div class="app-layout" [class.glass-tint-mode]="bgService.isGlassTinted() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" (click)="activePlaylistPickerTrackId.set(null)">
-  @if (bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off') {
+  @if (bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
     <app-live-background></app-live-background>
   }
   @if (ambientService.isEnabled() && !bgService.hasCustomWallpaper() && (!bgService.applyGlobally() || bgService.activePreset() === 'default' || bgService.activePreset() === 'off')) {
