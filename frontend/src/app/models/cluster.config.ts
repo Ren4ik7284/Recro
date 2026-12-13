@@ -4,9 +4,8 @@ export const RENDER_NODE = 'https://recro.onrender.com';
 export const MONOBLOCK_NODE = 'https://node-home.80.87.202.157.sslip.io';
 
 export const CLUSTER_BACKENDS = [
-  MOSCOW_NODE,        // 1. Москва VPS / recro-player.ru (работает стабильно и напрямую, и через VPN)
-  MOSCOW_DIRECT_NODE, // 2. Москва VPS Прямой (прямой SSL без задержек)
-  RENDER_NODE,        // 3. Render Франкфурт (облачный резерв)
+  MOSCOW_NODE,        // 1. Основной VPS (recro-player.ru)
+  RENDER_NODE,        // 2. Render Франкфурт (облачный резерв)
 ];
 
 export function resolveDefaultBackend(): string {
@@ -26,7 +25,7 @@ export function resolveDefaultBackend(): string {
     try {
       const saved = localStorage.getItem('recro_fastest_backend');
       if (saved) {
-        if (saved.includes('177.3.217.64') || saved.includes('vercel.app')) {
+        if (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || saved.includes('vercel.app')) {
           localStorage.removeItem('recro_fastest_backend');
         } else if (saved.startsWith('http')) {
           return saved;
@@ -56,11 +55,11 @@ export function getClusterCandidates(): string[] {
   }
 
   if (host.includes('onrender.com')) {
-    candidates.push(window.location.origin.replace(/\/+$/, ''), MOSCOW_NODE, MOSCOW_DIRECT_NODE);
+    candidates.push(window.location.origin.replace(/\/+$/, ''), MOSCOW_NODE);
   } else if (host.includes('vercel.app')) {
-    candidates.push(RENDER_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE);
+    candidates.push(RENDER_NODE, MOSCOW_NODE);
   } else {
-    candidates.push(MOSCOW_NODE, MOSCOW_DIRECT_NODE, RENDER_NODE);
+    candidates.push(MOSCOW_NODE, RENDER_NODE);
   }
   return Array.from(new Set(candidates.map((u) => u.replace(/\/+$/, ''))));
 }

@@ -279,7 +279,9 @@ app-player-bar {
   min-height: 16px;
   max-height: 16px;
   cursor: pointer;
-  contain: layout size;
+  // Static equalizer indicator: infinite CSS keyframes inside content-visibility table rows
+  // trigger 60Hz main-thread style recalculation and ~60MB renderer PSS churn in Chromium.
+  contain: strict;
 
   span {
     display: block;
@@ -288,27 +290,17 @@ app-player-bar {
     background-color: var(--accent-white);
     border-radius: 1px;
     transform-origin: bottom;
-    will-change: transform;
-    animation: audioBar 0.85s ease-in-out infinite alternate;
 
     &:nth-child(1) {
-      animation-delay: 0s;
       transform: scaleY(0.35);
     }
     &:nth-child(2) {
-      animation-delay: 0.2s;
       transform: scaleY(0.9);
     }
     &:nth-child(3) {
-      animation-delay: 0.4s;
       transform: scaleY(0.55);
     }
   }
-}
-
-@keyframes audioBar {
-  0% { transform: scaleY(0.25); }
-  100% { transform: scaleY(1); }
 }
 
 @keyframes spin {
