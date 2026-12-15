@@ -1160,8 +1160,6 @@ pub async fn stream_audio(
         "4xx,5xx".to_string(),
         "-reconnect_delay_max".to_string(),
         "5".to_string(),
-        "-seg_max_retry".to_string(),
-        "8".to_string(),
         "-rw_timeout".to_string(),
         "15000000".to_string(),
         "-i".to_string(),
@@ -1255,13 +1253,38 @@ pub async fn stream_audio(
         }
     };
 
-    let stdout = match ffmpeg_child.stdout.take() {
+    let mut stdout = match ffmpeg_child.stdout.take() {
         Some(s) => s,
         None => {
             let _ = ffmpeg_child.kill().await;
             return Err(StatusCode::INTERNAL_SERVER_ERROR);
         }
     };
+
+    // Wait for the first non-empty chunk before committing HTTP 200 OK so empty/failed spawns return 502 cleanly
+    let mut first_buf = vec![0u8; 64 * 1024];
+    let first_n = match tokio::time::timeout(Duration::from_secs(12), stdout.read(&mut first_buf)).await {
+        Ok(Ok(n)) if n > 0 => n,
+        Ok(Ok(_)) => {
+            eprintln!("[STREAM] ffmpeg exited immediately with 0 bytes for {}", direct_url);
+            let _ = ffmpeg_child.kill().await;
+            let _ = ffmpeg_child.wait().await;
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        Ok(Err(e)) => {
+            eprintln!("[STREAM] ffmpeg stdout read error on startup: {}", e);
+            let _ = ffmpeg_child.kill().await;
+            let _ = ffmpeg_child.wait().await;
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        Err(_) => {
+            eprintln!("[STREAM] ffmpeg first audio chunk timed out after 12s for {}", direct_url);
+            let _ = ffmpeg_child.kill().await;
+            let _ = ffmpeg_child.wait().await;
+            return Err(StatusCode::GATEWAY_TIMEOUT);
+        }
+    };
+    let first_chunk = axum::body::Bytes::copy_from_slice(&first_buf[..first_n]);
 
     let tmp_file_path = format!("{}.tmp.{}", cache_file_path, fastrand::u64(..));
     let file_opt = if !is_cloud_env() && params.ss.unwrap_or(0) == 0 && !is_live {
@@ -1287,10 +1310,21 @@ pub async fn stream_audio(
         let mut stream_read_error = false;
         let mut file = file_opt;
 
+        if let Some(ref mut f) = file {
+            if f.write_all(&first_chunk).await.is_err() {
+                write_error = true;
+            } else {
+                total_bytes += first_chunk.len() as u64;
+            }
+        }
+        if tx.send(Ok(first_chunk)).await.is_err() {
+            client_disconnected = true;
+        }
+
         let deadline = tokio::time::sleep(Duration::from_secs(360));
         tokio::pin!(deadline);
 
-        loop {
+        while !client_disconnected {
             tokio::select! {
                 _ = &mut deadline => {
                     timed_out = true;
