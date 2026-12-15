@@ -97,4 +97,24 @@ describe('Dead-host cluster failover & playback storm prevention', () => {
     expect(getClusterCandidates().length).toBeGreaterThanOrEqual(1);
     expect(MOSCOW_NODE).toBe('https://recro-player.ru');
   });
+
+  it('does not failover back onto nodes previously marked unreachable', async () => {
+    const origLocation = window.location;
+    vi.stubGlobal('location', {
+      ...origLocation,
+      hostname: 'recro-player.vercel.app',
+      origin: 'https://recro-player.vercel.app',
+      protocol: 'https:',
+    });
+    try {
+      (libraryService as any).activeBackendUrl = RENDER_NODE;
+      (libraryService as any).markNodeUnreachable(MOSCOW_NODE);
+
+      const next = await libraryService.failoverBackend();
+      expect(next).toBe(RENDER_NODE);
+      expect(libraryService.isNodeUnreachable(MOSCOW_NODE)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -115,6 +115,62 @@ export class OfflineService {
   readonly downloadingTrackIds = signal<Set<string>>(new Set());
 
   private blobUrlByTrackId = new Map<string, string>();
+  private readonly MAX_CACHED_BLOB_URLS = 3;
+  private readonly offlineDownloadQueue: Track[] = [];
+  private readonly queuedOfflineIds = new Set<string>();
+  private isProcessingOfflineQueue = false;
+  private offlineQueueTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private evictExcessBlobUrls(keepTrackId?: string) {
+    while (this.blobUrlByTrackId.size > this.MAX_CACHED_BLOB_URLS) {
+      const oldestKey = Array.from(this.blobUrlByTrackId.keys()).find((k) => k !== keepTrackId);
+      if (!oldestKey) break;
+      const url = this.blobUrlByTrackId.get(oldestKey);
+      this.blobUrlByTrackId.delete(oldestKey);
+      if (url) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      }
+    }
+  }
+
+  enqueueOfflineSync(tracks: Track[], delayMs = 2000): void {
+    if (typeof window === 'undefined' || !Array.isArray(tracks) || tracks.length === 0) return;
+    let added = false;
+    for (const t of tracks) {
+      if (!t || !t.id || !t.isOffline || !t.audioUrl || t.audioUrl.startsWith('blob:')) continue;
+      if (this.isTrackOffline(t.id) || this.isDownloading(t.id) || this.queuedOfflineIds.has(t.id)) continue;
+      this.queuedOfflineIds.add(t.id);
+      this.offlineDownloadQueue.push(t);
+      added = true;
+    }
+    if (!added || this.isProcessingOfflineQueue || this.offlineQueueTimer) return;
+    this.offlineQueueTimer = setTimeout(() => {
+      this.offlineQueueTimer = null;
+      this.processOfflineDownloadQueue().catch(() => {});
+    }, Math.max(0, delayMs));
+  }
+
+  private async processOfflineDownloadQueue(): Promise<void> {
+    if (this.isProcessingOfflineQueue) return;
+    this.isProcessingOfflineQueue = true;
+    try {
+      while (this.offlineDownloadQueue.length > 0) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+        const next = this.offlineDownloadQueue.shift()!;
+        this.queuedOfflineIds.delete(next.id);
+        if (!this.isTrackOffline(next.id) && !this.isDownloading(next.id)) {
+          await this.saveTrackOffline(next).catch(() => false);
+        }
+        if (this.offlineDownloadQueue.length > 0) {
+          await new Promise((r) => setTimeout(r, 150));
+        }
+      }
+    } finally {
+      this.isProcessingOfflineQueue = false;
+    }
+  }
 
   revokePreviousBlobUrls(keepTrackId?: string) {
     if (typeof window === 'undefined') return;
@@ -305,6 +361,9 @@ export class OfflineService {
     if (track.isLiveStream) {
       return false;
     }
+    if (this.isTrackOffline(track.id) || this.isDownloading(track.id)) {
+      return this.isTrackOffline(track.id);
+    }
 
     const currentDownloading = new Set(this.downloadingTrackIds());
     currentDownloading.add(track.id);
@@ -454,6 +513,7 @@ export class OfflineService {
         }
         const url = URL.createObjectURL(blob);
         this.blobUrlByTrackId.set(trackId, url);
+        this.evictExcessBlobUrls(trackId);
         return url;
       }
 
@@ -467,6 +527,7 @@ export class OfflineService {
             idbPutBlob(trackId, b).catch(() => {});
             const url = URL.createObjectURL(b);
             this.blobUrlByTrackId.set(trackId, url);
+            this.evictExcessBlobUrls(trackId);
             return url;
           } else {
             cache.delete(cacheKey).catch(() => {});

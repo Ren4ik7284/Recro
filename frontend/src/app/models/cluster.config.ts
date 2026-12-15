@@ -20,12 +20,17 @@ export function resolveDefaultBackend(): string {
     return window.location.origin.replace(/\/+$/, '');
   }
 
-  // 1. Check if we have a valid saved healthy backend (purge dead/legacy nodes)
+  if (host.includes('node-home')) {
+    return MONOBLOCK_NODE;
+  }
+
+  // Check if we have a valid saved healthy backend (purge dead/legacy nodes)
   if (typeof localStorage !== 'undefined') {
     try {
       const saved = localStorage.getItem('recro_fastest_backend');
       if (saved) {
-        if (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || saved.includes('vercel.app')) {
+        const isStaleOnVercel = host.includes('vercel.app') && saved.includes('recro-player.ru');
+        if (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || saved.includes('vercel.app') || isStaleOnVercel) {
           localStorage.removeItem('recro_fastest_backend');
         } else if (saved.startsWith('http')) {
           return saved;
@@ -34,16 +39,15 @@ export function resolveDefaultBackend(): string {
     } catch {}
   }
 
-  // 2. Host-specific defaults
-  if (host.includes('node-home')) {
-    return MONOBLOCK_NODE;
-  }
-
   if (host.includes('vercel.app')) {
     return RENDER_NODE;
   }
 
-  return MOSCOW_NODE;
+  if (host.includes('recro-player.ru')) {
+    return MOSCOW_NODE;
+  }
+
+  return RENDER_NODE;
 }
 
 export function getClusterCandidates(): string[] {
@@ -58,8 +62,10 @@ export function getClusterCandidates(): string[] {
     candidates.push(window.location.origin.replace(/\/+$/, ''), MOSCOW_NODE);
   } else if (host.includes('vercel.app')) {
     candidates.push(RENDER_NODE, MOSCOW_NODE);
-  } else {
+  } else if (host.includes('recro-player.ru')) {
     candidates.push(MOSCOW_NODE, RENDER_NODE);
+  } else {
+    candidates.push(RENDER_NODE, MOSCOW_NODE);
   }
   return Array.from(new Set(candidates.map((u) => u.replace(/\/+$/, ''))));
 }

@@ -96,7 +96,7 @@ export class LiveBackgroundService implements OnDestroy {
   readonly blurLevel = signal<number>(this.loadStorageNumber('recro_bg_blur', 8)); // 0, 8, 16, 24px
   readonly syncThemeWithBg = signal<boolean>(this.loadStorageBool('recro_bg_sync_theme', true));
   readonly applyGlobally = signal<boolean>(this.loadStorageBool('recro_bg_global', true));
-  readonly isGlassTinted = signal<boolean>(this.loadStorageBool('recro_bg_glass_tint', true)); // Тонированное стекло
+  readonly isGlassTinted = signal<boolean>(this.loadStorageBool('recro_bg_glass_tint', false)); // Тонированное стекло
 
   // Панель настроек
   readonly isSettingsOpen = signal<boolean>(false);

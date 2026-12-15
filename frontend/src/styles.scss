@@ -71,7 +71,6 @@ html, body {
 body {
   font-family: var(--font-sans);
   background: var(--theme-ambient-mesh, none), var(--bg-canvas);
-  background-attachment: fixed;
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

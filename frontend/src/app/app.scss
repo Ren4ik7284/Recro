@@ -16,18 +16,16 @@
   background-color: transparent !important;
 
   .app-header {
-    background: rgba(9, 11, 18, 0.78) !important;
-    backdrop-filter: blur(12px) saturate(140%);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    background: rgba(9, 11, 18, 0.86) !important;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
     position: relative;
     z-index: 1000;
   }
 
   .app-sidebar {
-    background: rgba(9, 11, 18, 0.72) !important;
-    backdrop-filter: blur(12px) saturate(140%);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    background: rgba(9, 11, 18, 0.86) !important;
     border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
   }
 
@@ -35,11 +33,9 @@
     background: transparent !important;
   }
 
-  /* Медиатека и таблица треков (матовый стеклянный фон) */
+  /* Медиатека и таблица треков (матовый стеклянный фон без дорогого blur по всей таблице) */
   .tracks-table-wrapper {
-    background: rgba(12, 15, 24, 0.62) !important;
-    backdrop-filter: blur(12px) saturate(140%);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    background: rgba(12, 15, 24, 0.82) !important;
     border: 1px solid rgba(255, 255, 255, 0.08) !important;
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
 
@@ -128,9 +124,7 @@
   }
 
   .smart-wave-card {
-    background: rgba(13, 16, 26, 0.72) !important;
-    backdrop-filter: blur(12px) saturate(140%);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    background: rgba(13, 16, 26, 0.84) !important;
     border: 1px solid rgba(255, 255, 255, 0.1) !important;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
   }
@@ -140,9 +134,9 @@
   }
 
   .player-bar, .app-player-bar, footer.player-bar-wrapper {
-    background: rgba(9, 11, 18, 0.84) !important;
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    background: rgba(9, 11, 18, 0.88) !important;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
   }
 
@@ -157,9 +151,7 @@
   }
 
   .queue-drawer, .right-drawer-panel {
-    background: rgba(10, 13, 22, 0.88) !important;
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    background: rgba(10, 13, 22, 0.92) !important;
     border-left: 1px solid rgba(255, 255, 255, 0.08) !important;
   }
 }
@@ -5554,12 +5546,17 @@ app-header-bar {
             height: 4px;
             background: var(--text-primary);
             border-radius: 1px;
+            contain: strict;
+
+            &:nth-child(1) { height: 5px; }
+            &:nth-child(2) { height: 10px; }
+            &:nth-child(3) { height: 7px; }
           }
 
           &.animating {
-            span:nth-child(1) { animation: waveBarBounce 0.9s ease-in-out infinite alternate; }
-            span:nth-child(2) { animation: waveBarBounce 1.2s ease-in-out infinite alternate 0.2s; }
-            span:nth-child(3) { animation: waveBarBounce 0.7s ease-in-out infinite alternate 0.1s; }
+            span {
+              background: var(--text-primary);
+            }
           }
         }
       }
@@ -5743,10 +5740,7 @@ app-header-bar {
   }
 }
 
-@keyframes waveBarBounce {
-  0% { height: 3px; }
-  100% { height: 12px; }
-}
+/* Replaced infinite height keyframe animation with static contain:strict bars to avoid 60Hz layout recalc */
 
 /* Mix Settings Dialog Styles (Sleek Dark Monochrome) */
 .mix-backdrop {
@@ -7274,11 +7268,11 @@ app-header-bar {
             width: 2px;
             background: #ffffff;
             border-radius: 1px;
-            animation: chartBarAnim 0.8s ease-in-out infinite alternate;
+            contain: strict;
 
-            &:nth-child(1) { height: 60%; animation-delay: 0s; }
-            &:nth-child(2) { height: 100%; animation-delay: 0.2s; }
-            &:nth-child(3) { height: 40%; animation-delay: 0.4s; }
+            &:nth-child(1) { height: 60%; }
+            &:nth-child(2) { height: 100%; }
+            &:nth-child(3) { height: 40%; }
           }
         }
       }
@@ -7373,10 +7367,7 @@ app-header-bar {
   }
 }
 
-@keyframes chartBarAnim {
-  0% { height: 20%; }
-  100% { height: 100%; }
-}
+/* Static equalizer bars replace 60Hz layout animation for zero main-thread recalc churn */
 
 /* ==========================================================================
    Home Explore View (Spotify-like Minimalist Monochrome)

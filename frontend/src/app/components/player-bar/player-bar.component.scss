@@ -95,13 +95,7 @@
           border-radius: 3px;
           box-shadow: 0 0 6px rgba(6, 182, 212, 0.25);
           text-shadow: 0 0 8px rgba(56, 189, 248, 0.4);
-          animation: lossless-glow 3s ease-in-out infinite alternate;
           flex-shrink: 0;
-        }
-
-        @keyframes lossless-glow {
-          0% { border-color: rgba(6, 182, 212, 0.4); box-shadow: 0 0 4px rgba(6, 182, 212, 0.2); }
-          100% { border-color: rgba(59, 130, 246, 0.7); box-shadow: 0 0 8px rgba(59, 130, 246, 0.4); }
         }
       }
 

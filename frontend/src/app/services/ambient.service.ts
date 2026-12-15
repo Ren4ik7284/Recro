@@ -14,7 +14,7 @@ const DEFAULT_PALETTE: AmbientPalette = {
 };
 
 /** Размер канваса для извлечения цвета из обложки: 64×64 даёт в 7× больше пикселей чем 24×24 */
-const PALETTE_CANVAS_SIZE = 64;
+const PALETTE_CANVAS_SIZE = 32;
 
 @Injectable({
   providedIn: 'root',
@@ -36,8 +36,10 @@ export class AmbientService {
 
   constructor() {
     effect(() => {
+      const enabled = this.isEnabled();
+      const hasCustom = this.bgService?.hasCustomWallpaper() ?? false;
       const track = this.audioService.currentTrack();
-      if (!track) {
+      if (!track || !enabled || hasCustom) {
         this.cancelCurrentImage();
         this.palette.set(DEFAULT_PALETTE);
         return;

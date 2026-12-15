@@ -719,13 +719,13 @@ export class PipService {
 
     // Cover & Meta
     if (track) {
-      const coverUrl = (this.libraryService.formatCoverUrl(track.coverUrl, track.title, track.artist) || track.coverUrl) || '';
+      const coverUrl = (this.libraryService.formatCoverUrl(track.coverUrl, track.title, track.artist, 240) || track.coverUrl) || '';
       if (this.dom.coverImg && coverUrl && this.lastRenderedCoverUrl !== coverUrl) {
         this.lastRenderedCoverUrl = coverUrl;
         const img = this.dom.coverImg;
         img.onerror = () => {
           img.onerror = null;
-          const fallback = this.libraryService.getFallbackCoverUrl(track.title, track.artist);
+          const fallback = this.libraryService.getFallbackCoverUrl(track.title, track.artist, 240);
           if (img.src !== fallback) {
             this.lastRenderedCoverUrl = fallback;
             img.src = fallback;

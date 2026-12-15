@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -e
+export NODE_OPTIONS="${NODE_OPTIONS:---dns-result-order=ipv4first}"
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="$DIR/frontend/dist/frontend/browser"

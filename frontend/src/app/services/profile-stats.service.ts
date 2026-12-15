@@ -1,4 +1,4 @@
-import { Injectable, signal, computed, inject, effect } from '@angular/core';
+import { Injectable, OnDestroy, signal, computed, inject, effect } from '@angular/core';
 import { AudioService } from './audio.service';
 import { LibraryService } from './library.service';
 import { AuthService } from './auth.service';
@@ -61,10 +61,20 @@ export class ProfileStatsService {
   private hasTrackCompletedThisPlay = false;
   private lastObservedCurrentTime = -1;
   private lastObservedTimestamp = 0;
+  private liveTrackingIntervalId: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
     this.loadState();
-    this.startLiveTracking();
+
+    // Run 1s live tracking timer ONLY while audio is actually playing
+    effect(() => {
+      const playing = this.audioService.isPlaying();
+      if (playing) {
+        this.startLiveTracking();
+      } else {
+        this.stopLiveTracking();
+      }
+    });
 
     // Cross-device auto sync: реагируем на обновление пользователя с бэкенда (телефон / браузер)
     effect(() => {
@@ -210,10 +220,26 @@ export class ProfileStatsService {
     }
   }
 
-  private startLiveTracking() {
-    if (typeof window === 'undefined') return;
+  ngOnDestroy() {
+    this.stopLiveTracking();
+    if (this.syncStatsTimeout) {
+      clearTimeout(this.syncStatsTimeout);
+      this.syncStatsTimeout = null;
+    }
+  }
 
-    window.setInterval(() => {
+  private stopLiveTracking() {
+    if (this.liveTrackingIntervalId !== null) {
+      clearInterval(this.liveTrackingIntervalId);
+      this.liveTrackingIntervalId = null;
+    }
+    this.lastObservedCurrentTime = -1;
+  }
+
+  private startLiveTracking() {
+    if (typeof window === 'undefined' || this.liveTrackingIntervalId !== null) return;
+
+    this.liveTrackingIntervalId = setInterval(() => {
       const isPlaying = this.audioService.isPlaying();
       const curTime = this.audioService.currentTime();
       const dur = this.audioService.duration();

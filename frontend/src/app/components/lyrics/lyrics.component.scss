@@ -29,11 +29,11 @@
 
   .lyrics-blur-cover {
     position: absolute;
-    inset: -60px;
+    inset: -20px;
     background-size: cover;
     background-position: center;
-    filter: blur(48px) saturate(2.0) brightness(0.32);
-    transform: scale(1.2);
+    filter: blur(18px) saturate(1.8) brightness(0.32);
+    transform: scale(1.06);
     transition: background-image 0.8s ease;
   }
 
@@ -58,9 +58,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 16px 36px;
-  background: rgba(0, 0, 0, 0.25);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(10, 10, 14, 0.78);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 
   .lyrics-track-summary {

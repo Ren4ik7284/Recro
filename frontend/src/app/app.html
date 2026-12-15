@@ -1,6 +1,8 @@
 <div class="app-layout" [class.glass-tint-mode]="bgService.isGlassTinted() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" (click)="activePlaylistPickerTrackId.set(null)">
   @if (bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
-    <app-live-background></app-live-background>
+    @defer (when bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
+      <app-live-background></app-live-background>
+    }
   }
   @if (ambientService.isEnabled() && !bgService.hasCustomWallpaper() && (!bgService.applyGlobally() || bgService.activePreset() === 'default' || bgService.activePreset() === 'off')) {
     <div 
@@ -70,12 +72,14 @@
         }
         
         @if (activeTab() === 'profile') {
-          <app-profile
-            [showCloseButton]="false"
-            (openPlaylist)="openPlaylistFromProfile($event)"
-            (createPlaylist)="openCreatePlaylistModal()"
-            (searchArtist)="searchArtistFromProfile($event)"
-          ></app-profile>
+          @defer (when activeTab() === 'profile') {
+            <app-profile
+              [showCloseButton]="false"
+              (openPlaylist)="openPlaylistFromProfile($event)"
+              (createPlaylist)="openCreatePlaylistModal()"
+              (searchArtist)="searchArtistFromProfile($event)"
+            ></app-profile>
+          }
         } @else {
         <div class="view-header">
           <div class="view-header-main-row">
@@ -213,7 +217,7 @@
                   <div class="wave-track-meta">
                     <div class="wave-track-cover">
                       @if (audioService.currentTrack()!.coverUrl) {
-                        <img [src]="formatCover(audioService.currentTrack()!.coverUrl, audioService.currentTrack()!.title, audioService.currentTrack()!.artist)" alt="Cover" />
+                        <img [src]="formatCover(audioService.currentTrack()!.coverUrl, audioService.currentTrack()!.title, audioService.currentTrack()!.artist, 120)" alt="Cover" />
                       } @else {
                         <div class="wave-cover-placeholder">
                           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -1514,11 +1518,13 @@
 
   
   @if (audioService.currentTrack()) {
-    <app-player-bar
-      (toggleQueueDrawer)="toggleQueueDrawer()"
-      (expandMobilePlayer)="expandMobilePlayer()"
-      (openAddToPlaylist)="openAddToPlaylistModal($event)"
-    ></app-player-bar>
+    @defer (when audioService.currentTrack()) {
+      <app-player-bar
+        (toggleQueueDrawer)="toggleQueueDrawer()"
+        (expandMobilePlayer)="expandMobilePlayer()"
+        (openAddToPlaylist)="openAddToPlaylistModal($event)"
+      ></app-player-bar>
+    }
   }
 
   
@@ -1602,7 +1608,7 @@
 
       <div class="sheet-art-wrap">
         <img 
-          [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist)" 
+          [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 240)" 
           alt="" 
           class="sheet-art-img" 
           loading="eager"
@@ -1716,14 +1722,16 @@
               <span class="live-stream-label">{{ i18n.currentLang() === 'ru' ? 'ПРЯМОЙ ЭФИР • ОНЛАЙН-ПОТОК' : 'LIVE STREAM' }}</span>
             </div>
           } @else {
-            <app-wavy-slider
-              [value]="isScrubbing() ? scrubTime() : audioService.currentTime()"
-              [max]="audioService.duration() || 100"
-              [isPlaying]="audioService.isPlaying()"
-              (scrubStart)="onScrubStart()"
-              (scrub)="onScrubberInput($event)"
-              (seek)="onScrubberChange($event)"
-            ></app-wavy-slider>
+            @defer (when isMobilePlayerExpanded() && audioService.currentTrack()) {
+              <app-wavy-slider
+                [value]="isScrubbing() ? scrubTime() : audioService.currentTime()"
+                [max]="audioService.duration() || 100"
+                [isPlaying]="audioService.isPlaying()"
+                (scrubStart)="onScrubStart()"
+                (scrub)="onScrubberInput($event)"
+                (seek)="onScrubberChange($event)"
+              ></app-wavy-slider>
+            }
           }
         </div>
         <div class="sheet-time-row font-mono">
@@ -2274,7 +2282,7 @@
                       <div class="search-result-row">
                         <div class="res-cover-wrap">
                           @if (item.coverUrl) {
-                            <img [src]="item.coverUrl" alt="cover" class="res-img" />
+                            <img [src]="formatCover(item.coverUrl, item.title, item.artist, 120)" alt="cover" class="res-img" loading="lazy" decoding="async" (error)="onCoverError($event, item)" />
                           } @else {
                             <div class="res-cover-placeholder">
                               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -2995,9 +3003,9 @@
         </button>
 
         @if (installPlatformTab() === 'linux') {
-          <div class="dotify-terminal-hint" (click)="copyInstallCommand('curl -fsSL https://recro-player.ru/install.sh | bash')" title="{{ i18n.currentLang() === 'ru' ? 'Нажмите, чтобы скопировать команду' : 'Click to copy command' }}">
+          <div class="dotify-terminal-hint" (click)="copyInstallCommand(getLinuxInstallCommand())" title="{{ i18n.currentLang() === 'ru' ? 'Нажмите, чтобы скопировать команду' : 'Click to copy command' }}">
             <span class="dotify-terminal-label">{{ i18n.currentLang() === 'ru' ? 'Команда для терминала:' : 'Terminal command:' }}</span>
-            <code class="dotify-terminal-cmd font-mono">curl -fsSL https://recro-player.ru/install.sh | bash</code>
+            <code class="dotify-terminal-cmd font-mono">{{ getLinuxInstallCommand() }}</code>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -3236,13 +3244,15 @@
   @if (isProfileModalOpen()) {
     <div class="modal-backdrop profile-full-backdrop" (click)="closeProfileModal()">
       <div class="profile-full-dialog" (click)="$event.stopPropagation()">
-        <app-profile
-          [showCloseButton]="true"
-          (close)="closeProfileModal()"
-          (openPlaylist)="openPlaylistFromProfile($event)"
-          (createPlaylist)="openCreatePlaylistModal()"
-          (searchArtist)="searchArtistFromProfile($event)"
-        ></app-profile>
+        @defer (when isProfileModalOpen()) {
+          <app-profile
+            [showCloseButton]="true"
+            (close)="closeProfileModal()"
+            (openPlaylist)="openPlaylistFromProfile($event)"
+            (createPlaylist)="openCreatePlaylistModal()"
+            (searchArtist)="searchArtistFromProfile($event)"
+          ></app-profile>
+        }
       </div>
     </div>
   }
@@ -3298,7 +3308,7 @@
                 <div class="w-hero-track-card">
                   <div class="w-hero-cover">
                     @if (ws.top_tracks[0].cover_url) {
-                      <img [src]="ws.top_tracks[0].cover_url" alt="" />
+                      <img [src]="formatCover(ws.top_tracks[0].cover_url, ws.top_tracks[0].title, ws.top_tracks[0].artist, 240)" alt="" loading="lazy" decoding="async" />
                     } @else {
                       <div class="w-hero-placeholder">
                         <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
@@ -3323,7 +3333,7 @@
                       <div class="w-ranked-row">
                         <span class="w-row-idx font-mono">#{{ i + 2 }}</span>
                         @if (tr.cover_url) {
-                          <img [src]="tr.cover_url" alt="" class="w-row-thumb" />
+                          <img [src]="formatCover(tr.cover_url, tr.title, tr.artist, 120)" alt="" class="w-row-thumb" loading="lazy" decoding="async" />
                         }
                         <div class="w-row-info">
                           <span class="w-row-name notranslate" translate="no">{{ tr.title }}</span>
@@ -3401,7 +3411,7 @@
                 <div class="history-row" (click)="playFromHistory(item)">
                   <div class="h-cover-wrap">
                     @if (item.cover_url) {
-                      <img [src]="item.cover_url" alt="" class="h-cover-img" />
+                      <img [src]="formatCover(item.cover_url, item.track_title, item.track_artist, 120)" alt="" class="h-cover-img" loading="lazy" decoding="async" />
                     } @else {
                       <div class="h-cover-placeholder">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -3837,15 +3847,35 @@
     </div>
   }
 
-  <app-sleep-timer-modal></app-sleep-timer-modal>
-
-  @if (audioService.isVisualizerOpen()) {
-    <app-visualizer [mode]="'full'"></app-visualizer>
+  @if (timerService.isTimerModalOpen() || timerService.isFinishModalOpen()) {
+    @defer (when timerService.isTimerModalOpen() || timerService.isFinishModalOpen()) {
+      <app-sleep-timer-modal></app-sleep-timer-modal>
+    }
   }
 
-  <app-lyrics-view></app-lyrics-view>
-  <app-floating-mini-player></app-floating-mini-player>
-  <app-live-background-settings></app-live-background-settings>
+  @if (audioService.isVisualizerOpen()) {
+    @defer (when audioService.isVisualizerOpen()) {
+      <app-visualizer [mode]="'full'"></app-visualizer>
+    }
+  }
+
+  @if (lyricsService.isLyricsOpen()) {
+    @defer (when lyricsService.isLyricsOpen()) {
+      <app-lyrics-view></app-lyrics-view>
+    }
+  }
+
+  @if (pipService.isFloatingFallbackActive()) {
+    @defer (when pipService.isFloatingFallbackActive()) {
+      <app-floating-mini-player></app-floating-mini-player>
+    }
+  }
+
+  @if (bgService.isSettingsOpen()) {
+    @defer (when bgService.isSettingsOpen()) {
+      <app-live-background-settings></app-live-background-settings>
+    }
+  }
 
   @if (toastMessage()) {
     <div class="system-toast" role="status" aria-live="polite">

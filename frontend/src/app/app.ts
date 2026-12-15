@@ -101,10 +101,10 @@ export class App implements OnInit, OnDestroy {
   private scrollRafId: number | null = null;
   private homeRefreshIntervalId: ReturnType<typeof setInterval> | null = null;
 
-  private readonly TRACK_VIRTUAL_THRESHOLD = 80;
+  private readonly TRACK_VIRTUAL_THRESHOLD = 30;
   private readonly DESKTOP_TRACK_ROW_HEIGHT = 50;
   private readonly MOBILE_TRACK_ROW_HEIGHT = 62;
-  private readonly TRACK_OVERSCAN_ROWS = 15;
+  private readonly TRACK_OVERSCAN_ROWS = 8;
 
   readonly trackListWindow = computed(() => {
     const tracks = this.libraryService.filteredTracks();
@@ -645,6 +645,17 @@ export class App implements OnInit, OnDestroy {
     return isRu ? 'Установить' : 'Install';
   }
 
+  getInstallOrigin(): string {
+    if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+      return window.location.origin.replace(/\/+$/, '');
+    }
+    return 'https://recro-player.vercel.app';
+  }
+
+  getLinuxInstallCommand(): string {
+    return `curl -fsSL ${this.getInstallOrigin()}/install.sh | bash`;
+  }
+
   downloadSelectedPackage() {
     const tab = this.installPlatformTab();
     if (tab === 'linux') {
@@ -653,7 +664,7 @@ export class App implements OnInit, OnDestroy {
         if (this.canInstallPwa()) {
           this.pwaService.promptInstall();
         } else {
-          this.copyInstallCommand('curl -fsSL https://recro-player.ru/install.sh | bash');
+          this.copyInstallCommand(this.getLinuxInstallCommand());
           this.showToast(this.i18n.currentLang() === 'ru' ? 'Команда установки скопирована в буфер обмена' : 'Install command copied to clipboard');
         }
       } else if (distro === 'deb') {
@@ -714,7 +725,7 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
-  copyInstallCommand(cmd: string = 'curl -sSL https://recro-player.ru/install.sh | bash') {
+  copyInstallCommand(cmd: string = this.getLinuxInstallCommand()) {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(cmd).then(() => {
         this.showToast(this.i18n.currentLang() === 'ru' ? 'Команда скопирована! Вставьте в терминал.' : 'Command copied to clipboard!');

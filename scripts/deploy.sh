@@ -29,6 +29,7 @@ if [ "$MODE" = "frontend" ] || [ "$MODE" = "all" ]; then
 
     echo "📦 [2/2] Синхронизация dist_frontend и упаковка..."
     mkdir -p "$DIR/dist_frontend"
+    rm -f "$DIR/dist_frontend"/main-*.js "$DIR/dist_frontend"/chunk-*.js "$DIR/dist_frontend"/styles-*.css
     cp -rf "$DIR/frontend/dist/frontend/browser/"* "$DIR/dist_frontend/"
     TAR_TMP="/tmp/recro-frontend-deploy.tar.gz"
     tar -czf "$TAR_TMP" -C "$DIR/frontend/dist/frontend/browser" .
@@ -39,11 +40,11 @@ if [ "$MODE" = "frontend" ] || [ "$MODE" = "all" ]; then
             # Если это bebragnom89, синхронизируем Caddyfile
             if [ "$SVR" = "bebragnom89" ]; then
                 scp -o ConnectTimeout=8 "$DIR/Caddyfile" $SVR:/tmp/Caddyfile 2>/dev/null || true
-                ssh -o ConnectTimeout=8 $SVR "mkdir -p $REMOTE_PATH/frontend && tar -xzf /tmp/recro-frontend-deploy.tar.gz -C $REMOTE_PATH/frontend && rm -f /tmp/recro-frontend-deploy.tar.gz && mv -f /tmp/Caddyfile /etc/caddy/Caddyfile && systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null || true"
+                ssh -o ConnectTimeout=8 $SVR "mkdir -p $REMOTE_PATH/frontend && rm -f $REMOTE_PATH/frontend/main-*.js $REMOTE_PATH/frontend/chunk-*.js $REMOTE_PATH/frontend/styles-*.css && tar -xzf /tmp/recro-frontend-deploy.tar.gz -C $REMOTE_PATH/frontend && rm -f /tmp/recro-frontend-deploy.tar.gz && mv -f /tmp/Caddyfile /etc/caddy/Caddyfile && systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null || true"
             elif [ "$SVR" = "monoblock" ]; then
-                ssh -o ConnectTimeout=8 $SVR "mkdir -p $REMOTE_PATH/frontend && tar -xzf /tmp/recro-frontend-deploy.tar.gz -C $REMOTE_PATH/frontend && rm -f /tmp/recro-frontend-deploy.tar.gz"
+                ssh -o ConnectTimeout=8 $SVR "mkdir -p $REMOTE_PATH/frontend && rm -f $REMOTE_PATH/frontend/main-*.js $REMOTE_PATH/frontend/chunk-*.js $REMOTE_PATH/frontend/styles-*.css && tar -xzf /tmp/recro-frontend-deploy.tar.gz -C $REMOTE_PATH/frontend && rm -f /tmp/recro-frontend-deploy.tar.gz"
             else
-                ssh -o ConnectTimeout=8 $SVR "mkdir -p $REMOTE_PATH/frontend && tar -xzf /tmp/recro-frontend-deploy.tar.gz -C $REMOTE_PATH/frontend && rm -f /tmp/recro-frontend-deploy.tar.gz && systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null || true"
+                ssh -o ConnectTimeout=8 $SVR "mkdir -p $REMOTE_PATH/frontend && rm -f $REMOTE_PATH/frontend/main-*.js $REMOTE_PATH/frontend/chunk-*.js $REMOTE_PATH/frontend/styles-*.css && tar -xzf /tmp/recro-frontend-deploy.tar.gz -C $REMOTE_PATH/frontend && rm -f /tmp/recro-frontend-deploy.tar.gz && systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null || true"
             fi
             echo "✅ Сервер $SVR успешно обновлен!"
         else
@@ -117,13 +118,10 @@ echo ""
 echo "=================================================="
 echo "✅ ДЕПЛОЙ УСПЕШНО ЗАВЕРШЕН!"
 echo "=================================================="
-echo "🌐 Основной домен (РФ без VPN и по всему миру с VPN):"
+echo "🌐 Основной домен (при доступе к Cloudflare / через VPN):"
 echo "   👉 https://recro-player.ru"
 echo ""
-echo "🌐 Прямые хосты (VPS):"
-echo "   👉 http://80.87.202.157 (Москва)"
-echo "   👉 http://177.3.217.64 (Франкфурт)"
-echo ""
-echo "☁️ Облачное зеркало (Vercel):"
+echo "☁️ Облачное зеркало (Vercel + Render, работает из РФ без VPN):"
 echo "   👉 https://recro-player.vercel.app"
+echo "   👉 https://recro.onrender.com"
 echo "=================================================="

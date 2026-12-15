@@ -119,14 +119,18 @@ export class AudioService implements OnDestroy {
 
   private startStartupWatchdog(track: Track, requestId: number) {
     this.clearStartupWatchdog();
+    const activeBase = typeof this.libraryService?.getBackendUrl === 'function'
+      ? this.libraryService.getBackendUrl()
+      : '';
+    const timeoutMs = activeBase.includes('onrender.com') ? 14000 : 6500;
     this.startupWatchdogTimer = setTimeout(() => {
       if (requestId !== this.currentPlayRequestId) return;
       const currentPos = this.audio.currentTime || 0;
       if (!this.hasAudioStartedPlaying || currentPos < 0.3 || this.audio.paused || this.audio.readyState < 2) {
-        console.warn(`[AudioService] Track startup stalled (>6.0s, pos=${currentPos.toFixed(2)}s, readyState=${this.audio.readyState}) for "${track.title}", failing over cluster...`);
+        console.warn(`[AudioService] Track startup stalled (>${(timeoutMs / 1000).toFixed(1)}s, pos=${currentPos.toFixed(2)}s, readyState=${this.audio.readyState}) for "${track.title}", failing over cluster...`);
         this.handlePlaybackFailure('startup_stall');
       }
-    }, 6000);
+    }, timeoutMs);
   }
   // Timestamp-дебаунс для ensureSmartQueue в timeupdate: не спамить вызов каждые 250ms
   private lastQueueEnsureTime = 0;
@@ -466,9 +470,18 @@ export class AudioService implements OnDestroy {
 
   }
 
+  private clearPreloadCoverImg(): void {
+    if (!this.preloadCoverImg) return;
+    this.preloadCoverImg.onload = null;
+    this.preloadCoverImg.onerror = null;
+    this.preloadCoverImg.src = '';
+    this.preloadCoverImg = null;
+  }
+
   ngOnDestroy(): void {
     this.audioListenerAbort?.abort();
     this.globalListenerAbort?.abort();
+    this.clearPreloadCoverImg();
     if (this.fadeIntervalId) {
       clearInterval(this.fadeIntervalId);
       this.fadeIntervalId = null;
@@ -1283,7 +1296,8 @@ export class AudioService implements OnDestroy {
       if (reqId !== this.currentPlayRequestId) return;
 
       let altUrl = '';
-      if (attempt === 1) {
+      const useFallbackSearch = attempt === 2 || (activeBase === prevBase && cur.title);
+      if (!useFallbackSearch) {
         const rawUrl = (cur.audioUrl || '').trim();
         if (rawUrl.includes('/api/stream')) {
           const streamIdx = rawUrl.indexOf('/api/stream');
@@ -1513,7 +1527,10 @@ export class AudioService implements OnDestroy {
         return `${origin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
       };
 
-      const cover = getFullUrl(track.coverUrl);
+      const sizedCover = typeof this.libraryService?.formatCoverUrl === 'function'
+        ? (this.libraryService.formatCoverUrl(track.coverUrl, track.title, track.artist, 240) || track.coverUrl)
+        : track.coverUrl;
+      const cover = getFullUrl(sizedCover);
       const isDefault = cover.endsWith('/icons/icon-512.png');
       const artwork: MediaImage[] = [];
       if (!isDefault) {
@@ -1938,6 +1955,7 @@ export class AudioService implements OnDestroy {
       this.audio.load();
     } catch {}
     this.offlineService.revokeAllBlobUrls();
+    this.clearPreloadCoverImg();
     this.lastPreloadedTrackId = null;
     this.preloadedNextTrack.set(null);
     this.isPlaying.set(false);
@@ -2483,13 +2501,8 @@ export class AudioService implements OnDestroy {
 
     // Preload next track's cover image in background memory so when switched, it renders with 0ms delay!
     if (typeof window !== 'undefined') {
-      if (this.preloadCoverImg) {
-        this.preloadCoverImg.onload = null;
-        this.preloadCoverImg.onerror = null;
-        this.preloadCoverImg.src = '';
-        this.preloadCoverImg = null;
-      }
-      const coverUrl = this.libraryService.formatCoverUrl(nextTrack.coverUrl, nextTrack.title, nextTrack.artist);
+      this.clearPreloadCoverImg();
+      const coverUrl = this.libraryService.formatCoverUrl(nextTrack.coverUrl, nextTrack.title, nextTrack.artist, 120);
       if (coverUrl) {
         const preImg = new Image();
         preImg.decoding = 'async';
@@ -2610,14 +2623,16 @@ export class AudioService implements OnDestroy {
         }
       }
 
-      // Pre-cache cover art in memory
+      // Pre-cache cover art at thumbnail size, reusing tracked preloadCoverImg slot
       if (typeof window !== 'undefined') {
+        this.clearPreloadCoverImg();
         const coverUrl = typeof this.libraryService?.formatCoverUrl === 'function'
-          ? this.libraryService.formatCoverUrl(preparedStarter.coverUrl, preparedStarter.title, preparedStarter.artist)
+          ? this.libraryService.formatCoverUrl(preparedStarter.coverUrl, preparedStarter.title, preparedStarter.artist, 120)
           : preparedStarter.coverUrl;
         if (coverUrl) {
           const img = new Image();
           img.decoding = 'async';
+          this.preloadCoverImg = img;
           img.src = coverUrl;
         }
       }
@@ -2826,16 +2841,8 @@ export class AudioService implements OnDestroy {
       // Note: next track prefetch is handled in timeupdate when nearing completion (>75%),
       // avoiding concurrent network & CPU competition while currently playing track is early in stream.
 
-      if (typeof window !== 'undefined') {
-        for (const t of strictlyUniqueTracks.slice(0, 3)) {
-          const u = this.libraryService.formatCoverUrl(t.coverUrl, t.title, t.artist);
-          if (u) {
-            const preImg = new Image();
-            preImg.decoding = 'async';
-            preImg.src = u;
-          }
-        }
-      }
+      // NOTE: Do not speculatively decode multiple batch covers into browser shared memory here;
+      // preloadNextTrack() already warms the immediate next track's 120px thumbnail on demand.
     }
   }
 

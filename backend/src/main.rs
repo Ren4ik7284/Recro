@@ -257,6 +257,7 @@ async fn main() {
         .route("/api/new-releases", get(handlers::search::get_new_releases))
         .route("/api/recommendations", get(get_recommendations))
         .route("/api/similar-tracks", get(get_similar_tracks))
+        .route("/api/wave/discover", post(handlers::search::discover_wave))
         .route("/api/extract", get(extract_info))
         .route("/api/stream", get(stream_audio))
         .route("/api/lyrics", get(get_lyrics))

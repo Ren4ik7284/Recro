@@ -2,10 +2,17 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { LibraryService } from './library.service';
+import { AudioService } from './audio.service';
+import { BpmService } from './bpm.service';
+import { VisualizerComponent } from '../components/visualizer/visualizer.component';
+import { WavySliderComponent } from '../components/wavy-slider/wavy-slider.component';
 import { LiveBackgroundService } from './live-background.service';
 import { TimerService } from './timer.service';
 import { ThemeService } from './theme.service';
 import { OfflineService } from './offline.service';
+import { RecommendationService } from './recommendation.service';
+import { AuthService } from './auth.service';
+import { signal } from '@angular/core';
 
 describe('Memory leak regressions', () => {
   const originalCreateObjectURL = URL.createObjectURL;
@@ -254,5 +261,254 @@ describe('Memory leak regressions', () => {
     expect(a).toBeTruthy();
     expect(b).toBe(a);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds cover preload width to 120px and clears preloadCoverImg on stopPlayback', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), AudioService, LibraryService],
+    });
+    const audio = TestBed.inject(AudioService);
+    const lib = TestBed.inject(LibraryService);
+    const formatSpy = vi.spyOn(lib, 'formatCoverUrl');
+
+    const nextTrack = {
+      id: 'next-1',
+      title: 'Next Song',
+      artist: 'Artist',
+      duration: 180,
+      audioUrl: '/api/stream?id=next-1',
+      coverUrl: 'https://i.ytimg.com/vi/abc/hqdefault.jpg',
+      genre: 'Pop',
+      format: 'mp3' as const,
+      plays: 0,
+      isFavorite: false,
+      addedAt: '2026-01-01',
+    };
+
+    audio.queue.set([
+      { ...nextTrack, id: 'cur-1', title: 'Cur Song' },
+      nextTrack,
+    ]);
+    audio.queueIndex.set(0);
+
+    await (audio as any).preloadNextTrack();
+
+    expect(formatSpy).toHaveBeenCalledWith(nextTrack.coverUrl, nextTrack.title, nextTrack.artist, 120);
+    const preloadImg = (audio as any).preloadCoverImg as HTMLImageElement | null;
+    expect(preloadImg).toBeTruthy();
+    expect(preloadImg?.src).toContain('w=120');
+
+    audio.stopPlayback();
+    expect((audio as any).preloadCoverImg).toBeNull();
+  });
+
+  it('bounds visualizer color extraction cover request to 120px thumbnail', () => {
+    TestBed.configureTestingModule({
+      imports: [VisualizerComponent],
+      providers: [provideZonelessChangeDetection()],
+    });
+    const fixture = TestBed.createComponent(VisualizerComponent);
+    const comp = fixture.componentInstance;
+    const lib = TestBed.inject(LibraryService);
+    const formatSpy = vi.spyOn(lib, 'formatCoverUrl');
+
+    (comp as any).updateTrackColor({
+      id: 'vis-1',
+      title: 'Visual Track',
+      artist: 'Visual Artist',
+      duration: 120,
+      audioUrl: '/api/stream?id=vis-1',
+      coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/cover.jpg',
+      genre: 'Electronic',
+      format: 'mp3',
+      plays: 0,
+      isFavorite: false,
+      addedAt: '2026-01-01',
+    });
+
+    expect(formatSpy).toHaveBeenCalledWith(
+      'https://is1-ssl.mzstatic.com/image/thumb/cover.jpg',
+      'Visual Track',
+      'Visual Artist',
+      120
+    );
+    fixture.destroy();
+  });
+
+  it('checks WavySliderComponent visibility without per-frame getBoundingClientRect calls', () => {
+    TestBed.configureTestingModule({
+      imports: [WavySliderComponent],
+      providers: [provideZonelessChangeDetection()],
+    });
+    const fixture = TestBed.createComponent(WavySliderComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+
+    (comp as any).cachedWidth = 300;
+    (comp as any).cachedHeight = 24;
+    (comp as any).isIntersecting = true;
+
+    const hostRectSpy = vi.spyOn(fixture.nativeElement, 'getBoundingClientRect');
+    expect((comp as any).isVisible()).toBe(true);
+    expect(hostRectSpy).not.toHaveBeenCalled();
+
+    (comp as any).cachedWidth = 0;
+    expect((comp as any).isVisible()).toBe(false);
+    expect(hostRectSpy).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('stops BpmService detection loop when WebAudio frequency data remains unavailable', () => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), BpmService, AudioService],
+    });
+    const bpm = TestBed.inject(BpmService);
+    const audio = TestBed.inject(AudioService);
+    audio.isPlaying.set(true);
+    vi.spyOn(audio, 'getAudioFrequencyData').mockReturnValue(false);
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1 as any);
+
+    (bpm as any).currentTrackId = 'opaque-1';
+    (bpm as any).isDetecting.set(true);
+    (bpm as any).detectStartTime = performance.now();
+    (bpm as any).lastSampleTime = 0;
+    (bpm as any).unavailableFrames = 59;
+
+    (bpm as any).loopDetect();
+
+    expect(bpm.isDetecting()).toBe(false);
+    rafSpy.mockRestore();
+  });
+
+  it('defers RecommendationService history sync and discovery prewarm on startup', async () => {
+    const mockLib = {
+      mixConfig: signal({ mood: 'all', source: 'discovery_heavy', language: 'all' }),
+      dislikedTrackIds: signal(new Set<string>()),
+      tracks: signal([
+        {
+          id: 't1',
+          title: 'Test Track',
+          artist: 'Test Artist',
+          duration: 180,
+          audioUrl: '/api/stream?id=t1',
+          genre: 'Rock',
+          format: 'mp3',
+          plays: 1,
+          isFavorite: true,
+          addedAt: '2026-01-01',
+        },
+      ]),
+      playlists: signal([]),
+      getStorageUserId: () => 'test-user',
+      isDisliked: () => false,
+      isArtistDisliked: () => false,
+      isBackendOnline: () => true,
+      isClusterInOfflineCooldown: () => false,
+      getHistory: vi.fn().mockResolvedValue([]),
+      discoverWave: vi.fn().mockResolvedValue([]),
+      getRecommendations: vi.fn().mockResolvedValue([]),
+      getSimilarTracks: vi.fn().mockResolvedValue([]),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        RecommendationService,
+        { provide: LibraryService, useValue: mockLib },
+      ],
+    });
+    const rec = TestBed.inject(RecommendationService);
+    await Promise.resolve();
+
+    expect(mockLib.getHistory).not.toHaveBeenCalled();
+    expect(mockLib.discoverWave).not.toHaveBeenCalled();
+    expect(mockLib.getRecommendations).not.toHaveBeenCalled();
+    expect(rec.isMixActive()).toBe(false);
+  });
+
+  it('processes OfflineService downloads sequentially (concurrency=1) and bounds Blob URLs', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), OfflineService, LibraryService, AuthService],
+    });
+    const offline = TestBed.inject(OfflineService);
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    vi.spyOn(offline, 'saveTrackOffline').mockImplementation(async () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 10));
+      inFlight--;
+      return true;
+    });
+
+    const tracks = [1, 2, 3].map((i) => ({
+      id: `off-${i}`,
+      title: `Track ${i}`,
+      artist: 'Artist',
+      duration: 180,
+      audioUrl: `/api/stream?id=off-${i}`,
+      genre: 'Pop',
+      format: 'mp3' as const,
+      plays: 0,
+      isFavorite: false,
+      isOffline: true,
+      addedAt: '2026-01-01',
+    }));
+
+    offline.enqueueOfflineSync(tracks, 0);
+    await new Promise((r) => setTimeout(r, 450));
+    expect(maxInFlight).toBe(1);
+
+    (offline as any).blobUrlByTrackId.set('a', 'blob:http://localhost/test-a');
+    (offline as any).blobUrlByTrackId.set('b', 'blob:http://localhost/test-b');
+    (offline as any).blobUrlByTrackId.set('c', 'blob:http://localhost/test-c');
+    (offline as any).blobUrlByTrackId.set('d', 'blob:http://localhost/test-d');
+    (offline as any).evictExcessBlobUrls('d');
+    expect((offline as any).blobUrlByTrackId.size).toBe(3);
+    expect((offline as any).blobUrlByTrackId.has('a')).toBe(false);
+  });
+
+  it('does not mirror profile data into recro_user_data cookie in AuthService.updateProfile', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), AuthService],
+    });
+    const auth = TestBed.inject(AuthService);
+    await auth.updateProfile({ username: 'Tester', avatar_url: 'data:image/png;base64,AAA' });
+    expect(document.cookie).not.toContain('recro_user_data=');
+  });
+
+  it('short-circuits LibraryService.syncWithBackendOnStartup when server reports unchanged', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), LibraryService, AuthService],
+    });
+    const lib = TestBed.inject(LibraryService);
+    const auth = TestBed.inject(AuthService);
+
+    vi.spyOn(auth, 'isAuthenticated').mockReturnValue(true);
+    lib.tracks.set([
+      {
+        id: 't-keep',
+        title: 'Keep',
+        artist: 'Artist',
+        duration: 120,
+        audioUrl: '/api/stream?id=t-keep',
+        genre: 'Pop',
+        format: 'mp3',
+        plays: 0,
+        isFavorite: false,
+        addedAt: '2026-01-01',
+      },
+    ]);
+    localStorage.setItem((lib as any).STORAGE_KEY_CLOUD_UPDATED_AT, '123456');
+
+    const fetchSpy = vi.spyOn(lib, 'fetchJsonWithClusterFailover').mockResolvedValue({
+      unchanged: true,
+      updated_at: 123456,
+    });
+
+    await lib.syncWithBackendOnStartup(false);
+    expect(fetchSpy).toHaveBeenCalledWith('/api/sync?since=123456', expect.any(Object), 3500);
+    expect(lib.isCloudSynced()).toBe(true);
   });
 });

@@ -4,7 +4,7 @@
     @if (audioService.currentTrack(); as cur) {
       <div 
         class="floating-pip-backdrop"
-        [style.background-image]="'url(' + (libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist) || cur.coverUrl) + ')'"
+        [style.background-image]="'url(' + (libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 120) || cur.coverUrl) + ')'"
       ></div>
     }
 
@@ -49,7 +49,7 @@
     <div class="floating-pip-cover-wrap" (click)="expandLyrics()" [title]="i18n.t('player.pipExpand')">
       @if (audioService.currentTrack(); as cur) {
         <img 
-          [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist) || cur.coverUrl" 
+          [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 240) || cur.coverUrl" 
           alt="Cover" 
           class="floating-pip-square-cover"
           (error)="onCoverError($event, cur)"

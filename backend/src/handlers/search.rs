@@ -1349,6 +1349,186 @@ pub async fn get_similar_tracks(
 }
 
 #[derive(Debug, serde::Deserialize, Default)]
+pub struct WaveSeedSample {
+    pub title: String,
+    pub artist: String,
+}
+
+#[derive(Debug, serde::Deserialize, Default)]
+pub struct WaveDiscoverRequest {
+    pub seed_title: Option<String>,
+    pub seed_artist: Option<String>,
+    #[serde(default)]
+    pub artists: Vec<String>,
+    #[serde(default)]
+    pub favorite_samples: Vec<WaveSeedSample>,
+    pub genre: Option<String>,
+    pub language: Option<String>,
+    #[serde(default)]
+    pub exclude_ids: Vec<String>,
+    #[serde(default)]
+    pub disliked_artists: Vec<String>,
+    pub limit: Option<usize>,
+}
+
+/// Aggregates wave discovery candidates server-side in one request so the browser
+/// does not issue 8-12 parallel discovery HTTP calls on startup or mix replenishment.
+pub async fn discover_wave(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(req): Json<WaveDiscoverRequest>,
+) -> Result<Json<Vec<SearchTrack>>, StatusCode> {
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("wave_discover:{}", client_ip),
+        60,
+        60,
+    )?;
+
+    let limit = req.limit.unwrap_or(28).clamp(4, 60);
+    let lang = req.language.as_deref().unwrap_or("all").trim().to_ascii_lowercase();
+    let genre = req.genre.clone().filter(|g| !g.trim().is_empty());
+
+    enum WaveTask {
+        Similar { title: String, artist: String, limit: usize },
+        Recommend { artist: String, genre: Option<String>, limit: usize },
+    }
+
+    let mut planned = Vec::new();
+    if let Some(seed_art) = req.seed_artist.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(seed_tit) = req.seed_title.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            planned.push(WaveTask::Similar {
+                title: seed_tit.to_string(),
+                artist: seed_art.to_string(),
+                limit: 15,
+            });
+        }
+        planned.push(WaveTask::Recommend {
+            artist: seed_art.to_string(),
+            genre: genre.clone(),
+            limit: 15,
+        });
+    }
+
+    for art in req.artists.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).take(3) {
+        planned.push(WaveTask::Recommend {
+            artist: art.to_string(),
+            genre: genre.clone(),
+            limit: 12,
+        });
+    }
+
+    for fav in req.favorite_samples.iter().take(2) {
+        let t = fav.title.trim();
+        let a = fav.artist.trim();
+        if !t.is_empty() && !a.is_empty() {
+            planned.push(WaveTask::Similar {
+                title: t.to_string(),
+                artist: a.to_string(),
+                limit: 12,
+            });
+        }
+    }
+
+    if planned.is_empty() {
+        let fallback_genre = genre.clone().unwrap_or_else(|| "pop".to_string());
+        planned.push(WaveTask::Recommend {
+            artist: String::new(),
+            genre: Some(fallback_genre),
+            limit: 20,
+        });
+    }
+
+    planned.truncate(7);
+
+    let futures = planned.into_iter().map(|task| {
+        let st = state.clone();
+        async move {
+            match task {
+                WaveTask::Similar { title, artist, limit } => get_similar_tracks(
+                    State(st),
+                    Query(SimilarTracksParams {
+                        title: Some(title),
+                        artist: Some(artist),
+                        limit: Some(limit),
+                    }),
+                )
+                .await
+                .map(|Json(v)| v)
+                .unwrap_or_default(),
+                WaveTask::Recommend { artist, genre, limit } => get_recommendations(
+                    State(st),
+                    Query(RecommendParams {
+                        track_id: None,
+                        artist: if artist.is_empty() { None } else { Some(artist) },
+                        genre,
+                        chart: None,
+                        limit: Some(limit),
+                    }),
+                )
+                .await
+                .map(|Json(v)| v)
+                .unwrap_or_default(),
+            }
+        }
+    });
+
+    let batches = futures_util::future::join_all(futures).await;
+    let exclude_set: HashSet<String> = req.exclude_ids.into_iter().collect();
+    let disliked_lower: Vec<String> = req
+        .disliked_artists
+        .into_iter()
+        .map(|a| a.trim().to_lowercase())
+        .filter(|a| !a.is_empty())
+        .collect();
+
+    let mut seen_ids = HashSet::new();
+    let mut artist_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut collected = Vec::new();
+
+    for batch in batches {
+        for track in batch {
+            if track.id.is_empty() || track.audio_url.trim().is_empty() {
+                continue;
+            }
+            if exclude_set.contains(&track.id) || !seen_ids.insert(track.id.clone()) {
+                continue;
+            }
+            if track.duration > 0.0 && (track.duration < 50.0 || track.duration > 500.0) {
+                continue;
+            }
+            let lower_art = track.artist.trim().to_lowercase();
+            if disliked_lower.iter().any(|d| lower_art.contains(d)) {
+                continue;
+            }
+            let is_ru = is_russian_artist(&track.artist)
+                || track.title.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+            if lang == "ru" && !is_ru {
+                continue;
+            }
+            if lang == "en" && is_ru {
+                continue;
+            }
+            if is_noisy_compilation(&track.title) || is_junk_track(&track.title, &track.artist, is_ru) {
+                continue;
+            }
+            let count = artist_counts.entry(lower_art).or_insert(0);
+            if *count >= 2 {
+                continue;
+            }
+            *count += 1;
+            collected.push(track);
+        }
+    }
+
+    fastrand::shuffle(&mut collected);
+    collected.truncate(limit);
+    Ok(Json(collected))
+}
+
+#[derive(Debug, serde::Deserialize, Default)]
 pub struct TopArtistsQuery {
     #[serde(default)]
     pub force: Option<bool>,

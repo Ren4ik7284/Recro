@@ -7,7 +7,7 @@
         @if (audioService.currentTrack(); as cur) {
           <div 
             class="lyrics-blur-cover" 
-            [style.background-image]="'url(' + (libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist) || cur.coverUrl) + ')'"
+            [style.background-image]="'url(' + (libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 120) || cur.coverUrl) + ')'"
           ></div>
         } @else {
           <div class="lyrics-blur-default"></div>
@@ -81,7 +81,7 @@
       <div class="lyrics-art-wrapper">
         @if (audioService.currentTrack(); as cur) {
           <img 
-            [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist)" 
+            [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 240)" 
             alt="Cover" 
             class="lyrics-album-art" 
             loading="eager"

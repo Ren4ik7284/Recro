@@ -61,6 +61,8 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
   private lastTimestamp = 0;
   private wavePhase = 0;
   private resizeObserver?: ResizeObserver;
+  private intersectionObserver?: IntersectionObserver;
+  private isIntersecting = true;
   private cachedWidth = 0;
   private cachedHeight = 0;
   private cachedActiveColor = '#ffffff';
@@ -93,6 +95,7 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
         this.ctx = canvas.getContext('2d');
       }
       this.setupResizeObserver();
+      this.setupIntersectionObserver();
       this.syncCanvasSize();
       this.requestDraw();
       if (this.isPlaying) {
@@ -133,6 +136,9 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
     }
+    if (this.intersectionObserver) {
+      this.intersectionObserver.disconnect();
+    }
     this.removeWindowDragListeners();
     const canvas = this.canvasRef?.nativeElement;
     if (canvas) {
@@ -152,14 +158,12 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
   };
 
   private isVisible(): boolean {
-    if (!this.isBrowser) return false;
-    const el = this.hostRef.nativeElement;
-    if (!el) return false;
-    if (!el.offsetParent && el.offsetWidth === 0 && el.offsetHeight === 0) {
-      return false;
-    }
-    const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
+    return (
+      this.isBrowser &&
+      this.isIntersecting &&
+      this.cachedWidth > 0 &&
+      this.cachedHeight > 0
+    );
   }
 
   // --- Animation loop ---
@@ -212,13 +216,29 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
     if (typeof ResizeObserver === 'undefined') return;
     this.resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        if (entry.contentRect.width > 0) {
+        if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
           this.syncCanvasSize();
           this.requestDraw();
+        } else {
+          this.cachedWidth = 0;
+          this.cachedHeight = 0;
         }
       }
     });
     this.resizeObserver.observe(this.hostRef.nativeElement);
+  }
+
+  private setupIntersectionObserver(): void {
+    if (typeof IntersectionObserver === 'undefined') return;
+    this.intersectionObserver = new IntersectionObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      this.isIntersecting = entry.isIntersecting;
+      if (this.isIntersecting && this.cachedWidth > 0 && this.cachedHeight > 0) {
+        this.requestDraw();
+      }
+    });
+    this.intersectionObserver.observe(this.hostRef.nativeElement);
   }
 
   private updateCachedColors(): void {
@@ -246,10 +266,16 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
     if (!canvas) return;
 
     const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      this.cachedWidth = 0;
+      this.cachedHeight = 0;
+      return;
+    }
+
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const dpr = Math.min(rawDpr, 1.5);
-    const width = Math.max(10, Math.floor(rect.width));
-    const height = Math.max(10, Math.floor(rect.height));
+    const width = Math.floor(rect.width);
+    const height = Math.floor(rect.height);
 
     this.cachedWidth = width;
     this.cachedHeight = height;
@@ -353,9 +379,13 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
       ctx.lineJoin = 'round';
       ctx.strokeStyle = activeColor;
 
-      // Glow effect in Caelestia / modern shell style
-      ctx.shadowColor = activeColor;
-      ctx.shadowBlur = this.isHovered || this.isDragging ? 8 : 4;
+      // Apply glow only during interactive hover/drag to save software shadowBlur per 30fps frame
+      if (this.isHovered || this.isDragging) {
+        ctx.shadowColor = activeColor;
+        ctx.shadowBlur = this.isDragging ? 8 : 6;
+      } else {
+        ctx.shadowBlur = 0;
+      }
       ctx.stroke();
     }
 
@@ -371,8 +401,12 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
         ctx.rect(hx - halfHandle, hy, handleWidth, handleHeight);
       }
       ctx.fillStyle = activeColor;
-      ctx.shadowColor = activeColor;
-      ctx.shadowBlur = this.isDragging ? 12 : this.isHovered ? 8 : 4;
+      if (this.isHovered || this.isDragging) {
+        ctx.shadowColor = activeColor;
+        ctx.shadowBlur = this.isDragging ? 10 : 6;
+      } else {
+        ctx.shadowBlur = 0;
+      }
       ctx.fill();
     }
 

@@ -267,8 +267,11 @@ export class AuthService {
           }, base).catch(() => {});
         }
       } else if (res.status === 401) {
-        console.warn('[AuthService] /api/auth/me returned 401, clearing expired session.');
-        this.clearSession();
+        const hadSession = Boolean(this.token() || this.currentUser());
+        if (hadSession) {
+          console.warn('[AuthService] /api/auth/me returned 401, clearing expired session.');
+        }
+        this.clearSession(false);
       }
     } catch {}
   }
@@ -477,9 +480,7 @@ export class AuthService {
         }
       } catch {}
     }
-    try {
-      this.setCookie('recro_user_data', JSON.stringify(updated), 365);
-    } catch {}
+    this.deleteCookie('recro_user_data');
 
     const targetBackend = backendUrl || this.activeBackendUrl;
     if (targetBackend && uid !== 'guest') {
@@ -538,10 +539,10 @@ export class AuthService {
   }
 
   logout() {
-    this.clearSession();
+    this.clearSession(true);
   }
 
-  private clearSession() {
+  private clearSession(callBackend = true) {
     this.token.set(null);
     this.currentUser.set(null);
     if (typeof localStorage !== 'undefined') {
@@ -552,7 +553,7 @@ export class AuthService {
     }
     this.deleteCookie('recro_jwt_token');
     this.deleteCookie('recro_user_data');
-    if (typeof window !== 'undefined') {
+    if (callBackend && typeof window !== 'undefined') {
       fetch(`${this.getEffectiveBackendUrl()}/api/auth/logout`, {
         method: 'POST',
         credentials: 'include',

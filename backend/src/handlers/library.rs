@@ -1,10 +1,11 @@
 use std::convert::Infallible;
 use std::time::Duration;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::Json;
 use futures_util::stream::Stream;
+use serde::Deserialize;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 use serde_json::{json, Value};
@@ -14,9 +15,15 @@ use crate::auth::extract_claims_from_headers;
 use crate::security::check_rate_limit;
 use crate::AppState;
 
+#[derive(Debug, Deserialize, Default)]
+pub struct SyncQuery {
+    pub since: Option<i64>,
+}
+
 pub async fn get_library(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(query): Query<SyncQuery>,
 ) -> Result<Json<Value>, StatusCode> {
     let claims = extract_claims_from_headers(&headers)
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
@@ -34,6 +41,14 @@ pub async fn get_library(
         })?;
 
     let updated_at: i64 = meta_row.as_ref().and_then(|r| r.try_get("updated_at").ok()).unwrap_or(0);
+    if let Some(since) = query.since {
+        if since > 0 && updated_at > 0 && updated_at <= since {
+            return Ok(Json(json!({
+                "unchanged": true,
+                "updated_at": updated_at,
+            })));
+        }
+    }
     let mix_config: Value = meta_row
         .as_ref()
         .and_then(|r| r.try_get::<String, _>("mix_settings").ok())

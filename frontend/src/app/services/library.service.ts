@@ -67,6 +67,9 @@ export class LibraryService implements OnDestroy {
   private get STORAGE_KEY_UPDATED_AT(): string {
     return `signal_updated_at_${this.storageUserId}`;
   }
+  private get STORAGE_KEY_CLOUD_UPDATED_AT(): string {
+    return `signal_cloud_updated_at_${this.storageUserId}`;
+  }
   private get STORAGE_KEY_MIX_CONFIG(): string {
     return `signal_mix_config_${this.storageUserId}`;
   }
@@ -347,8 +350,10 @@ export class LibraryService implements OnDestroy {
   constructor() {
     if (typeof localStorage !== 'undefined') {
       try {
+        const host = typeof window !== 'undefined' ? (window.location.hostname || '') : '';
         const saved = localStorage.getItem('recro_fastest_backend');
-        if (saved && (saved.includes('177.3.217.64') || saved.includes('vercel.app'))) {
+        const isStaleOnVercel = host.includes('vercel.app') && Boolean(saved?.includes('recro-player.ru'));
+        if (saved && (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || saved.includes('vercel.app') || isStaleOnVercel)) {
           localStorage.removeItem('recro_fastest_backend');
         }
       } catch {}
@@ -412,7 +417,31 @@ export class LibraryService implements OnDestroy {
 
   private lastClusterDownAt = 0;
   private readonly CLUSTER_DOWN_COOLDOWN_MS = 15_000;
+  private readonly UNREACHABLE_NODE_TTL_MS = 5 * 60_000;
+  private readonly unreachableNodes = new Map<string, number>();
   private sseRetryCount = 0;
+
+  isNodeUnreachable(url: string): boolean {
+    if (!url) return false;
+    const norm = url.replace(/\/+$/, '');
+    const failedAt = this.unreachableNodes.get(norm);
+    if (!failedAt) return false;
+    if (Date.now() - failedAt > this.UNREACHABLE_NODE_TTL_MS) {
+      this.unreachableNodes.delete(norm);
+      return false;
+    }
+    return true;
+  }
+
+  private markNodeUnreachable(url: string): void {
+    if (!url) return;
+    this.unreachableNodes.set(url.replace(/\/+$/, ''), Date.now());
+  }
+
+  private clearNodeUnreachable(url: string): void {
+    if (!url) return;
+    this.unreachableNodes.delete(url.replace(/\/+$/, ''));
+  }
 
   isClusterInOfflineCooldown(): boolean {
     return this.lastClusterDownAt > 0 && (Date.now() - this.lastClusterDownAt) < this.CLUSTER_DOWN_COOLDOWN_MS;
@@ -456,6 +485,7 @@ export class LibraryService implements OnDestroy {
     const handleNetworkStateChange = () => {
       console.log('[Cluster] Network state change event detected. Probing cluster in real-time...');
       this.lastClusterDownAt = 0;
+      this.unreachableNodes.clear();
       this.sseRetryCount = 0;
       this.checkBackendHealth(true);
     };
@@ -576,12 +606,12 @@ export class LibraryService implements OnDestroy {
   startAutoSync() {
     if (this.syncPollInterval || typeof window === 'undefined') return;
 
-    // Регулярная авто-синхронизация как резерв для SSE (раз в 45 секунд если SSE отключен)
+    // Регулярная авто-синхронизация как резерв для SSE (раз в 2 минуты если SSE отключен)
     this.syncPollInterval = setInterval(() => {
       if (!this.isSseOpen) {
         this.syncAllWithBackend();
       }
-    }, 45_000);
+    }, 120_000);
 
     this.visibilityHandler = () => {
       if (document.visibilityState === 'visible') {
@@ -690,15 +720,22 @@ export class LibraryService implements OnDestroy {
     }
 
     // Очищаем любые устаревшие демонстрационные треки
+    const rawTracksBefore = savedTracks;
     savedTracks = (savedTracks || []).filter((t) => !t.id.startsWith('default-track-') && !t.id.startsWith('starter-'));
     savedTracks = this.sanitizeTracks(savedTracks);
     try {
-      localStorage.setItem(this.STORAGE_KEY_TRACKS, JSON.stringify(savedTracks));
+      const nextTracksJson = JSON.stringify(savedTracks);
+      if (localStorage.getItem(this.STORAGE_KEY_TRACKS) !== nextTracksJson || savedTracks.length !== rawTracksBefore.length) {
+        localStorage.setItem(this.STORAGE_KEY_TRACKS, nextTracksJson);
+      }
     } catch {}
 
     savedStations = this.sanitizeStations(savedStations);
     try {
-      localStorage.setItem(this.STORAGE_KEY_STATIONS, JSON.stringify(savedStations));
+      const nextStationsJson = JSON.stringify(savedStations);
+      if (localStorage.getItem(this.STORAGE_KEY_STATIONS) !== nextStationsJson) {
+        localStorage.setItem(this.STORAGE_KEY_STATIONS, nextStationsJson);
+      }
     } catch {}
 
     const processedTracks = savedTracks.map((t) => ({
@@ -816,18 +853,23 @@ export class LibraryService implements OnDestroy {
 
   getDirectStreamNode(): string {
     const cur = this.activeBackendUrl;
-    if (cur && !cur.includes('vercel.app') && !cur.includes('node-home') && cur.startsWith('http')) {
+    if (cur && !cur.includes('vercel.app') && !cur.includes('node-home') && cur.startsWith('http') && !this.isNodeUnreachable(cur)) {
       return cur;
     }
     if (typeof localStorage !== 'undefined') {
       try {
         const saved = localStorage.getItem('recro_fastest_backend');
-        if (saved && !saved.includes('vercel.app') && !saved.includes('node-home') && saved.startsWith('http')) {
+        if (saved && !saved.includes('vercel.app') && !saved.includes('node-home') && saved.startsWith('http') && !this.isNodeUnreachable(saved)) {
           return saved;
         }
       } catch {}
     }
-    return resolveDefaultBackend();
+    const def = resolveDefaultBackend();
+    if (!this.isNodeUnreachable(def)) {
+      return def;
+    }
+    const healthyFallback = getClusterCandidates().find((c) => !c.includes('vercel.app') && !this.isNodeUnreachable(c));
+    return healthyFallback || def;
   }
 
   private activeHealthCheckPromise: Promise<string> | null = null;
@@ -922,6 +964,7 @@ export class LibraryService implements OnDestroy {
         const candidates = getClusterCandidates().filter((u) => {
           if (u.includes('vercel.app')) return false;
           if (u.includes('177.3.217.64')) return false;
+          if (u.includes('80.87.202.157')) return false;
           if (u.includes('node-home') && !this.isMonoblockOnline()) return false;
           return true;
         });
@@ -935,7 +978,7 @@ export class LibraryService implements OnDestroy {
 
         const pingNode = async (url: string): Promise<NodePingResult> => {
           const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
-          const timeout = url.includes('onrender.com') ? 25000 : 4000;
+          const timeout = url.includes('onrender.com') ? 45000 : 4000;
           const reqController = new AbortController();
           const onRaceAbort = () => reqController.abort();
           raceAbort.signal.addEventListener('abort', onRaceAbort, { once: true });
@@ -947,11 +990,17 @@ export class LibraryService implements OnDestroy {
               cache: 'no-store',
             });
             if (res.ok) {
+              this.clearNodeUnreachable(url);
               const rtt = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0);
               console.log(`[Cluster] Node ok: ${getNodeDisplayName(url)} in ${rtt}ms (${url})`);
               return { url, rtt };
             }
-          } catch {} finally {
+            this.markNodeUnreachable(url);
+          } catch {
+            if (!raceAbort.signal.aborted) {
+              this.markNodeUnreachable(url);
+            }
+          } finally {
             clearTimeout(timer);
             raceAbort.signal.removeEventListener('abort', onRaceAbort);
           }
@@ -1026,7 +1075,9 @@ export class LibraryService implements OnDestroy {
     }
     const cluster = getClusterCandidates().filter((u) => !u.includes('vercel.app'));
     const current = this.getBackendUrl();
-    const ordered = [current, ...cluster.filter((c) => c !== current)];
+    const rawOrdered = [current, ...cluster.filter((c) => c !== current)];
+    const reachableOrdered = rawOrdered.filter((u) => !this.isNodeUnreachable(u));
+    const ordered = reachableOrdered.length > 0 ? reachableOrdered : rawOrdered;
 
     let lastError: any = null;
     let attemptIndex = 0;
@@ -1041,7 +1092,7 @@ export class LibraryService implements OnDestroy {
         const controller = new AbortController();
         const effectiveTimeout = baseUrl.includes('node-home')
           ? 1000
-          : (baseUrl.includes('onrender.com') ? Math.max(timeoutMs, 20000) : timeoutMs);
+          : (baseUrl.includes('onrender.com') ? Math.max(timeoutMs, 30000) : timeoutMs);
         timer = setTimeout(() => controller.abort(), effectiveTimeout);
 
         const res = await fetch(url, { ...init, signal: controller.signal });
@@ -1053,6 +1104,7 @@ export class LibraryService implements OnDestroy {
           const payload = parseJson ? await res.json() : res;
           if (timer) clearTimeout(timer);
           this.lastClusterDownAt = 0;
+          this.clearNodeUnreachable(baseUrl);
           if (this.activeBackendUrl !== baseUrl) {
             this.applyClusterNode(baseUrl, 'failover_request');
           }
@@ -1062,11 +1114,17 @@ export class LibraryService implements OnDestroy {
         if (!parseJson && res.status < 500) {
           return res as unknown as T;
         }
+        if (res.status >= 502) {
+          this.markNodeUnreachable(baseUrl);
+        }
         throw new Error(`HTTP ${res.status}`);
       } catch (err: any) {
         if (timer) clearTimeout(timer);
         if (err?.message === 'UNAUTHORIZED_401') {
           throw err;
+        }
+        if (!err?.message?.startsWith('HTTP 4')) {
+          this.markNodeUnreachable(baseUrl);
         }
         lastError = err;
         if (parseJson) {
@@ -1092,11 +1150,18 @@ export class LibraryService implements OnDestroy {
 
   async failoverBackend(): Promise<string> {
     const current = this.getBackendUrl();
-    const candidates = getClusterCandidates().filter((u) => !u.includes('vercel.app'));
+    const candidates = getClusterCandidates().filter(
+      (u) => !u.includes('vercel.app') && !this.isNodeUnreachable(u)
+    );
     const idx = candidates.indexOf(current);
     const alt = idx >= 0 && candidates.length > 1
       ? candidates[(idx + 1) % candidates.length]
-      : (candidates.find((c) => c !== current) || MOSCOW_NODE);
+      : (candidates.find((c) => c !== current) || current);
+
+    if (alt === current) {
+      console.warn(`[LibraryService] No healthy alternative node to failover from ${current}`);
+      return current;
+    }
 
     console.warn(`[LibraryService] Failing over backend from ${current} -> ${alt} (${getNodeDisplayName(alt)})`);
     this.applyClusterNode(alt, 'manual_failover');
@@ -1177,6 +1242,46 @@ export class LibraryService implements OnDestroy {
         }));
     } catch (e) {
       console.warn('Get recommendations error:', e);
+      return [];
+    }
+  }
+
+  async discoverWave(payload: {
+    seed_title?: string;
+    seed_artist?: string;
+    artists?: string[];
+    favorite_samples?: { title: string; artist: string }[];
+    genre?: string;
+    language?: string;
+    exclude_ids?: string[];
+    disliked_artists?: string[];
+    limit?: number;
+  }): Promise<Track[]> {
+    try {
+      const data: { id: string; title: string; artist: string; duration: number; audio_url: string; cover_url?: string }[] =
+        await this.fetchJsonWithClusterFailover('/api/wave/discover', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }, 5500);
+
+      return (Array.isArray(data) ? data : [])
+        .filter((item) => !item.id.startsWith('audius-') && !item.audio_url?.includes('audius.co'))
+        .map((item) => ({
+          id: item.id.startsWith('dz-') || item.id.startsWith('sc-') || item.id.startsWith('yt-') ? item.id : 'sc-' + item.id,
+          title: item.title,
+          artist: item.artist,
+          duration: Math.round(item.duration),
+          audioUrl: item.audio_url,
+          coverUrl: this.formatCoverUrl(item.cover_url),
+          genre: payload.genre || '',
+          format: 'mp3' as const,
+          bitrate: '192 kbps',
+          plays: 0,
+          isFavorite: false,
+          addedAt: new Date().toISOString().split('T')[0],
+        }));
+    } catch {
       return [];
     }
   }
@@ -1524,9 +1629,15 @@ export class LibraryService implements OnDestroy {
     if (!this.authService.isAuthenticated()) return;
 
     try {
+      const localTracksSnapshot = this.tracks();
+      const lastCloudUpdatedAt = parseInt(localStorage.getItem(this.STORAGE_KEY_CLOUD_UPDATED_AT) || '0', 10) || 0;
+      const syncPath = (!forceCloud && lastCloudUpdatedAt > 0 && localTracksSnapshot.length > 0)
+        ? `/api/sync?since=${lastCloudUpdatedAt}`
+        : '/api/sync';
+
       let data: any;
       try {
-        data = await this.fetchJsonWithClusterFailover('/api/sync', {
+        data = await this.fetchJsonWithClusterFailover(syncPath, {
           headers: this.authService.getAuthHeaders(),
           credentials: 'include',
         }, 3500);
@@ -1539,6 +1650,10 @@ export class LibraryService implements OnDestroy {
         return;
       }
       if (!data) return;
+      if (data.unchanged === true) {
+        this.isCloudSynced.set(true);
+        return;
+      }
 
       if (data.mix_config) {
         const mergedConfig: MixConfig = { ...DEFAULT_MIX_CONFIG, ...data.mix_config };
@@ -1590,27 +1705,55 @@ export class LibraryService implements OnDestroy {
 
         const stationsToSet = cloudStations.length > 0 ? cloudStations : this.radioStations();
 
-        this.tracks.set(finalTracks);
-        this.playlists.set(mergedPlaylists);
-        this.radioStations.set(stationsToSet);
-        this.saveLocalWithoutCloudSync();
+        const tracksChanged = JSON.stringify(finalTracks) !== JSON.stringify(localTracks);
+        const playlistsChanged = JSON.stringify(mergedPlaylists) !== JSON.stringify(this.playlists());
+        const stationsChanged = JSON.stringify(stationsToSet) !== JSON.stringify(this.radioStations());
+
+        if (tracksChanged) {
+          this.tracks.set(finalTracks);
+        }
+        if (playlistsChanged) {
+          this.playlists.set(mergedPlaylists);
+        }
+        if (stationsChanged) {
+          this.radioStations.set(stationsToSet);
+        }
+        if (tracksChanged || playlistsChanged || stationsChanged) {
+          this.saveLocalWithoutCloudSync();
+        }
 
         try {
           const maxUpdated = Math.max(cloudUpdatedAt, localUpdatedAt, Date.now());
           localStorage.setItem(this.STORAGE_KEY_UPDATED_AT, maxUpdated.toString());
+          if (cloudUpdatedAt > 0) {
+            localStorage.setItem(this.STORAGE_KEY_CLOUD_UPDATED_AT, cloudUpdatedAt.toString());
+          }
         } catch {}
 
         if (hasNewLocal || hasNewLocalPlaylists || (finalTracks.length > cloudTracks.length && !forceCloud)) {
           // Device had tracks or playlists that cloud lacked - push merged state to cloud
           await this.pushLibraryToBackend();
+          try {
+            localStorage.removeItem(this.STORAGE_KEY_CLOUD_UPDATED_AT);
+          } catch {}
         }
 
         try {
           const offlineSvc = this.offlineService;
-          for (const t of finalTracks) {
-            if (t.isOffline && !offlineSvc.isTrackOffline(t.id) && !offlineSvc.isDownloading(t.id)) {
-              if (t.audioUrl && !t.audioUrl.startsWith('blob:')) {
-                offlineSvc.saveTrackOffline(t).catch(() => {});
+          const pendingOffline = finalTracks.filter(
+            (t) =>
+              t.isOffline &&
+              !offlineSvc.isTrackOffline(t.id) &&
+              !offlineSvc.isDownloading(t.id) &&
+              Boolean(t.audioUrl) &&
+              !t.audioUrl.startsWith('blob:')
+          );
+          if (pendingOffline.length > 0) {
+            if (typeof offlineSvc.enqueueOfflineSync === 'function') {
+              offlineSvc.enqueueOfflineSync(pendingOffline, 2500);
+            } else {
+              for (const t of pendingOffline) {
+                await offlineSvc.saveTrackOffline(t).catch(() => {});
               }
             }
           }
@@ -2867,7 +3010,10 @@ export class LibraryService implements OnDestroy {
         };
 
         try {
-          localStorage.setItem(this.STORAGE_KEY_HOME_CACHE, JSON.stringify(result));
+          const serialized = JSON.stringify(result);
+          if (localStorage.getItem(this.STORAGE_KEY_HOME_CACHE) !== serialized) {
+            localStorage.setItem(this.STORAGE_KEY_HOME_CACHE, serialized);
+          }
         } catch {}
 
         return result;

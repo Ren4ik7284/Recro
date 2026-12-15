@@ -408,7 +408,7 @@ fn insert_cover_cache(
     insert_cover_cache_map(&state.cover_cache, key, bytes, ct);
 }
 
-static COVER_RESIZE_SEM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+static COVER_RESIZE_SEM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 fn normalize_cover_width(w: Option<u32>) -> Option<u32> {
     match w {

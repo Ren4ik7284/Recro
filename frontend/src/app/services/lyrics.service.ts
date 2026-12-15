@@ -238,12 +238,7 @@ export class LyricsService implements OnDestroy {
         } catch {}
       }
 
-      // 1. Фоновый таймер — обновляет время только при открытом режиме текста песни
-      this.updateIntervalId = setInterval(() => {
-        if (this.isLyricsOpen() && this.audioService.isPlaying() && this.currentLyrics()?.isSynced) {
-          this.precisePlaybackTime.set(this.getSmoothedCurrentTime());
-        }
-      }, 150);
+      // 1. High-precision lyrics tracking starts lazily when lyrics/PIP tracking is open and playing (no permanent idle interval)
 
       // 2. Реактивная мгновенная загрузка текста при смене трека (0мс задержки)
       effect(() => {
@@ -814,7 +809,7 @@ export class LyricsService implements OnDestroy {
    * Когда трек переключится, текст появится с задержкой 0мс.
    */
   async prefetchNextTrackLyrics(track: Track): Promise<void> {
-    if (!track || !track.id || this.lyricsCache.has(track.id)) return;
+    if ((!this.isLyricsOpen() && !this.isExternalTrackingActive()) || !track || !track.id || this.lyricsCache.has(track.id)) return;
 
     try {
       const { artist: cleanA, title: cleanT } = this.extractSearchInfo(track);

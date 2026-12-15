@@ -14,7 +14,7 @@
       <div class="vis-track-info">
         @if (audioService.currentTrack(); as cur) {
           <img 
-            [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist)" 
+            [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 120)" 
             alt="" 
             class="vis-track-cover" 
             loading="eager"
@@ -135,7 +135,7 @@
         >
           @if (audioService.currentTrack(); as cur) {
             <img 
-              [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist)" 
+              [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 240)" 
               alt="" 
               class="circle-cover-img" 
               loading="eager"

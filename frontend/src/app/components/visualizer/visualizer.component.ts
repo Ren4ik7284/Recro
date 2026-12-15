@@ -279,7 +279,7 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
         this.albumColor.set(this.generatePaletteFromText(track.title, track.artist));
       }
     };
-    img.src = this.libraryService.formatCoverUrl(track.coverUrl, track.title, track.artist) || track.coverUrl;
+    img.src = this.libraryService.formatCoverUrl(track.coverUrl, track.title, track.artist, 120) || track.coverUrl;
   }
 
   onCoverError(event: Event, track?: Track | null) {

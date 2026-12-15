@@ -912,39 +912,61 @@ export class RecommendationService {
   }
 
   private lastCalibratedLibraryKey = '';
+  private pendingTasteCalibration = false;
+  private hasSyncedHistory = false;
 
   constructor() {
     this.loadSavedRecentPlays();
     this.loadSavedRecentStarters();
     this.cleanupOldPlays();
-    this.syncWithListeningHistory();
 
-      // Auto-calibrate taste vector from user library whenever tracks load or change
+    // Defer heavy taste calibration and discovery prewarm until Wave is actually used
     effect(() => {
       const tracks = this.libraryService.tracks();
       untracked(() => {
         if (tracks.length > 0) {
           const libKey = `${tracks.length}:${tracks[0]?.id || ''}:${tracks[tracks.length - 1]?.id || ''}`;
-          if (libKey === this.lastCalibratedLibraryKey) return;
-          this.lastCalibratedLibraryKey = libKey;
-          this.calibrateTasteFromLibrary();
-          this.schedulePrewarmDiscovery();
+          if (libKey !== this.lastCalibratedLibraryKey) {
+            this.pendingTasteCalibration = true;
+          }
         }
       });
     });
 
     if (typeof window !== 'undefined') {
       window.addEventListener('recro:user-session-changed', () => {
+        if (this.prewarmTimer) {
+          clearTimeout(this.prewarmTimer);
+          this.prewarmTimer = null;
+        }
         this.cachedArtistStatsCtx = null;
         this.vectorCache.clear();
         this.recentPlays.clear();
         this.recentTitles.clear();
         this.onlineDiscoveryPool = [];
         this.lastCalibratedLibraryKey = '';
+        this.pendingTasteCalibration = false;
+        this.hasSyncedHistory = false;
         this.resetMixSession();
         this.loadSavedRecentPlays();
         this.loadSavedRecentStarters();
       });
+    }
+  }
+
+  private ensureWaveInitialized(syncHistory = true): void {
+    const tracks = this.libraryService.tracks();
+    if (tracks.length > 0) {
+      const libKey = `${tracks.length}:${tracks[0]?.id || ''}:${tracks[tracks.length - 1]?.id || ''}`;
+      if (this.pendingTasteCalibration || libKey !== this.lastCalibratedLibraryKey) {
+        this.lastCalibratedLibraryKey = libKey;
+        this.pendingTasteCalibration = false;
+        this.calibrateTasteFromLibrary();
+      }
+    }
+    if (syncHistory && !this.hasSyncedHistory) {
+      this.hasSyncedHistory = true;
+      this.syncWithListeningHistory().catch(() => {});
     }
   }
 
@@ -953,8 +975,14 @@ export class RecommendationService {
   }
 
   resetMixSession() {
+    if (this.prewarmTimer) {
+      clearTimeout(this.prewarmTimer);
+      this.prewarmTimer = null;
+    }
     this.isMixActive.set(false);
     this.isFetchingDiscovery.set(false);
+    this.onlineDiscoveryPool = [];
+    this.vectorCache.clear();
     this.resetSessionHistory();
   }
 
@@ -1512,7 +1540,7 @@ export class RecommendationService {
       chill: Math.max(0.05, Math.min(0.98, chill)),
     };
 
-    if (this.vectorCache.size >= 2500) {
+    if (this.vectorCache.size >= 400) {
       const firstKey = this.vectorCache.keys().next().value;
       if (firstKey !== undefined) this.vectorCache.delete(firstKey);
     }
@@ -1957,6 +1985,7 @@ export class RecommendationService {
     currentTrack?: Track | null,
     recentArtists: Set<string> = new Set()
   ): Track[] {
+    this.ensureWaveInitialized(true);
     const allLocal = this.getAllLocalCandidates();
     const mood = this.currentMood();
     const effectiveLang = this.getEffectiveLanguage(currentTrack);
@@ -2216,6 +2245,7 @@ export class RecommendationService {
     excludeArtists: Set<string> = new Set(),
     seedTrack: Track | null = null
   ): Promise<Track[]> {
+    this.ensureWaveInitialized(true);
     this.isFetchingDiscovery.set(true);
 
     try {
@@ -2309,28 +2339,6 @@ export class RecommendationService {
       }
 
       const seedGenre = effectiveSeed?.genre || dominantGenre;
-      const tasks: Promise<Track[]>[] = [];
-
-      // 1. Seed track queries: similar tracks + artist recommendations (pure lightweight API, no yt-dlp)
-      if (primarySeedArtist) {
-        if (effectiveSeed?.title) {
-          tasks.push(
-            this.libraryService.getSimilarTracks(effectiveSeed.title, primarySeedArtist, 15, seedGenre).catch(() => [] as Track[])
-          );
-        }
-        tasks.push(
-          this.libraryService.getRecommendations(primarySeedArtist, dominantGenre, 15, undefined, seedGenre).catch(() => [] as Track[])
-        );
-
-        if (seedArtists.length > 1) {
-          const coArt = seedArtists[1];
-          if (coArt && !this.libraryService.isArtistDisliked(coArt)) {
-            tasks.push(
-              this.libraryService.getRecommendations(coArt, dominantGenre, 10, undefined, dominantGenre).catch(() => [] as Track[])
-            );
-          }
-        }
-      }
 
       const allUserTopArtists = Array.from(topArtistsMap.entries())
         .sort((a, b) => b[1] - a[1])
@@ -2377,59 +2385,94 @@ export class RecommendationService {
         }
       }
 
-      // 2. Multi-artist taste expansion: Rotate through user's favorite artists and query collaborations
-      if (sampledArtists.length > 0) {
-        for (const art of sampledArtists) {
-          const normA = normalizeArtist(art);
-          if (normA && !queried.has(normA) && !seenArtists.has(normA)) {
-            queried.add(normA);
-            // Scene recommendations for artist
+      const favTracks = langFilteredCandidates.filter((t) => t.isFavorite && !this.libraryService.isArtistDisliked(t.artist));
+      const shuffledFavSamples = favTracks.length > 0
+        ? [...favTracks].sort(() => 0.5 - Math.random()).slice(0, 2)
+        : [];
+
+      let rawCandidates: Track[] = [];
+      const discoverFn = (this.libraryService as any).discoverWave;
+      if (typeof discoverFn === 'function') {
+        const dislikedArtists: string[] = [];
+        for (const entry of this.libraryService.dislikedTrackIds()) {
+          if (entry.startsWith('artist:')) {
+            dislikedArtists.push(entry.slice(7));
+          }
+        }
+        rawCandidates = await discoverFn.call(this.libraryService, {
+          seed_title: effectiveSeed?.title || undefined,
+          seed_artist: primarySeedArtist || undefined,
+          artists: sampledArtists.filter((a) => normalizeArtist(a) !== normalizeArtist(primarySeedArtist)),
+          favorite_samples: shuffledFavSamples
+            .filter((f) => f.title && f.artist)
+            .map((f) => ({ title: f.title, artist: f.artist })),
+          genre: seedGenre,
+          language: effectiveLang,
+          exclude_ids: Array.from(excludeIds).slice(0, 200),
+          disliked_artists: dislikedArtists,
+          limit: 28,
+        }).catch(() => [] as Track[]);
+      }
+
+      if (rawCandidates.length === 0) {
+        const tasks: Promise<Track[]>[] = [];
+
+        if (primarySeedArtist) {
+          if (effectiveSeed?.title) {
+            tasks.push(
+              this.libraryService.getSimilarTracks(effectiveSeed.title, primarySeedArtist, 15, seedGenre).catch(() => [] as Track[])
+            );
+          }
+          tasks.push(
+            this.libraryService.getRecommendations(primarySeedArtist, dominantGenre, 15, undefined, seedGenre).catch(() => [] as Track[])
+          );
+        }
+
+        if (sampledArtists.length > 0) {
+          for (const art of sampledArtists) {
+            if (tasks.length >= 4) break;
+            const normA = normalizeArtist(art);
+            if (normA && !queried.has(normA) && !seenArtists.has(normA)) {
+              queried.add(normA);
+              tasks.push(
+                this.libraryService.getRecommendations(art, dominantGenre, 15, undefined, dominantGenre).catch(() => [] as Track[])
+              );
+            }
+          }
+        } else if (candidates.length === 0 && tasks.length < 4) {
+          const curatedRu = (mood === 'energetic'
+            ? ['Shortparis', 'Oxxxymiron', 'Хаски', 'SALUKI', 'DVRST', 'The Hatters', 'Noize MC']
+            : mood === 'chill'
+            ? ['Сироткин', 'Молчат Дома', 'Скриптонит', 'polnalyubvi', 'Моя Мишель', 'Zivert', 'Mnogoznaal']
+            : ['Скриптонит', 'SALUKI', 'Три дня дождя', 'Сироткин', 'Молчат Дома', 'polnalyubvi', 'Oxxxymiron']
+          ).filter((a) => !this.libraryService.isArtistDisliked(a));
+          const curatedEn = (mood === 'energetic'
+            ? ['Deftones', 'Snow Strippers', 'Loathe', 'Kordhell', 'Bones', 'SXMPRA', 'Ghostemane', 'Narrow Head', 'Pantera', 'TOOL']
+            : mood === 'chill'
+            ? ['Crystal Castles', 'Team Sleep', 'Katatonia', 'Eryn Martin', 'Bladee', 'Yung Lean', 'Whirr', 'Joji']
+            : ['Deftones', 'Snow Strippers', 'Katatonia', 'TOOL', 'Jaydes', 'Loathe', 'Yung Lean', 'Bones', 'Team Sleep']
+          ).filter((a) => !this.libraryService.isArtistDisliked(a));
+          const curated = effectiveLang === 'ru' ? curatedRu : curatedEn;
+          const art = curated[Math.floor(Math.random() * curated.length)];
+          if (art && (!primarySeedArtist || normalizeArtist(art) !== normalizeArtist(primarySeedArtist))) {
             tasks.push(
               this.libraryService.getRecommendations(art, dominantGenre, 15, undefined, dominantGenre).catch(() => [] as Track[])
             );
-            // Search specifically for collaborations / feats with this artist
-            tasks.push(
-              this.libraryService.getRecommendations(`${art} feat`, dominantGenre, 10, undefined, dominantGenre).catch(() => [] as Track[])
-            );
           }
         }
-      } else if (candidates.length === 0) {
-        const curatedRu = (mood === 'energetic'
-          ? ['Shortparis', 'Oxxxymiron', 'Хаски', 'SALUKI', 'DVRST', 'The Hatters', 'Noize MC']
-          : mood === 'chill'
-          ? ['Сироткин', 'Молчат Дома', 'Скриптонит', 'polnalyubvi', 'Моя Мишель', 'Zivert', 'Mnogoznaal']
-          : ['Скриптонит', 'SALUKI', 'Три дня дождя', 'Сироткин', 'Молчат Дома', 'polnalyubvi', 'Oxxxymiron']
-        ).filter((a) => !this.libraryService.isArtistDisliked(a));
-        const curatedEn = (mood === 'energetic'
-          ? ['Deftones', 'Snow Strippers', 'Loathe', 'Kordhell', 'Bones', 'SXMPRA', 'Ghostemane', 'Narrow Head', 'Pantera', 'TOOL']
-          : mood === 'chill'
-          ? ['Crystal Castles', 'Team Sleep', 'Katatonia', 'Eryn Martin', 'Bladee', 'Yung Lean', 'Whirr', 'Joji']
-          : ['Deftones', 'Snow Strippers', 'Katatonia', 'TOOL', 'Jaydes', 'Loathe', 'Yung Lean', 'Bones', 'Team Sleep']
-        ).filter((a) => !this.libraryService.isArtistDisliked(a));
-        const curated = effectiveLang === 'ru' ? curatedRu : curatedEn;
-        const art = curated[Math.floor(Math.random() * curated.length)];
-        if (art && (!primarySeedArtist || normalizeArtist(art) !== normalizeArtist(primarySeedArtist))) {
-          tasks.push(
-            this.libraryService.getRecommendations(art, dominantGenre, 15, undefined, dominantGenre).catch(() => [] as Track[])
-          );
-        }
-      }
 
-      // 3. User favorite tracks expansion: sample multiple favorites to uncover scene gems
-      const favTracks = langFilteredCandidates.filter((t) => t.isFavorite && !this.libraryService.isArtistDisliked(t.artist));
-      if (favTracks.length > 0 && typeof this.libraryService.getSimilarTracks === 'function') {
-        const shuffledFavs = [...favTracks].sort(() => 0.5 - Math.random());
-        for (const sampleFav of shuffledFavs.slice(0, 3)) {
+        if (tasks.length < 4 && shuffledFavSamples.length > 0 && typeof this.libraryService.getSimilarTracks === 'function') {
+          const sampleFav = shuffledFavSamples[0];
           if (sampleFav.title && sampleFav.artist) {
             tasks.push(
               this.libraryService.getSimilarTracks(sampleFav.title, sampleFav.artist, 15, sampleFav.genre || dominantGenre).catch(() => [] as Track[])
             );
           }
         }
-      }
 
-      const results = await Promise.all(tasks);
-      const rawCandidates = results.flat();
+        const results = await Promise.all(tasks);
+        rawCandidates = results.flat();
+      }
       const scoredCandidates: { track: Track; sim: number }[] = [];
       const activeSceneArtists = new Set<string>();
       const userFavoriteArtistsList = Array.from(topArtistsMap.keys());

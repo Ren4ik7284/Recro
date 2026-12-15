@@ -23,21 +23,19 @@
 
 > ### ⚡ **ОНЛАЙН ДОСТУП И СКАЧИВАНИЕ (РАБОТАЕТ ПРЯМО СЕЙЧАС):**
 >
-> 🌐 **Основной веб-плеер (Прямой High-Speed канал, работает без VPN в РФ и по всему миру с VPN):**  
+> 🌐 **Веб-плеер (работает без VPN в РФ):**  
+> 👉 **[https://recro-player.vercel.app](https://recro-player.vercel.app)** *(прямой бэкенд: [https://recro.onrender.com](https://recro.onrender.com))* 👈  
+>
+> 🌐 **Основной домен (при доступе без ТСПУ-блокировок Cloudflare / через VPN):**  
 > 👉 **[https://recro-player.ru](https://recro-player.ru)** 👈  
 >
 > 📱 **Скачать приложение на Android (APK):**  
-> 👉 **[https://recro-player.ru/recro.apk](https://recro-player.ru/recro.apk)** *(резервные зеркала: [https://recro.80.87.202.157.sslip.io/recro.apk](https://recro.80.87.202.157.sslip.io/recro.apk), [http://80.87.202.157/recro.apk](http://80.87.202.157/recro.apk))* 👈  
+> 👉 **[https://recro-player.vercel.app/recro.apk](https://recro-player.vercel.app/recro.apk)** *(резерв: [https://recro-player.ru/recro.apk](https://recro-player.ru/recro.apk))* 👈  
 > *(Если открываете из Telegram/VK — нажмите ⋮ вверху → «Открыть в браузере», чтобы встроенный вебвью не блокировал скачивание файла)*  
 >
 > 🍏 **Установка на iPhone / iPad (iOS):**  
-> 👉 Откройте **[https://recro-player.ru](https://recro-player.ru)** в **Safari** → нажмите **«Поделиться»** (⎋) → **«На экран "Домой"»** 👈  
-> *(Также доступен .ipa для sideload через AltStore/Scarlet: [https://recro-player.ru/recro.ipa](https://recro-player.ru/recro.ipa))*  
->
-> 🌐 **Зеркала и узлы кластера:**  
-> • 🇷🇺 **Москва VPS (прямой SSL):** [https://recro.80.87.202.157.sslip.io](https://recro.80.87.202.157.sslip.io)  
-> • 🇩🇪 **Франкфурт VPS (Европа / VPN):** [https://recro.177.3.217.64.sslip.io](https://recro.177.3.217.64.sslip.io)  
-> • ☁️ **Vercel Anycast Edge:** [https://recro-player.vercel.app](https://recro-player.vercel.app)  
+> 👉 Откройте **[https://recro-player.vercel.app](https://recro-player.vercel.app)** (или **[https://recro-player.ru](https://recro-player.ru)**) в **Safari** → нажмите **«Поделиться»** (⎋) → **«На экран "Домой"»** 👈  
+> *(Также доступен .ipa для sideload через AltStore/Scarlet: [https://recro-player.vercel.app/recro.ipa](https://recro-player.vercel.app/recro.ipa))*  
 >
 > *(Плеер полностью бесплатен, без рекламы, оптимизирован под все модели iPhone со всеми вырезами и Dynamic Island, а также Android, планшеты и ПК!)*
 
