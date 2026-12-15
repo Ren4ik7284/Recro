@@ -113,6 +113,12 @@ describe('Dead-host cluster failover & playback storm prevention', () => {
       const next = await libraryService.failoverBackend();
       expect(next).toBe(RENDER_NODE);
       expect(libraryService.isNodeUnreachable(MOSCOW_NODE)).toBe(true);
+
+      fetchSpy.mockClear();
+      fetchSpy.mockResolvedValueOnce(new Response('ok', { status: 200 }));
+      await libraryService.checkBackendHealth(true);
+      const fetchedUrls = fetchSpy.mock.calls.map((c: unknown[]) => String(c[0]));
+      expect(fetchedUrls.some((u: string) => u.includes('recro-player.ru'))).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }

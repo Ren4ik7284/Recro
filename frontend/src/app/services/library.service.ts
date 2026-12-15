@@ -482,24 +482,26 @@ export class LibraryService implements OnDestroy {
     }, 45_000);
 
     // Мгновенные триггеры при изменении состояния сети (VPN toggle, смена интерфейса, возврат во вкладку):
-    const handleNetworkStateChange = () => {
+    const handleNetworkStateChange = (resetUnreachable = false) => {
       console.log('[Cluster] Network state change event detected. Probing cluster in real-time...');
       this.lastClusterDownAt = 0;
-      this.unreachableNodes.clear();
+      if (resetUnreachable) {
+        this.unreachableNodes.clear();
+      }
       this.sseRetryCount = 0;
-      this.checkBackendHealth(true);
+      this.checkBackendHealth(resetUnreachable);
     };
 
-    window.addEventListener('online', handleNetworkStateChange, { signal });
+    window.addEventListener('online', () => handleNetworkStateChange(true), { signal });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        handleNetworkStateChange();
+        handleNetworkStateChange(false);
       }
     }, { signal });
 
     if (typeof navigator !== 'undefined' && 'connection' in navigator) {
       try {
-        (navigator as any).connection?.addEventListener('change', handleNetworkStateChange, { signal });
+        (navigator as any).connection?.addEventListener('change', () => handleNetworkStateChange(true), { signal });
       } catch {}
     }
   }
@@ -960,14 +962,16 @@ export class LibraryService implements OnDestroy {
           } catch {}
         }
 
-        // 2. Проверяем доступные узлы кластера
-        const candidates = getClusterCandidates().filter((u) => {
+        // 2. Проверяем доступные узлы кластера (пропускаем недавно отвалившиеся узлы, если есть живые кандидаты)
+        const rawCandidates = getClusterCandidates().filter((u) => {
           if (u.includes('vercel.app')) return false;
           if (u.includes('177.3.217.64')) return false;
           if (u.includes('80.87.202.157')) return false;
           if (u.includes('node-home') && !this.isMonoblockOnline()) return false;
           return true;
         });
+        const healthyCandidates = rawCandidates.filter((u) => !this.isNodeUnreachable(u));
+        const candidates = healthyCandidates.length > 0 ? healthyCandidates : rawCandidates;
 
         interface NodePingResult {
           url: string;
@@ -1130,7 +1134,7 @@ export class LibraryService implements OnDestroy {
         if (parseJson) {
           console.warn(`[Cluster] Request to ${baseUrl}${path} failed/stalled:`, err?.message || err);
         }
-        if (attemptIndex === 1 && !this.isClusterInOfflineCooldown()) {
+        if (attemptIndex === 1 && !err?.message?.startsWith('HTTP 4') && !this.isClusterInOfflineCooldown()) {
           this.checkBackendHealth(true).catch(() => {});
         }
       }
