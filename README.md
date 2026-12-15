@@ -23,11 +23,8 @@
 
 > ### ⚡ **ОНЛАЙН ДОСТУП И СКАЧИВАНИЕ (РАБОТАЕТ ПРЯМО СЕЙЧАС):**
 >
-> 🌐 **Веб-плеер (работает без VPN в РФ):**  
-> 👉 **[https://recro-player.vercel.app](https://recro-player.vercel.app)** *(прямой бэкенд: [https://recro.onrender.com](https://recro.onrender.com))* 👈  
->
-> 🌐 **Основной домен (при доступе без ТСПУ-блокировок Cloudflare / через VPN):**  
-> 👉 **[https://recro-player.ru](https://recro-player.ru)** 👈  
+> 🌐 **Веб-плеер (основной домен + зеркало на Vercel + Render):**  
+> 👉 **[https://recro-player.ru](https://recro-player.ru)** *(резерв: [https://recro-player.vercel.app](https://recro-player.vercel.app), прямой бэкенд: [https://recro.onrender.com](https://recro.onrender.com))* 👈  
 >
 > 📱 **Скачать приложение на Android (APK):**  
 > 👉 **[https://recro-player.vercel.app/recro.apk](https://recro-player.vercel.app/recro.apk)** *(резерв: [https://recro-player.ru/recro.apk](https://recro-player.ru/recro.apk))* 👈  

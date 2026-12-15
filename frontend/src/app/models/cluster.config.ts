@@ -70,6 +70,11 @@ export function getClusterCandidates(): string[] {
   return Array.from(new Set(candidates.map((u) => u.replace(/\/+$/, ''))));
 }
 
+/** Whether the node is backed by Render (directly or via Vercel rewrite) and may need cold-start wake time. */
+export function isCloudColdStartNode(url: string): boolean {
+  return Boolean(url && (url.includes('onrender.com') || url.includes('recro-player.ru')));
+}
+
 export function getNodeDisplayName(url: string): string {
   if (!url) return 'Основной сервер';
   if (url.includes('node-home') || url === MONOBLOCK_NODE) {
@@ -78,8 +83,11 @@ export function getNodeDisplayName(url: string): string {
   if (url.includes('onrender.com') || url === RENDER_NODE) {
     return 'Render (Франкфурт)';
   }
-  if (url.includes('recro-player.ru') || url.includes('80.87.202.157') || url === MOSCOW_NODE || url === MOSCOW_DIRECT_NODE) {
-    return 'Москва (recro-player.ru)';
+  if (url.includes('recro-player.ru') || url === MOSCOW_NODE) {
+    return 'Основной (recro-player.ru)';
+  }
+  if (url.includes('80.87.202.157') || url === MOSCOW_DIRECT_NODE) {
+    return 'Москва (резерв)';
   }
   if (url.includes('localhost') || url.includes('127.0.0.1')) {
     return 'Локальный сервер';

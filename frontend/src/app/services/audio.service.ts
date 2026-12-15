@@ -4,6 +4,7 @@ import { LibraryService } from './library.service';
 import { OfflineService } from './offline.service';
 import { RecommendationService, MixMood, isTrackLanguageMatch, normalizeArtist, extractAllArtists } from './recommendation.service';
 import { NavigationService } from './navigation.service';
+import { isCloudColdStartNode } from '../models/cluster.config';
 
 export type LosslessScalingMode = 'studio' | 'spatial' | 'bass' | 'off';
 
@@ -122,7 +123,7 @@ export class AudioService implements OnDestroy {
     const activeBase = typeof this.libraryService?.getBackendUrl === 'function'
       ? this.libraryService.getBackendUrl()
       : '';
-    const timeoutMs = activeBase.includes('onrender.com') ? 14000 : 6500;
+    const timeoutMs = isCloudColdStartNode(activeBase) ? 14000 : 6500;
     this.startupWatchdogTimer = setTimeout(() => {
       if (requestId !== this.currentPlayRequestId) return;
       const currentPos = this.audio.currentTime || 0;

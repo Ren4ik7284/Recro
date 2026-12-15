@@ -2,7 +2,7 @@ import { Injectable, signal, computed, inject, effect, OnDestroy } from '@angula
 import { Track, Playlist, RadioStation, MixConfig, DEFAULT_MIX_CONFIG, ChartArtist, ChartSummary, ChartDetail, ReleaseItem, HomeExploreData } from '../models/track.model';
 import { OfflineService } from './offline.service';
 import { AuthService, HistoryItem, WrappedStats } from './auth.service';
-import { CLUSTER_BACKENDS, resolveDefaultBackend, getClusterCandidates, MONOBLOCK_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE, getNodeDisplayName } from '../models/cluster.config';
+import { CLUSTER_BACKENDS, resolveDefaultBackend, getClusterCandidates, MONOBLOCK_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE, getNodeDisplayName, isCloudColdStartNode } from '../models/cluster.config';
 
 export interface ExtractedResult {
   playlistTitle: string | null;
@@ -951,8 +951,9 @@ export class LibraryService implements OnDestroy {
         // 1. Быстрая проверка текущего активного узла через легкий /api/health (без прокачки 21KB /api/home)
         if (!force && current) {
           try {
+            const pingTimeoutMs = isCloudColdStartNode(current) ? 15000 : 3500;
             const currentPing = await fetch(`${current}/api/health?_t=${Date.now()}`, {
-              signal: AbortSignal.timeout(3500),
+              signal: AbortSignal.timeout(pingTimeoutMs),
               cache: 'no-store',
             });
             if (currentPing.ok) {
@@ -982,7 +983,7 @@ export class LibraryService implements OnDestroy {
 
         const pingNode = async (url: string): Promise<NodePingResult> => {
           const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
-          const timeout = url.includes('onrender.com') ? 45000 : 4000;
+          const timeout = isCloudColdStartNode(url) ? 45000 : 4000;
           const reqController = new AbortController();
           const onRaceAbort = () => reqController.abort();
           raceAbort.signal.addEventListener('abort', onRaceAbort, { once: true });
@@ -1096,7 +1097,7 @@ export class LibraryService implements OnDestroy {
         const controller = new AbortController();
         const effectiveTimeout = baseUrl.includes('node-home')
           ? 1000
-          : (baseUrl.includes('onrender.com') ? Math.max(timeoutMs, 30000) : timeoutMs);
+          : (isCloudColdStartNode(baseUrl) ? Math.max(timeoutMs, 30000) : timeoutMs);
         timer = setTimeout(() => controller.abort(), effectiveTimeout);
 
         const res = await fetch(url, { ...init, signal: controller.signal });

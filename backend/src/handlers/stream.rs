@@ -756,6 +756,8 @@ pub async fn stream_audio(
 
     let yt_cmd = get_yt_dlp_cmd();
 
+    let can_use_soundcloud_direct = is_frankfurt() || (is_cloud_env() && CLOUD_FALLBACK_URL.is_empty());
+
     if direct_url.is_empty() {
         let is_direct_candidate = target.starts_with("http://") || target.starts_with("https://");
         if is_direct_candidate
@@ -771,13 +773,13 @@ pub async fn stream_audio(
         {
             direct_url = target.clone();
         } else if target.starts_with("sc-") {
-            if is_frankfurt() {
+            if can_use_soundcloud_direct {
                 if let Some(u) = state.soundcloud.resolve_stream_url(&target).await {
                     direct_url = u;
                 }
             }
         } else if target.contains("soundcloud.com") && !target.starts_with("scsearch") && !target.starts_with("search:") {
-            if is_frankfurt() {
+            if can_use_soundcloud_direct {
                 if let Some(u) = state.soundcloud.resolve_stream_by_permalink(&target).await {
                     direct_url = u;
                 }
@@ -856,8 +858,8 @@ pub async fn stream_audio(
                 resolved_title = stripped.trim().to_string();
             }
 
-            // 0. On Frankfurt node, SoundCloud resolves by track ID in ~150ms
-            if is_frankfurt() && direct_url.is_empty() {
+            // 0. On Frankfurt/cloud node, SoundCloud resolves by track ID in ~150ms
+            if can_use_soundcloud_direct && direct_url.is_empty() {
                 if let Some(sc_id) = params.id.as_deref().and_then(|id| id.strip_prefix("sc-")) {
                     if sc_id.chars().all(|c| c.is_ascii_digit()) {
                         if let Ok(Some(u)) = tokio::time::timeout(Duration::from_millis(2500), state.soundcloud.resolve_stream_url(sc_id)).await {
@@ -868,10 +870,10 @@ pub async fn stream_audio(
                 }
             }
 
-            // 1. On Frankfurt node, SoundCloud resolves text search in 150ms natively.
+            // 1. On Frankfurt/cloud node, SoundCloud resolves text search in 150ms natively.
             // On Moscow (RU) node, SoundCloud CDN blocks Russian IP addresses with 403 Forbidden,
             // so we skip SoundCloud directly and resolve via YouTube first. If YouTube fails, Fallback 3 proxies from Frankfurt.
-            if is_frankfurt() && direct_url.is_empty() && !resolved_title.is_empty() {
+            if can_use_soundcloud_direct && direct_url.is_empty() && !resolved_title.is_empty() {
                 let clean_title = clean_music_title(&resolved_title);
                 let clean_uploader = clean_music_title(&resolved_uploader);
                 let sc_query = if !clean_uploader.is_empty() && !clean_title.to_lowercase().contains(&clean_uploader.to_lowercase()) {

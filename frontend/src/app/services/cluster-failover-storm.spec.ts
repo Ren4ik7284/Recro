@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { AuthService } from './auth.service';
 import { LibraryService } from './library.service';
 import { AudioService } from './audio.service';
-import { MOSCOW_DIRECT_NODE, MOSCOW_NODE, RENDER_NODE, getClusterCandidates, getNodeDisplayName } from '../models/cluster.config';
+import { MOSCOW_DIRECT_NODE, MOSCOW_NODE, RENDER_NODE, getClusterCandidates, getNodeDisplayName, isCloudColdStartNode } from '../models/cluster.config';
 
 describe('Dead-host cluster failover & playback storm prevention', () => {
   let libraryService: LibraryService;
@@ -94,6 +94,10 @@ describe('Dead-host cluster failover & playback storm prevention', () => {
 
   it('includes Render node in cluster candidates and formats its display name', () => {
     expect(getNodeDisplayName(RENDER_NODE)).toBe('Render (Франкфурт)');
+    expect(getNodeDisplayName(MOSCOW_NODE)).toBe('Основной (recro-player.ru)');
+    expect(isCloudColdStartNode(MOSCOW_NODE)).toBe(true);
+    expect(isCloudColdStartNode(RENDER_NODE)).toBe(true);
+    expect(isCloudColdStartNode('http://localhost:8085')).toBe(false);
     expect(getClusterCandidates().length).toBeGreaterThanOrEqual(1);
     expect(MOSCOW_NODE).toBe('https://recro-player.ru');
   });
