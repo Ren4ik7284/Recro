@@ -312,16 +312,16 @@ export class ThemeService {
       root.style.setProperty('--theme-gradient', 'linear-gradient(135deg, #ffffff, #71717a)');
       root.style.setProperty('--theme-ambient-mesh', 'none');
 
-      // Синий аккуратно используется только для акцента/выделения инфы (не на весь экран)
-      root.style.setProperty('--accent-blue', '#3b82f6');
-      root.style.setProperty('--accent-blue-hover', '#2563eb');
-      root.style.setProperty('--accent-blue-subtle', 'rgba(59, 130, 246, 0.15)');
-      root.style.setProperty('--accent-blue-border', 'rgba(59, 130, 246, 0.35)');
+      // Чистый монохромный акцент (без синего)
+      root.style.setProperty('--accent-blue', '#fafafa');
+      root.style.setProperty('--accent-blue-hover', '#e4e4e7');
+      root.style.setProperty('--accent-blue-subtle', 'rgba(255, 255, 255, 0.12)');
+      root.style.setProperty('--accent-blue-border', 'rgba(255, 255, 255, 0.25)');
 
-      root.style.setProperty('--accent-green', '#3b82f6');
-      root.style.setProperty('--accent-green-hover', '#2563eb');
-      root.style.setProperty('--accent-green-subtle', 'rgba(59, 130, 246, 0.15)');
-      root.style.setProperty('--accent-green-border', 'rgba(59, 130, 246, 0.35)');
+      root.style.setProperty('--accent-green', '#fafafa');
+      root.style.setProperty('--accent-green-hover', '#e4e4e7');
+      root.style.setProperty('--accent-green-subtle', 'rgba(255, 255, 255, 0.12)');
+      root.style.setProperty('--accent-green-border', 'rgba(255, 255, 255, 0.25)');
 
       // Чистые тёмные shadcn/zinc фоны
       root.style.setProperty('--bg-canvas', '#09090b');

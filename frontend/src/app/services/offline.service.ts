@@ -311,7 +311,7 @@ export class OfflineService {
 
   getOfflineTracksForUser(userId: string): Track[] {
     return this.getOfflineTracks().filter((t) => {
-      if (!t.ownerUserId) return userId === 'guest';
+      if (!t.ownerUserId) return false;
       return t.ownerUserId === userId;
     });
   }

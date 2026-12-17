@@ -258,6 +258,7 @@ export class App implements OnInit, OnDestroy {
   readonly activeTab = signal<'all' | 'favorites' | 'uploads' | 'streams' | 'playlist' | 'offline' | 'profile' | 'search' | 'charts' | 'library'>('all');
   readonly homeData = signal<HomeExploreData | null>(null);
   readonly isLoadingHome = signal<boolean>(false);
+  readonly homeLoadError = signal<boolean>(false);
   readonly charts = signal<ChartSummary[]>([]);
   readonly isLoadingCharts = signal<boolean>(false);
   readonly selectedChart = signal<ChartDetail | null>(null);
@@ -383,11 +384,14 @@ export class App implements OnInit, OnDestroy {
     const cachedHome = this.libraryService.getCachedHomeExplore();
     if (cachedHome) {
       this.homeData.set(cachedHome);
+      this.homeLoadError.set(false);
       if (cachedHome.charts && cachedHome.charts.length > 0) {
         this.charts.set(cachedHome.charts);
       }
       // Silently revalidate home data in background without showing loading screen
       this.refreshHomeDataSilently();
+    } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.homeLoadError.set(true);
     } else {
       this.loadHomeData();
     }
@@ -1231,16 +1235,23 @@ export class App implements OnInit, OnDestroy {
   async loadHomeData() {
     if (this.isLoadingHome()) return;
     this.isLoadingHome.set(true);
+    this.homeLoadError.set(false);
     try {
       const data = await this.libraryService.getHomeExplore();
       if (data) {
         this.homeData.set(data);
+        this.homeLoadError.set(false);
         if (data.charts && data.charts.length > 0) {
           this.charts.set(data.charts);
         }
+      } else if (!this.homeData()) {
+        this.homeLoadError.set(true);
       }
     } catch (e) {
       console.error('Error loading home data:', e);
+      if (!this.homeData()) {
+        this.homeLoadError.set(true);
+      }
     } finally {
       this.isLoadingHome.set(false);
       this.cdr.markForCheck();
@@ -1274,6 +1285,13 @@ export class App implements OnInit, OnDestroy {
       }
     } catch {
       // silent background refresh failure is non-fatal
+    }
+  }
+
+  @HostListener('window:online')
+  onWindowOnline() {
+    if (!this.homeData() && !this.isLoadingHome()) {
+      this.loadHomeData();
     }
   }
 

@@ -32,11 +32,11 @@ cat << 'EOF' > "$DEPLOY_DIR/vercel.json"
   "rewrites": [
     {
       "source": "/api/:match*",
-      "destination": "https://recro.onrender.com/api/:match*"
+      "destination": "https://api.recro-player.ru/api/:match*"
     },
     {
       "source": "/cache/:match*",
-      "destination": "https://recro.onrender.com/cache/:match*"
+      "destination": "https://api.recro-player.ru/cache/:match*"
     },
     {
       "source": "/recro.apk",

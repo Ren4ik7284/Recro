@@ -351,8 +351,8 @@ app-header-bar {
         border-color: var(--border-subtle);
 
         .backend-dot {
-          background-color: #3b82f6;
-          box-shadow: 0 0 6px rgba(59, 130, 246, 0.6);
+          background-color: #fafafa;
+          box-shadow: 0 0 6px rgba(255, 255, 255, 0.6);
         }
       }
     }
@@ -585,12 +585,12 @@ app-header-bar {
       }
 
       &.synced {
-        color: #3b82f6;
-        border-color: rgba(59, 130, 246, 0.3);
-        background: rgba(37, 99, 235, 0.1);
+        color: #fafafa;
+        border-color: rgba(255, 255, 255, 0.3);
+        background: rgba(255, 255, 255, 0.1);
 
         .sync-dot {
-          background: #3b82f6;
+          background: #fafafa;
         }
       }
     }
@@ -999,13 +999,13 @@ app-header-bar {
         }
 
         &.drag-over-top {
-          border-top: 2px solid var(--theme-c1, #3b82f6) !important;
-          box-shadow: inset 0 2px 8px var(--theme-c1-subtle, rgba(59, 130, 246, 0.25));
+          border-top: 2px solid var(--theme-c1, #fafafa) !important;
+          box-shadow: inset 0 2px 8px var(--theme-c1-subtle, rgba(255, 255, 255, 0.25));
         }
 
         &.drag-over-bottom {
-          border-bottom: 2px solid var(--theme-c1, #3b82f6) !important;
-          box-shadow: inset 0 -2px 8px var(--theme-c1-subtle, rgba(59, 130, 246, 0.25));
+          border-bottom: 2px solid var(--theme-c1, #fafafa) !important;
+          box-shadow: inset 0 -2px 8px var(--theme-c1-subtle, rgba(255, 255, 255, 0.25));
         }
 
         td {
@@ -2285,11 +2285,11 @@ app-header-bar {
         }
 
         &.included {
-          border-color: rgba(59, 130, 246, 0.4);
-          background-color: rgba(37, 99, 235, 0.08);
+          border-color: rgba(255, 255, 255, 0.4);
+          background-color: rgba(255, 255, 255, 0.08);
 
           .pl-item-name {
-            color: #60a5fa;
+            color: #fafafa;
             font-weight: 600;
           }
         }
@@ -2552,9 +2552,9 @@ app-header-bar {
         .mix-badge {
           font-size: 10px;
           letter-spacing: 0.05em;
-          color: #60a5fa;
-          background: rgba(37, 99, 235, 0.15);
-          border: 1px solid rgba(59, 130, 246, 0.35);
+          color: #fafafa;
+          background: rgba(255, 255, 255, 0.15);
+          border: 1px solid rgba(255, 255, 255, 0.35);
           padding: 2px 6px;
           border-radius: 4px;
           align-self: flex-start;
@@ -3001,7 +3001,7 @@ app-header-bar {
 
     .file-ready-badge {
       font-size: 10px;
-      background: #2563eb;
+      background: #e4e4e7;
       color: #fff;
       padding: 1px 5px;
       border-radius: 3px;
@@ -3532,7 +3532,7 @@ app-header-bar {
           .offline-badge-tag {
             flex-shrink: 0;
             white-space: nowrap;
-            color: #60a5fa;
+            color: #fafafa;
             font-weight: 700;
             font-size: 10px;
           }
@@ -4022,7 +4022,7 @@ app-header-bar {
         }
 
         &.favorited {
-          border-color: rgba(59, 130, 246, 0.4);
+          border-color: rgba(255, 255, 255, 0.4);
         }
 
         &.ls-sheet-btn {
@@ -4080,7 +4080,7 @@ app-header-bar {
         &:active { transform: scale(0.92); }
 
         &.active {
-          color: #3b82f6;
+          color: #fafafa;
         }
 
         .repeat-one-badge {
@@ -4088,7 +4088,7 @@ app-header-bar {
           top: 2px;
           right: 2px;
           font-size: 8px;
-          background: #3b82f6;
+          background: #fafafa;
           color: #ffffff;
           border-radius: 50%;
           width: 11px;
@@ -4421,12 +4421,12 @@ app-header-bar {
         }
 
         &.synced {
-          color: #3b82f6;
-          border-color: rgba(59, 130, 246, 0.3);
-          background: rgba(37, 99, 235, 0.1);
+          color: #fafafa;
+          border-color: rgba(255, 255, 255, 0.3);
+          background: rgba(255, 255, 255, 0.1);
 
           .sync-dot {
-            background: #3b82f6;
+            background: #fafafa;
           }
         }
       }
@@ -4637,8 +4637,8 @@ app-header-bar {
       align-items: center;
       gap: 12px;
       padding: 12px;
-      background: rgba(37, 99, 235, 0.1);
-      border: 1px solid rgba(59, 130, 246, 0.3);
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.3);
       border-radius: 8px;
 
       .verify-icon-wrap {
@@ -4646,7 +4646,7 @@ app-header-bar {
         height: 38px;
         min-width: 38px;
         border-radius: 8px;
-        background: rgba(37, 99, 235, 0.18);
+        background: rgba(255, 255, 255, 0.18);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -4665,7 +4665,7 @@ app-header-bar {
 
         .verify-email-label {
           font-size: 11px;
-          color: #60a5fa;
+          color: #fafafa;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -4688,7 +4688,7 @@ app-header-bar {
       }
 
       &:focus {
-        border-color: #3b82f6;
+        border-color: #fafafa;
       }
     }
 
@@ -4803,8 +4803,8 @@ app-header-bar {
           margin: 0;
 
           code {
-            color: #60a5fa;
-            background: rgba(37, 99, 235, 0.15);
+            color: #fafafa;
+            background: rgba(255, 255, 255, 0.15);
             padding: 1px 4px;
             border-radius: 4px;
           }
@@ -4877,9 +4877,9 @@ app-header-bar {
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 0.12em;
-        color: #60a5fa;
-        background: rgba(37, 99, 235, 0.15);
-        border: 1px solid rgba(59, 130, 246, 0.35);
+        color: #fafafa;
+        background: rgba(255, 255, 255, 0.15);
+        border: 1px solid rgba(255, 255, 255, 0.35);
         padding: 2px 8px;
         border-radius: 4px;
       }
@@ -4950,8 +4950,8 @@ app-header-bar {
       .wrapped-spinner {
         width: 32px;
         height: 32px;
-        border: 2px solid rgba(59, 130, 246, 0.25);
-        border-top-color: #3b82f6;
+        border: 2px solid rgba(255, 255, 255, 0.25);
+        border-top-color: #fafafa;
         border-radius: 50%;
         animation: spin 0.8s linear infinite;
       }
@@ -4973,11 +4973,11 @@ app-header-bar {
         text-align: center;
 
         &.highlight {
-          background: rgba(37, 99, 235, 0.12);
-          border-color: rgba(59, 130, 246, 0.35);
+          background: rgba(255, 255, 255, 0.12);
+          border-color: rgba(255, 255, 255, 0.35);
 
           .w-stat-val {
-            color: #60a5fa;
+            color: #fafafa;
           }
         }
 
@@ -5004,7 +5004,7 @@ app-header-bar {
       .w-personality-badge {
         font-size: 10px;
         font-weight: 800;
-        color: #60a5fa;
+        color: #fafafa;
         letter-spacing: 0.08em;
       }
 
@@ -5064,7 +5064,7 @@ app-header-bar {
             display: flex;
             align-items: center;
             justify-content: center;
-            color: #3b82f6;
+            color: #fafafa;
           }
         }
 
@@ -5075,8 +5075,8 @@ app-header-bar {
           .w-rank-pill {
             font-size: 9px;
             font-weight: 800;
-            color: #60a5fa;
-            background: rgba(37, 99, 235, 0.15);
+            color: #fafafa;
+            background: rgba(255, 255, 255, 0.15);
             padding: 1px 6px;
             border-radius: 4px;
           }
@@ -5102,7 +5102,7 @@ app-header-bar {
 
           .w-hero-count {
             font-size: 11px;
-            color: #60a5fa;
+            color: #fafafa;
             margin-top: 4px;
             display: block;
           }
@@ -5185,7 +5185,7 @@ app-header-bar {
           .w-artist-rank {
             font-size: 10px;
             font-weight: 700;
-            color: #60a5fa;
+            color: #fafafa;
           }
 
           .w-artist-name {
@@ -5222,7 +5222,7 @@ app-header-bar {
             }
 
             .w-genre-pct {
-              color: #60a5fa;
+              color: #fafafa;
             }
           }
 
@@ -7390,6 +7390,40 @@ app-header-bar {
     font-size: 13px;
   }
 
+  .home-offline-fallback {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 48px 20px;
+    gap: 10px;
+    background: rgba(24, 24, 27, 0.35);
+    border: 1px dashed var(--border-subtle);
+    border-radius: var(--radius-lg);
+
+    .home-fallback-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #f4f4f5;
+    }
+
+    .home-fallback-sub {
+      font-size: 13px;
+      color: #a1a1aa;
+      max-width: 440px;
+      margin: 0;
+    }
+
+    .home-fallback-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+  }
+
   .home-section {
     display: flex;
     flex-direction: column;
@@ -7907,7 +7941,7 @@ app-header-bar {
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.5px;
-  background: linear-gradient(135deg, rgba(6, 182, 212, 0.2) 0%, rgba(59, 130, 246, 0.2) 100%);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.2) 100%);
   border: 1px solid rgba(6, 182, 212, 0.5);
   color: #38bdf8;
   padding: 1px 5px;
@@ -7946,7 +7980,7 @@ app-header-bar {
 
   &:hover {
     background: rgba(255, 255, 255, 0.07);
-    border-color: rgba(59, 130, 246, 0.4);
+    border-color: rgba(255, 255, 255, 0.4);
     transform: translateY(-1px);
   }
 
@@ -7966,9 +8000,9 @@ app-header-bar {
       font-size: 10px;
       padding: 2px 6px;
       border-radius: 4px;
-      background: rgba(59, 130, 246, 0.15);
-      border: 1px solid rgba(59, 130, 246, 0.3);
-      color: #60a5fa;
+      background: rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      color: #fafafa;
       font-weight: 600;
     }
   }
@@ -7994,8 +8028,8 @@ app-header-bar {
     transition: background 0.12s ease;
 
     &:hover {
-      background: #2563eb;
-      border-color: #2563eb;
+      background: #e4e4e7;
+      border-color: #e4e4e7;
     }
   }
 }
@@ -8098,12 +8132,12 @@ app-header-bar {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  background: rgba(59, 130, 246, 0.08);
-  border: 1px solid rgba(59, 130, 246, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 10px;
   padding: 9px 12px;
   margin-top: 4px;
-  color: #93c5fd;
+  color: #ffffff;
   font-size: 11.5px;
   line-height: 1.4;
 
@@ -8157,7 +8191,7 @@ app-header-bar {
       }
 
       .ios-step-highlight {
-        color: #60a5fa;
+        color: #fafafa;
         font-weight: 600;
       }
 
@@ -8275,7 +8309,7 @@ app-header-bar {
     color: #ededef;
 
     .dotify-terminal-cmd {
-      color: #93c5fd;
+      color: #ffffff;
     }
   }
 
@@ -8284,7 +8318,7 @@ app-header-bar {
   }
 
   .dotify-terminal-cmd {
-    color: #60a5fa;
+    color: #fafafa;
     font-size: 11px;
     background: rgba(0, 0, 0, 0.4);
     padding: 2px 6px;
@@ -8344,8 +8378,8 @@ app-header-bar {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: #3b82f6;
-      box-shadow: 0 0 10px rgba(59, 130, 246, 0.8);
+      background: #fafafa;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
       animation: splash-dot-pulse 2s ease-in-out infinite;
     }
   }
@@ -8354,7 +8388,7 @@ app-header-bar {
     width: 26px;
     height: 26px;
     border: 2px solid #27272a;
-    border-top-color: #3b82f6;
+    border-top-color: #fafafa;
     border-radius: 50%;
     animation: splash-spin 0.8s linear infinite;
     margin-bottom: 14px;
@@ -8378,8 +8412,8 @@ app-header-bar {
     .splash-progress-bar {
       width: 100%;
       height: 100%;
-      background: #2563eb;
-      box-shadow: 0 0 8px rgba(59, 130, 246, 0.6);
+      background: #e4e4e7;
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
       animation: splash-pulse 1.2s ease-in-out infinite;
     }
   }

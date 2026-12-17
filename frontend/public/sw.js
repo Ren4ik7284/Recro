@@ -1,11 +1,14 @@
-const CACHE_NAME = 'recro-pwa-v76';
+const CACHE_NAME = 'recro-pwa-v77';
 const OFFLINE_AUDIO_CACHE = 'recro-offline-tracks-v1';
 
-const ASSETS_TO_CACHE = [
+const CORE_ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/manifest.json',
+];
+
+const SECONDARY_ASSETS_TO_CACHE = [
   '/favicon.svg',
   '/favicon.ico',
   '/icons/icon-32.png',
@@ -18,7 +21,23 @@ const ASSETS_TO_CACHE = [
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE)).catch(() => {})
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(CORE_ASSETS_TO_CACHE).catch(() => {});
+      // Pre-cache secondary assets best-effort with a short timeout so slow icons never stall SW activation
+      await Promise.allSettled(
+        SECONDARY_ASSETS_TO_CACHE.map(async (asset) => {
+          try {
+            const controller = new AbortController();
+            const t = setTimeout(() => controller.abort(), 4000);
+            const res = await fetch(asset, { signal: controller.signal });
+            clearTimeout(t);
+            if (res && res.ok) {
+              await cache.put(asset, res);
+            }
+          } catch {}
+        })
+      );
+    }).catch(() => {})
   );
 });
 
@@ -82,7 +101,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        const navTimeoutMs = url.hostname.includes('onrender.com') ? 15000 : 6000;
+        const cachedShell = (await cache.match('/index.html')) || (await cache.match('/'));
+        const navTimeoutMs = url.hostname.includes('onrender.com')
+          ? 15000
+          : (cachedShell ? 9000 : 15000);
         let timerId;
         const networkPromise = fetch(event.request, { cache: 'no-cache' })
           .then(async (networkResponse) => {
@@ -114,7 +136,7 @@ self.addEventListener('fetch', (event) => {
           event.waitUntil(networkPromise.catch(() => {}));
         }
 
-        const cached = (await cache.match('/index.html')) || (await cache.match('/'));
+        const cached = cachedShell || (await cache.match('/index.html')) || (await cache.match('/'));
         if (cached) {
           return cached;
         }

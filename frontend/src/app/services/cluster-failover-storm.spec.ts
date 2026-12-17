@@ -127,4 +127,54 @@ describe('Dead-host cluster failover & playback storm prevention', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('short-circuits health checks and API failover when navigator.onLine is false', async () => {
+    const origNavigator = window.navigator;
+    vi.stubGlobal('navigator', { ...origNavigator, onLine: false });
+    try {
+      (libraryService as any).lastClusterDownAt = 0;
+      (libraryService as any).activeHealthCheckPromise = null;
+      fetchSpy.mockClear();
+
+      await libraryService.checkBackendHealth(true);
+      await expect(libraryService.fetchJsonWithClusterFailover('/api/home')).rejects.toThrow(/offline/i);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(libraryService.isBackendOnline()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('caps fallback timeout on secondary cloud-cold-start candidates to avoid 60s double waits', async () => {
+    const origLocation = window.location;
+    const origSetTimeout = globalThis.setTimeout;
+    const recordedTimeouts: number[] = [];
+    vi.stubGlobal('location', {
+      ...origLocation,
+      hostname: 'recro-player.vercel.app',
+      origin: 'https://recro-player.vercel.app',
+      protocol: 'https:',
+    });
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((cb: any, ms?: number, ...args: any[]) => {
+      if (typeof ms === 'number' && ms >= 6500) {
+        recordedTimeouts.push(ms);
+      }
+      return origSetTimeout(cb, ms, ...args);
+    }) as any);
+
+    try {
+      (libraryService as any).lastClusterDownAt = 0;
+      (libraryService as any).activeBackendUrl = RENDER_NODE;
+      (libraryService as any).unreachableNodes.clear();
+      fetchSpy.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      await expect(libraryService.fetchJsonWithClusterFailover('/api/home', undefined, 6500)).rejects.toThrow();
+      // Primary cloud request gets 30s, secondary Vercel VPS proxy caps at requested timeout (6500ms) without 60s double wait
+      expect(recordedTimeouts).toContain(30000);
+      expect(recordedTimeouts).toContain(6500);
+      expect(recordedTimeouts.filter((t) => t === 30000).length).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

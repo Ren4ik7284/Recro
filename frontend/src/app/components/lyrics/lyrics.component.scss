@@ -80,9 +80,9 @@
     .lyrics-synced-pill {
       font-size: 10px;
       font-weight: 700;
-      color: #60a5fa;
-      background: rgba(37, 99, 235, 0.15);
-      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #fafafa;
+      background: rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.35);
       padding: 3px 9px;
       border-radius: 12px;
       letter-spacing: 0.5px;
@@ -132,7 +132,7 @@
       }
 
       &.active {
-        background: rgba(6, 182, 212, 0.2);
+        background: rgba(255, 255, 255, 0.1);
         border-color: #06b6d4;
         color: #06b6d4;
       }
@@ -518,7 +518,7 @@
       }
 
       &.active {
-        color: #3b82f6;
+        color: #fafafa;
       }
 
       .repeat-one-badge {
@@ -526,7 +526,7 @@
         top: 2px;
         right: 2px;
         font-size: 8px;
-        background: #3b82f6;
+        background: #fafafa;
         color: #ffffff;
         border-radius: 50%;
         width: 11px;
@@ -785,7 +785,7 @@
       width: 36px;
       height: 36px;
       border: 3px solid rgba(255, 255, 255, 0.15);
-      border-top-color: #3b82f6;
+      border-top-color: #fafafa;
       border-radius: 50%;
       animation: spin 0.8s linear infinite;
     }
@@ -845,7 +845,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    background: rgba(37, 99, 235, 0.95);
+    background: rgba(255, 255, 255, 0.95);
     color: #fff;
     font-size: 12px;
     font-weight: 700;
@@ -916,7 +916,7 @@
       }
 
       .btn-execute-search {
-        background: #2563eb;
+        background: #e4e4e7;
         color: #fff;
         border: none;
         font-weight: 700;
@@ -926,7 +926,7 @@
         cursor: pointer;
 
         &:hover {
-          background: #1d4ed8;
+          background: #d4d4d8;
         }
       }
     }
@@ -1019,8 +1019,8 @@
 
           .result-synced-pill {
             font-size: 10px;
-            color: #60a5fa;
-            background: rgba(37, 99, 235, 0.15);
+            color: #fafafa;
+            background: rgba(255, 255, 255, 0.15);
             padding: 3px 7px;
             border-radius: 8px;
             font-weight: 700;
@@ -1046,8 +1046,8 @@
             cursor: pointer;
 
             &:hover {
-              background: #2563eb;
-              border-color: #3b82f6;
+              background: #e4e4e7;
+              border-color: #fafafa;
               color: #fff;
             }
           }
@@ -1063,7 +1063,7 @@
       line-height: 1.5;
 
       code {
-        color: #60a5fa;
+        color: #fafafa;
       }
     }
   }
@@ -1133,8 +1133,8 @@
       font-size: 13px;
 
       &.dragging {
-        border-color: #3b82f6;
-        background: rgba(37, 99, 235, 0.08);
+        border-color: #fafafa;
+        background: rgba(255, 255, 255, 0.08);
       }
 
       .btn-select-file {
@@ -1174,7 +1174,7 @@
         resize: vertical;
 
         &:focus {
-          border-color: #3b82f6;
+          border-color: #fafafa;
         }
       }
     }
@@ -1202,7 +1202,7 @@
     }
 
     .btn-import-save {
-      background: #2563eb;
+      background: #e4e4e7;
       border: none;
       color: #fff;
       font-weight: 700;
@@ -1212,7 +1212,7 @@
       font-size: 13px;
 
       &:hover {
-        background: #1d4ed8;
+        background: #d4d4d8;
       }
     }
   }

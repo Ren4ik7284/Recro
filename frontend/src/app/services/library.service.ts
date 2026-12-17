@@ -352,8 +352,8 @@ export class LibraryService implements OnDestroy {
       try {
         const host = typeof window !== 'undefined' ? (window.location.hostname || '') : '';
         const saved = localStorage.getItem('recro_fastest_backend');
-        const isStaleOnVercel = host.includes('vercel.app') && Boolean(saved?.includes('recro-player.ru'));
-        if (saved && (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || saved.includes('vercel.app') || isStaleOnVercel)) {
+        const isStaleOnVercel = host.includes('vercel.app') && Boolean(saved?.includes('recro-player.ru') || saved?.includes('onrender.com'));
+        if (saved && (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || isStaleOnVercel)) {
           localStorage.removeItem('recro_fastest_backend');
         }
       } catch {}
@@ -645,35 +645,9 @@ export class LibraryService implements OnDestroy {
       savedTracks = [];
     }
 
-    // Строгая изоляция по текущему storageUserId — никогда не подгружаем треки других аккаунтов!
+    // Строгая изоляция по текущему storageUserId — никогда не подгружаем треки других аккаунтов или устаревшие гостевые ключи!
     if (typeof localStorage !== 'undefined') {
       const candidateMap = new Map<string, Track>(savedTracks.map((t) => [t.id, t]));
-      if (this.storageUserId === 'guest') {
-        const legacyGuestKeys = ['signal_library_tracks', 'signal_tracks'];
-        for (const key of legacyGuestKeys) {
-          try {
-            const raw = localStorage.getItem(key);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (Array.isArray(parsed)) {
-                for (const pt of parsed) {
-                  if (
-                    pt &&
-                    pt.id &&
-                    !deletedIds.has(pt.id) &&
-                    !pt.id.startsWith('default-track-') &&
-                    !pt.id.startsWith('radio-') &&
-                    !pt.isLiveStream &&
-                    !candidateMap.has(pt.id)
-                  ) {
-                    candidateMap.set(pt.id, pt);
-                  }
-                }
-              }
-            }
-          } catch {}
-        }
-      }
 
       // Восстанавливаем только оффлайн-треки, принадлежащие текущему пользователю
       try {
@@ -858,10 +832,12 @@ export class LibraryService implements OnDestroy {
     if (cur && !cur.includes('vercel.app') && !cur.includes('node-home') && cur.startsWith('http') && !this.isNodeUnreachable(cur)) {
       return cur;
     }
+    const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
+    const allowSameOriginVercel = currentHost.includes('vercel.app');
     if (typeof localStorage !== 'undefined') {
       try {
         const saved = localStorage.getItem('recro_fastest_backend');
-        if (saved && !saved.includes('vercel.app') && !saved.includes('node-home') && saved.startsWith('http') && !this.isNodeUnreachable(saved)) {
+        if (saved && (allowSameOriginVercel || !saved.includes('vercel.app')) && !saved.includes('node-home') && saved.startsWith('http') && !this.isNodeUnreachable(saved)) {
           return saved;
         }
       } catch {}
@@ -870,7 +846,7 @@ export class LibraryService implements OnDestroy {
     if (!this.isNodeUnreachable(def)) {
       return def;
     }
-    const healthyFallback = getClusterCandidates().find((c) => !c.includes('vercel.app') && !this.isNodeUnreachable(c));
+    const healthyFallback = getClusterCandidates().find((c) => (allowSameOriginVercel || !c.includes('vercel.app')) && !this.isNodeUnreachable(c));
     return healthyFallback || def;
   }
 
@@ -941,6 +917,11 @@ export class LibraryService implements OnDestroy {
     if (this.activeHealthCheckPromise) {
       return this.activeHealthCheckPromise;
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.lastClusterDownAt = Date.now();
+      this.isBackendOnline.set(false);
+      return Promise.resolve(this.getBackendUrl());
+    }
     if (this.isClusterInOfflineCooldown()) {
       return Promise.resolve(this.getBackendUrl());
     }
@@ -964,8 +945,9 @@ export class LibraryService implements OnDestroy {
         }
 
         // 2. Проверяем доступные узлы кластера (пропускаем недавно отвалившиеся узлы, если есть живые кандидаты)
+        const currentHostForCluster = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
         const rawCandidates = getClusterCandidates().filter((u) => {
-          if (u.includes('vercel.app')) return false;
+          if (u.includes('vercel.app') && !currentHostForCluster.includes('vercel.app')) return false;
           if (u.includes('177.3.217.64')) return false;
           if (u.includes('80.87.202.157')) return false;
           if (u.includes('node-home') && !this.isMonoblockOnline()) return false;
@@ -983,7 +965,9 @@ export class LibraryService implements OnDestroy {
 
         const pingNode = async (url: string): Promise<NodePingResult> => {
           const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
-          const timeout = isCloudColdStartNode(url) ? 45000 : 4000;
+          const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
+          const isRemoteRuFromVercel = currentHost.includes('vercel.app') && url.includes('recro-player.ru');
+          const timeout = isRemoteRuFromVercel ? 8000 : (isCloudColdStartNode(url) ? 45000 : 4000);
           const reqController = new AbortController();
           const onRaceAbort = () => reqController.abort();
           raceAbort.signal.addEventListener('abort', onRaceAbort, { once: true });
@@ -1075,10 +1059,16 @@ export class LibraryService implements OnDestroy {
     timeoutMs: number,
     parseJson: boolean
   ): Promise<T> {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.lastClusterDownAt = Date.now();
+      this.isBackendOnline.set(false);
+      throw new Error(`Device is offline for ${path}`);
+    }
     if (!path.includes('/api/health') && this.isClusterInOfflineCooldown()) {
       throw new Error(`All cluster nodes unreachable (cooldown) for ${path}`);
     }
-    const cluster = getClusterCandidates().filter((u) => !u.includes('vercel.app'));
+    const currentHostForFailover = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
+    const cluster = getClusterCandidates().filter((u) => currentHostForFailover.includes('vercel.app') || !u.includes('vercel.app'));
     const current = this.getBackendUrl();
     const rawOrdered = [current, ...cluster.filter((c) => c !== current)];
     const reachableOrdered = rawOrdered.filter((u) => !this.isNodeUnreachable(u));
@@ -1095,9 +1085,12 @@ export class LibraryService implements OnDestroy {
       try {
         const url = path.startsWith('http') ? path : `${baseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
         const controller = new AbortController();
-        const effectiveTimeout = baseUrl.includes('node-home')
+        const rawEffectiveTimeout = baseUrl.includes('node-home')
           ? 1000
           : (isCloudColdStartNode(baseUrl) ? Math.max(timeoutMs, 30000) : timeoutMs);
+        const effectiveTimeout = attemptIndex > 1 && isCloudColdStartNode(baseUrl)
+          ? Math.min(rawEffectiveTimeout, Math.max(timeoutMs, 10000))
+          : rawEffectiveTimeout;
         timer = setTimeout(() => controller.abort(), effectiveTimeout);
 
         const res = await fetch(url, { ...init, signal: controller.signal });

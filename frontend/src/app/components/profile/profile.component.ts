@@ -109,7 +109,7 @@ export class ProfileComponent {
     '#ffffff',
     '#e4e4e7',
     '#71717a',
-    '#3b82f6',
+    '#fafafa',
     '#10b981',
     '#06b6d4',
     '#f59e0b',

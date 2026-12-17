@@ -18,7 +18,7 @@
   touch-action: none;
 
   &:focus-visible {
-    outline: 2px solid var(--theme-c1, #3b82f6);
+    outline: 2px solid var(--theme-c1, #fafafa);
     outline-offset: 2px;
     border-radius: 6px;
   }

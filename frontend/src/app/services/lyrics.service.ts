@@ -715,41 +715,25 @@ export class LyricsService implements OnDestroy {
       if (res.ok) {
         const data = await res.json();
         if (data && data.lyrics && !abortCtrl.signal.aborted && this.audioService.currentTrack()?.id === targetTrackId) {
-          const score = this.matchScore(
-            {
-              trackName: data.track_name || cleanTitle,
-              artistName: data.artist_name || cleanArtist,
-              duration: data.duration,
-              syncedLyrics: data.lyrics,
-            },
-            cleanTitle,
-            cleanArtist,
-            track.duration || 0
-          );
+          const parsed = this.parseLrc(data.lyrics, (data.source || 'lrclib') as any);
+          if (data.duration && data.duration > 0) {
+            parsed.duration = data.duration;
+          }
+          if (parsed.lines.length > 0) {
+            this.setCachedLyrics(targetTrackId, parsed);
+            this.currentLyrics.set(parsed);
+            this.isLoading.set(false);
 
-          if (score >= 40 || data.source === 'genius' || data.source === 'lyrics_ovh') {
-            const parsed = this.parseLrc(data.lyrics, (data.source || 'lrclib') as any);
-            if (data.duration && data.duration > 0) {
-              parsed.duration = data.duration;
-            }
-            if (parsed.lines.length > 0) {
-              this.setCachedLyrics(targetTrackId, parsed);
-              this.currentLyrics.set(parsed);
-              this.isLoading.set(false);
-
-              const cur = this.audioService.currentTrack();
-              if (cur && cur.id === targetTrackId && (!cur.duration || cur.duration <= 0)) {
-                const lastLine = parsed.lines[parsed.lines.length - 1];
-                const estimated = Math.round(lastLine.endTime || (lastLine.startTime + 6));
-                if (estimated > 10) {
-                  cur.duration = estimated;
-                  this.audioService.duration.set(estimated);
-                }
+            const cur = this.audioService.currentTrack();
+            if (cur && cur.id === targetTrackId && (!cur.duration || cur.duration <= 0)) {
+              const lastLine = parsed.lines[parsed.lines.length - 1];
+              const estimated = Math.round(lastLine.endTime || (lastLine.startTime + 6));
+              if (estimated > 10) {
+                cur.duration = estimated;
+                this.audioService.duration.set(estimated);
               }
-              return;
             }
-          } else {
-            console.warn('[Lyrics] Backend returned mismatched candidate, falling back:', data.track_name, data.artist_name);
+            return;
           }
         }
       }
@@ -823,22 +807,6 @@ export class LyricsService implements OnDestroy {
       if (res.ok) {
         const data = await res.json();
         if (data && data.lyrics) {
-          const matchTitle = cleanT || track.title || '';
-          const matchArtist = cleanA || track.artist || '';
-          const score = this.matchScore(
-            {
-              trackName: data.track_name || matchTitle,
-              artistName: data.artist_name || matchArtist,
-              duration: data.duration,
-              syncedLyrics: data.lyrics,
-            },
-            matchTitle,
-            matchArtist,
-            track.duration || 0
-          );
-          if (score < 40 && data.source !== 'genius' && data.source !== 'lyrics_ovh') {
-            return;
-          }
           const parsed = this.parseLrc(data.lyrics, (data.source || 'lrclib') as any);
           if (data.duration && data.duration > 0) {
             parsed.duration = data.duration;
