@@ -353,8 +353,8 @@ export class LibraryService implements OnDestroy {
       try {
         const host = typeof window !== 'undefined' ? (window.location.hostname || '') : '';
         const saved = localStorage.getItem('recro_fastest_backend');
-        const isStaleOnVercel = host.includes('vercel.app') && Boolean(saved?.includes('recro-player.ru') || saved?.includes('onrender.com'));
-        if (saved && (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || isStaleOnVercel)) {
+        const isStaleOnVercel = host.includes('vercel.app') && Boolean(saved?.includes('recro-player.ru'));
+        if (saved && (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || saved.includes('onrender.com') || isStaleOnVercel)) {
           localStorage.removeItem('recro_fastest_backend');
         }
       } catch {}

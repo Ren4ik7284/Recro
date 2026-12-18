@@ -4,8 +4,7 @@ export const RENDER_NODE = 'https://recro.onrender.com';
 export const MONOBLOCK_NODE = 'https://node-home.80.87.202.157.sslip.io';
 
 export const CLUSTER_BACKENDS = [
-  MOSCOW_NODE,        // 1. Основной VPS (recro-player.ru)
-  RENDER_NODE,        // 2. Render Франкфурт (облачный резерв)
+  MOSCOW_NODE,        // Основной VPS (recro-player.ru)
 ];
 
 export function resolveDefaultBackend(): string {
@@ -29,8 +28,8 @@ export function resolveDefaultBackend(): string {
     try {
       const saved = localStorage.getItem('recro_fastest_backend');
       if (saved) {
-        const isStaleOnVercel = host.includes('vercel.app') && (saved.includes('recro-player.ru') || saved.includes('onrender.com'));
-        if (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || isStaleOnVercel) {
+        const isStaleOnVercel = host.includes('vercel.app') && saved.includes('recro-player.ru');
+        if (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || saved.includes('onrender.com') || isStaleOnVercel) {
           localStorage.removeItem('recro_fastest_backend');
         } else if (saved.startsWith('http')) {
           return saved;
@@ -47,7 +46,7 @@ export function resolveDefaultBackend(): string {
     return MOSCOW_NODE;
   }
 
-  return RENDER_NODE;
+  return MOSCOW_NODE;
 }
 
 export function getClusterCandidates(): string[] {
@@ -61,11 +60,9 @@ export function getClusterCandidates(): string[] {
   if (host.includes('onrender.com')) {
     candidates.push(window.location.origin.replace(/\/+$/, ''), MOSCOW_NODE);
   } else if (host.includes('vercel.app')) {
-    candidates.push(window.location.origin.replace(/\/+$/, ''), RENDER_NODE);
-  } else if (host.includes('recro-player.ru')) {
-    candidates.push(MOSCOW_NODE, RENDER_NODE);
+    candidates.push(window.location.origin.replace(/\/+$/, ''), MOSCOW_NODE);
   } else {
-    candidates.push(RENDER_NODE, MOSCOW_NODE);
+    candidates.push(MOSCOW_NODE);
   }
   return Array.from(new Set(candidates.map((u) => u.replace(/\/+$/, ''))));
 }
