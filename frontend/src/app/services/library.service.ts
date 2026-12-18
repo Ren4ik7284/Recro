@@ -853,14 +853,10 @@ export class LibraryService implements OnDestroy {
 
   getDirectStreamNode(): string {
     const cur = this.activeBackendUrl;
-    const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
-    const isVercelOrigin = currentHost.includes('vercel.app') || cur.includes('vercel.app');
-    if (isVercelOrigin && !this.isNodeUnreachable(STREAM_DIRECT_NODE)) {
-      return STREAM_DIRECT_NODE;
-    }
     if (cur && !cur.includes('vercel.app') && !cur.includes('node-home') && cur.startsWith('http') && !this.isNodeUnreachable(cur)) {
       return cur;
     }
+    const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
     const allowSameOriginVercel = currentHost.includes('vercel.app');
     if (typeof localStorage !== 'undefined') {
       try {
