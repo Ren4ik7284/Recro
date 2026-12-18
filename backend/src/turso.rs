@@ -312,6 +312,106 @@ pub async fn query_user_for_login(login: &str) -> Option<(String, String, String
     None
 }
 
+pub async fn query_session_by_token(token: &str) -> Option<(String, String, i64)> {
+    let cfg = TURSO_CONFIG.get()?;
+    let now = chrono::Utc::now().timestamp();
+
+    let body = PipelineBody {
+        requests: vec![RequestItem {
+            req_type: "execute",
+            stmt: Stmt {
+                sql: "SELECT user_id, username, expires_at FROM user_sessions WHERE token = ? AND expires_at > ? LIMIT 1".to_string(),
+                args: vec![TursoValue::text(token), TursoValue::int(now)],
+            },
+        }],
+    };
+
+    let endpoint = format!("{}/v2/pipeline", cfg.url.trim_end_matches('/'));
+    let resp = tokio::time::timeout(
+        std::time::Duration::from_millis(2500),
+        cfg.client
+            .post(&endpoint)
+            .header("Authorization", format!("Bearer {}", cfg.token))
+            .header("Content-Type", "application/json")
+            .json(&body)
+            .send(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+
+    let parsed: PipelineResponseBody = resp.json().await.ok()?;
+    let results = parsed.results?;
+    let item = results.get(0)?;
+    let response = item.response.as_ref()?;
+    let raw_result = response.result.as_ref()?;
+    let rows = raw_result.rows.as_ref()?;
+    let r = rows.get(0)?;
+    if r.len() >= 3 {
+        let user_id = cell_as_str(&r[0])?;
+        let username = cell_as_str(&r[1])?;
+        let expires_at = cell_as_i64(&r[2])?;
+        return Some((user_id, username, expires_at));
+    }
+    None
+}
+
+pub async fn query_user_by_google_or_email(
+    google_id: &str,
+    email: Option<&str>,
+) -> Option<(String, String, Option<String>, Option<String>, Option<String>)> {
+    let cfg = TURSO_CONFIG.get()?;
+    let (sql, args) = if let Some(em) = email {
+        (
+            "SELECT id, username, email, avatar_url, google_id FROM users WHERE google_id = ? OR (email IS NOT NULL AND LOWER(email) = LOWER(?)) LIMIT 1".to_string(),
+            vec![TursoValue::text(google_id), TursoValue::text(em)],
+        )
+    } else {
+        (
+            "SELECT id, username, email, avatar_url, google_id FROM users WHERE google_id = ? LIMIT 1".to_string(),
+            vec![TursoValue::text(google_id)],
+        )
+    };
+
+    let body = PipelineBody {
+        requests: vec![RequestItem {
+            req_type: "execute",
+            stmt: Stmt { sql, args },
+        }],
+    };
+
+    let endpoint = format!("{}/v2/pipeline", cfg.url.trim_end_matches('/'));
+    let resp = tokio::time::timeout(
+        std::time::Duration::from_millis(2500),
+        cfg.client
+            .post(&endpoint)
+            .header("Authorization", format!("Bearer {}", cfg.token))
+            .header("Content-Type", "application/json")
+            .json(&body)
+            .send(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+
+    let parsed: PipelineResponseBody = resp.json().await.ok()?;
+    let results = parsed.results?;
+    let item = results.get(0)?;
+    let response = item.response.as_ref()?;
+    let raw_result = response.result.as_ref()?;
+    let rows = raw_result.rows.as_ref()?;
+    let r = rows.get(0)?;
+    if r.len() >= 5 {
+        let id = cell_as_str(&r[0])?;
+        let username = cell_as_str(&r[1])?;
+        let em = cell_as_str(&r[2]);
+        let avatar_url = cell_as_str(&r[3]);
+        let gid = cell_as_str(&r[4]);
+        return Some((id, username, em, avatar_url, gid));
+    }
+    None
+}
+
 pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
     let cfg = match TURSO_CONFIG.get() {
         Some(c) => c,
@@ -701,6 +801,35 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
 
     println!("[Turso] Checking cloud database snapshot...");
 
+    let now_ts = chrono::Utc::now().timestamp();
+    let ensure_sessions_body = PipelineBody {
+        requests: vec![
+            RequestItem {
+                req_type: "execute",
+                stmt: Stmt {
+                    sql: "CREATE TABLE IF NOT EXISTS user_sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)".to_string(),
+                    args: vec![],
+                },
+            },
+            RequestItem {
+                req_type: "execute",
+                stmt: Stmt {
+                    sql: "CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)".to_string(),
+                    args: vec![],
+                },
+            },
+        ],
+    };
+    let endpoint_init = format!("{}/v2/pipeline", cfg.url.trim_end_matches('/'));
+    let _ = cfg
+        .client
+        .post(&endpoint_init)
+        .header("Authorization", format!("Bearer {}", cfg.token))
+        .header("Content-Type", "application/json")
+        .json(&ensure_sessions_body)
+        .send()
+        .await;
+
     let body = PipelineBody {
         requests: vec![
             RequestItem {
@@ -736,6 +865,13 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
                 stmt: Stmt {
                     sql: "SELECT id, user_id, name, stream_url, genre, country, bitrate, favicon, is_custom FROM radio_stations".to_string(),
                     args: vec![],
+                },
+            },
+            RequestItem {
+                req_type: "execute",
+                stmt: Stmt {
+                    sql: "SELECT token, user_id, username, created_at, expires_at FROM user_sessions WHERE expires_at > ?".to_string(),
+                    args: vec![TursoValue::int(now_ts)],
                 },
             },
         ],
@@ -986,6 +1122,41 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
                     .execute(pool)
                     .await;
                 }
+            }
+        }
+    }
+
+    // 5: user_sessions
+    if let Some(item) = results.get(5) {
+        if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
+            let count = rows.len();
+            for r in rows {
+                if r.len() >= 5 {
+                    let token = cell_as_str(&r[0]).unwrap_or_default();
+                    let user_id = cell_as_str(&r[1]).unwrap_or_default();
+                    let username = cell_as_str(&r[2]).unwrap_or_default();
+                    let created_at = cell_as_i64(&r[3]).unwrap_or(0);
+                    let expires_at = cell_as_i64(&r[4]).unwrap_or(0);
+
+                    if !token.is_empty() && !user_id.is_empty() {
+                        let _ = sqlx::query(
+                            r#"
+                            INSERT OR REPLACE INTO user_sessions (token, user_id, username, created_at, expires_at)
+                            VALUES (?, ?, ?, ?, ?)
+                            "#,
+                        )
+                        .bind(token)
+                        .bind(user_id)
+                        .bind(username)
+                        .bind(created_at)
+                        .bind(expires_at)
+                        .execute(pool)
+                        .await;
+                    }
+                }
+            }
+            if count > 0 {
+                println!("[Turso] Restored {} active user session(s).", count);
             }
         }
     }

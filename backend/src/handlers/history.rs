@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::Row;
 
-use crate::auth::extract_claims_from_headers;
+use crate::auth::authenticate_request;
 use crate::security::check_rate_limit;
 use crate::AppState;
 
@@ -36,7 +36,7 @@ pub async fn record_play(
     headers: HeaderMap,
     Json(payload): Json<RecordPlayRequest>,
 ) -> Result<StatusCode, (StatusCode, Json<Value>)> {
-    let claims = extract_claims_from_headers(&headers).map_err(|(code, msg)| {
+    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
 
@@ -130,7 +130,7 @@ pub async fn get_history(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<HistoryItem>>, (StatusCode, Json<Value>)> {
-    let claims = extract_claims_from_headers(&headers).map_err(|(code, msg)| {
+    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
 
@@ -174,7 +174,7 @@ pub async fn clear_history(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<StatusCode, (StatusCode, Json<Value>)> {
-    let claims = extract_claims_from_headers(&headers).map_err(|(code, msg)| {
+    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
 

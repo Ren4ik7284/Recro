@@ -11,7 +11,7 @@ use tokio::fs;
 use tokio::process::Command;
 use uuid::Uuid;
 
-use crate::auth::extract_claims_from_headers;
+use crate::auth::authenticate_request;
 use crate::security::{check_rate_limit, get_client_ip};
 use crate::AppState;
 
@@ -63,7 +63,7 @@ pub async fn upload_background(
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
-    let claims = extract_claims_from_headers(&headers).map_err(|(code, msg)| {
+    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
     let client_ip = get_client_ip(&headers, Some(addr));

@@ -346,6 +346,7 @@ export class LibraryService implements OnDestroy {
   private sseConnTimer: ReturnType<typeof setTimeout> | null = null;
   private isSseOpen = false;
   private sseReconnectTimeout: ReturnType<typeof setTimeout> | null = null;
+  private lastAuthUserId: string = this.storageUserId;
 
   constructor() {
     if (typeof localStorage !== 'undefined') {
@@ -379,10 +380,33 @@ export class LibraryService implements OnDestroy {
     }
 
     effect(() => {
+      const user = this.authService.currentUser();
       const isAuth = this.authService.isAuthenticated();
+      const uid = user?.id || 'guest';
       if (isAuth) {
+        if (uid !== this.lastAuthUserId) {
+          this.lastAuthUserId = uid;
+          this.mixConfig.set(this.loadInitialMixConfig());
+          this.dislikedTrackIds.set(this.loadInitialDislikes());
+          this.initLibrary();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('recro:user-session-changed', { detail: { userId: uid } }));
+          }
+          this.syncWithBackendOnStartup(true);
+        }
         this.connectRealtimeSync();
       } else {
+        if (this.lastAuthUserId !== 'guest') {
+          this.lastAuthUserId = 'guest';
+          this.tracks.set([]);
+          this.playlists.set([]);
+          this.activePlaylistId.set(null);
+          this.radioStations.set([...this.defaultRadioStations]);
+          this.isCloudSynced.set(false);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('recro:user-session-changed', { detail: { userId: 'guest' } }));
+          }
+        }
         this.disconnectRealtimeSync();
       }
     });
@@ -3103,6 +3127,7 @@ export class LibraryService implements OnDestroy {
     guestTracks = (guestTracks || []).filter((t) => !t.id.startsWith('default-track-'));
 
     // 2. Загружаем локальный кэш, настройки микса и дизлайки вошедшего пользователя
+    this.lastAuthUserId = this.storageUserId;
     this.mixConfig.set(this.loadInitialMixConfig());
     this.dislikedTrackIds.set(this.loadInitialDislikes());
     this.initLibrary();
@@ -3153,6 +3178,7 @@ export class LibraryService implements OnDestroy {
   }
 
   onUserLoggedOut() {
+    this.lastAuthUserId = 'guest';
     this.disconnectRealtimeSync();
     this.revokeBlobUrlsForRemovedTracks(this.tracks(), []);
     this.tracks.set([]);

@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sqlx::Row;
 
-use crate::auth::extract_claims_from_headers;
+use crate::auth::authenticate_request;
 use crate::AppState;
 
 #[derive(Debug, Serialize)]
@@ -54,7 +54,7 @@ pub async fn get_wrapped(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<WrappedStats>, (StatusCode, Json<Value>)> {
-    let claims = extract_claims_from_headers(&headers).map_err(|(code, msg)| {
+    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
 

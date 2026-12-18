@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use crate::auth::extract_claims_from_headers;
+use crate::auth::authenticate_request;
 use crate::security::{check_rate_limit, get_client_ip, replace_case_insensitive, truncate_before_case_insensitive};
 use crate::AppState;
 
@@ -1377,7 +1377,7 @@ pub async fn save_track_meta(
     headers: HeaderMap,
     Json(payload): Json<TrackMetaPayload>,
 ) -> Result<StatusCode, StatusCode> {
-    let claims = extract_claims_from_headers(&headers).map_err(|(code, _)| code)?;
+    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, _)| code)?;
     let client_ip = get_client_ip(&headers, Some(addr));
     check_rate_limit(
         &state.endpoint_rate_limits,

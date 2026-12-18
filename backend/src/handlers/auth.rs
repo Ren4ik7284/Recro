@@ -10,22 +10,28 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 use crate::auth::{
-    build_auth_cookie_header, build_logout_cookie_header, create_jwt, extract_claims_from_headers,
-    hash_password, validate_password, validate_username, verify_dummy_password, verify_password,
-    AuthConfigResponse, AuthResponse, GoogleAuthRequest, LoginRequest, RegisterRequest,
-    UpdateProfileRequest, UserInfo,
+    authenticate_request, build_auth_cookie_header, build_logout_cookie_header, create_session,
+    delete_session, extract_token_from_headers, hash_password, validate_password, validate_username,
+    verify_dummy_password, verify_password, AuthConfigResponse, AuthResponse, GoogleAuthRequest,
+    LoginRequest, RegisterRequest, UpdateProfileRequest, UserInfo,
 };
 use crate::security::get_client_ip;
 use crate::AppState;
 
 fn auth_response_with_cookie(token: String, user: UserInfo) -> Response {
-    let cookie_header = build_auth_cookie_header(&token, 30 * 24 * 3600);
+    let cookie_header = build_auth_cookie_header(&token, 365 * 24 * 3600);
     let mut resp = Json(AuthResponse { token, user }).into_response();
     resp.headers_mut().insert(axum::http::header::SET_COOKIE, cookie_header);
     resp
 }
 
-pub async fn logout() -> Response {
+pub async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(token) = extract_token_from_headers(&headers) {
+        delete_session(&state.pool, token).await;
+    }
     let mut resp = Json(json!({ "status": "ok" })).into_response();
     resp.headers_mut().insert(axum::http::header::SET_COOKIE, build_logout_cookie_header());
     resp
@@ -80,7 +86,7 @@ pub async fn register(
             )
         })?;
 
-    if exists.is_some() {
+    if exists.is_some() || crate::turso::query_user_for_login(&clean_username).await.is_some() {
         return Err((
             StatusCode::CONFLICT,
             Json(json!({ "error": "Пользователь с таким логином уже существует" })),
@@ -133,7 +139,7 @@ pub async fn register(
         ],
     );
 
-    let token = create_jwt(&user_id, &clean_username).map_err(|_| {
+    let token = create_session(&state.pool, &user_id, &clean_username).await.map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": "Не удалось сгенерировать токен авторизации" })),
@@ -326,7 +332,7 @@ pub async fn login(
         attempts.remove(&acct_ip_key);
     }
 
-    let token = create_jwt(&user_id, &db_username).map_err(|_| {
+    let token = create_session(&state.pool, &user_id, &db_username).await.map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": "Не удалось сгенерировать токен авторизации" })),
@@ -350,7 +356,7 @@ pub async fn get_me(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<UserInfo>, (StatusCode, Json<Value>)> {
-    let claims = extract_claims_from_headers(&headers).map_err(|(code, msg)| {
+    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
 
@@ -417,7 +423,7 @@ pub async fn update_profile(
     headers: HeaderMap,
     Json(payload): Json<UpdateProfileRequest>,
 ) -> Result<Json<UserInfo>, (StatusCode, Json<Value>)> {
-    let claims = extract_claims_from_headers(&headers).map_err(|(code, msg)| {
+    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
 
@@ -739,7 +745,7 @@ pub async fn google_login(
             );
         }
 
-        let token = create_jwt(&user_id, &username).map_err(|_| {
+        let token = create_session(&state.pool, &user_id, &username).await.map_err(|_| {
             (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка генерации токена" })))
         })?;
 
@@ -796,7 +802,7 @@ pub async fn google_login(
                 ],
             );
 
-            let token = create_jwt(&user_id, &username).map_err(|_| {
+            let token = create_session(&state.pool, &user_id, &username).await.map_err(|_| {
                 (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка генерации токена" })))
             })?;
 
@@ -812,6 +818,51 @@ pub async fn google_login(
                 },
             ));
         }
+    }
+
+    if let Some((cid, cname, cmail, cavatar, existing_gid)) =
+        crate::turso::query_user_by_google_or_email(&google_id, email_opt.as_deref()).await
+    {
+        if let Some(ref gid) = existing_gid {
+            if gid != &google_id {
+                return Err((
+                    StatusCode::CONFLICT,
+                    Json(json!({ "error": "Этот email уже привязан к другому Google-аккаунту" })),
+                ));
+            }
+        }
+        let _ = sqlx::query(
+            "INSERT INTO users (id, username, password_hash, google_id, email, avatar_url, created_at)
+             VALUES (?, ?, '', ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               google_id = COALESCE(excluded.google_id, users.google_id),
+               email = COALESCE(excluded.email, users.email),
+               avatar_url = COALESCE(excluded.avatar_url, users.avatar_url)",
+        )
+        .bind(&cid)
+        .bind(&cname)
+        .bind(&google_id)
+        .bind(&email_opt.clone().or(cmail.clone()))
+        .bind(&avatar_opt.clone().or(cavatar.clone()))
+        .bind(chrono::Utc::now().timestamp())
+        .execute(&state.pool)
+        .await;
+
+        let token = create_session(&state.pool, &cid, &cname).await.map_err(|_| {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка генерации токена" })))
+        })?;
+
+        return Ok(auth_response_with_cookie(
+            token,
+            UserInfo {
+                id: cid,
+                username: cname,
+                email: email_opt.or(cmail),
+                avatar_url: avatar_opt.or(cavatar),
+                banner_url: None,
+                profile_tags: None,
+            },
+        ));
     }
 
     let base_name = if let Some(ref name) = info.name {
@@ -911,7 +962,7 @@ pub async fn google_login(
         ],
     );
 
-    let token = create_jwt(&user_id, &chosen_username).map_err(|_| {
+    let token = create_session(&state.pool, &user_id, &chosen_username).await.map_err(|_| {
         (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Не удалось сгенерировать токен" })))
     })?;
 

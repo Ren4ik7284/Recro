@@ -173,22 +173,140 @@ pub fn build_logout_cookie_header() -> HeaderValue {
     HeaderValue::from_static("recro_auth_token=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0")
 }
 
-pub fn extract_claims_from_headers(headers: &HeaderMap) -> Result<Claims, (StatusCode, &'static str)> {
+pub fn extract_token_from_headers(headers: &HeaderMap) -> Option<&str> {
     let auth_header = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok());
 
-    let token = if let Some(ah) = auth_header {
-        if ah.starts_with("Bearer ") {
-            &ah[7..]
-        } else {
-            ah
+    if let Some(ah) = auth_header {
+        let trimmed = ah.trim();
+        if let Some(stripped) = trimmed.strip_prefix("Bearer ") {
+            let t = stripped.trim();
+            if !t.is_empty() {
+                return Some(t);
+            }
+        } else if !trimmed.is_empty() {
+            return Some(trimmed);
         }
-    } else if let Some(cookie_token) = extract_token_from_cookie(headers) {
-        cookie_token
-    } else {
-        return Err((StatusCode::UNAUTHORIZED, "Missing Authorization header or cookie"));
-    };
+    }
+
+    extract_token_from_cookie(headers).map(|s| s.trim()).filter(|s| !s.is_empty())
+}
+
+pub async fn create_session(
+    pool: &crate::db::DbPool,
+    user_id: &str,
+    username: &str,
+) -> Result<String, String> {
+    let token = format!(
+        "rs_{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let now = chrono::Utc::now().timestamp();
+    let expires_at = now + 365 * 24 * 3600;
+
+    let _ = sqlx::query(
+        "INSERT OR REPLACE INTO user_sessions (token, user_id, username, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&token)
+    .bind(user_id)
+    .bind(username)
+    .bind(now)
+    .bind(expires_at)
+    .execute(pool)
+    .await;
+
+    crate::turso::execute_write(
+        "INSERT OR REPLACE INTO user_sessions (token, user_id, username, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+        vec![
+            crate::turso::TursoValue::text(&token),
+            crate::turso::TursoValue::text(user_id),
+            crate::turso::TursoValue::text(username),
+            crate::turso::TursoValue::int(now),
+            crate::turso::TursoValue::int(expires_at),
+        ],
+    );
+
+    Ok(token)
+}
+
+pub async fn delete_session(pool: &crate::db::DbPool, token: &str) {
+    let _ = sqlx::query("DELETE FROM user_sessions WHERE token = ?")
+        .bind(token)
+        .execute(pool)
+        .await;
+
+    crate::turso::execute_write(
+        "DELETE FROM user_sessions WHERE token = ?",
+        vec![crate::turso::TursoValue::text(token)],
+    );
+}
+
+pub async fn authenticate_request(
+    pool: &crate::db::DbPool,
+    headers: &HeaderMap,
+) -> Result<Claims, (StatusCode, &'static str)> {
+    let token = extract_token_from_headers(headers)
+        .ok_or((StatusCode::UNAUTHORIZED, "Missing Authorization header or cookie"))?;
+
+    let now = chrono::Utc::now().timestamp();
+
+    // 1. Check local SQLite user_sessions
+    if let Ok(Some(row)) = sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT user_id, username, expires_at FROM user_sessions WHERE token = ? LIMIT 1",
+    )
+    .bind(token)
+    .fetch_optional(pool)
+    .await
+    {
+        let (user_id, username, expires_at) = row;
+        if expires_at > now {
+            return Ok(Claims {
+                sub: user_id,
+                username,
+                exp: expires_at as usize,
+            });
+        } else {
+            delete_session(pool, token).await;
+            return Err((StatusCode::UNAUTHORIZED, "Session expired"));
+        }
+    }
+
+    // 2. Fallback to stateless JWT verification (if secret matches)
+    if let Ok(claims) = verify_jwt(token) {
+        return Ok(claims);
+    }
+
+    // 3. Fallback to Turso cloud user_sessions (handles multi-node / container restarts)
+    if let Some((user_id, username, expires_at)) = crate::turso::query_session_by_token(token).await {
+        if expires_at > now {
+            let _ = sqlx::query(
+                "INSERT OR REPLACE INTO user_sessions (token, user_id, username, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(token)
+            .bind(&user_id)
+            .bind(&username)
+            .bind(now)
+            .bind(expires_at)
+            .execute(pool)
+            .await;
+
+            return Ok(Claims {
+                sub: user_id,
+                username,
+                exp: expires_at as usize,
+            });
+        }
+    }
+
+    Err((StatusCode::UNAUTHORIZED, "Invalid or expired token"))
+}
+
+#[allow(dead_code)]
+pub fn extract_claims_from_headers(headers: &HeaderMap) -> Result<Claims, (StatusCode, &'static str)> {
+    let token = extract_token_from_headers(headers)
+        .ok_or((StatusCode::UNAUTHORIZED, "Missing Authorization header or cookie"))?;
 
     verify_jwt(token).map_err(|_| (StatusCode::UNAUTHORIZED, "Invalid or expired token"))
 }
@@ -298,5 +416,66 @@ mod tests {
         assert!(val.contains("Secure"));
         assert!(val.contains("SameSite=Lax"));
         assert!(val.contains("Max-Age=3600"));
+    }
+
+    #[tokio::test]
+    async fn test_db_session_lifecycle_independent_of_jwt_secret() {
+        use sqlx::sqlite::SqlitePoolOptions;
+
+        let pool = SqlitePoolOptions::new()
+            .connect("sqlite::memory:")
+            .await
+            .expect("in-memory sqlite");
+
+        sqlx::query(
+            "CREATE TABLE user_sessions (
+                token TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                username TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let token = create_session(&pool, "user-42", "ren4ik").await.unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {}", token).parse().unwrap(),
+        );
+
+        let claims = authenticate_request(&pool, &headers).await.expect("session should authenticate");
+        assert_eq!(claims.sub, "user-42");
+        assert_eq!(claims.username, "ren4ik");
+
+        // Also verify an opaque/non-JWT token stored in user_sessions authenticates
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query(
+            "INSERT INTO user_sessions (token, user_id, username, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind("foreign_node_token_xyz")
+        .bind("user-99")
+        .bind("cross_node_user")
+        .bind(now)
+        .bind(now + 3600)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut foreign_headers = HeaderMap::new();
+        foreign_headers.insert(
+            axum::http::header::COOKIE,
+            "recro_auth_token=foreign_node_token_xyz".parse().unwrap(),
+        );
+        let foreign_claims = authenticate_request(&pool, &foreign_headers)
+            .await
+            .expect("DB session should authenticate even if not a valid local JWT");
+        assert_eq!(foreign_claims.sub, "user-99");
+
+        delete_session(&pool, &token).await;
+        assert!(authenticate_request(&pool, &headers).await.is_err());
     }
 }

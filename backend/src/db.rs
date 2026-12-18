@@ -184,5 +184,23 @@ pub async fn init_db() -> Result<DbPool, sqlx::Error> {
         "CREATE INDEX IF NOT EXISTS idx_track_meta_title_artist ON track_meta(title, artist)"
     ).execute(&pool).await;
 
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS user_sessions (
+            token TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            username TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL
+        );
+        "#,
+    )
+    .execute(&pool)
+    .await?;
+
+    let _ = sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)"
+    ).execute(&pool).await;
+
     Ok(pool)
 }

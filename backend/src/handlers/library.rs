@@ -11,7 +11,7 @@ use tokio_stream::StreamExt;
 use serde_json::{json, Value};
 use sqlx::Row;
 
-use crate::auth::extract_claims_from_headers;
+use crate::auth::authenticate_request;
 use crate::security::check_rate_limit;
 use crate::AppState;
 
@@ -25,7 +25,8 @@ pub async fn get_library(
     headers: HeaderMap,
     Query(query): Query<SyncQuery>,
 ) -> Result<Json<Value>, StatusCode> {
-    let claims = extract_claims_from_headers(&headers)
+    let claims = authenticate_request(&state.pool, &headers)
+        .await
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
     let user_id = claims.sub;
 
@@ -210,7 +211,8 @@ pub async fn save_library(
     headers: HeaderMap,
     Json(data): Json<Value>,
 ) -> Result<StatusCode, (StatusCode, Json<Value>)> {
-    let claims = extract_claims_from_headers(&headers)
+    let claims = authenticate_request(&state.pool, &headers)
+        .await
         .map_err(|(code, msg)| (code, Json(json!({ "error": msg }))))?;
     let user_id = claims.sub;
 
@@ -624,7 +626,8 @@ pub async fn sync_events(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, StatusCode> {
-    let user_id = crate::auth::extract_claims_from_headers(&headers)
+    let user_id = authenticate_request(&state.pool, &headers)
+        .await
         .map(|claims| claims.sub)
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
