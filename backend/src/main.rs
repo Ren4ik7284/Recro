@@ -65,10 +65,12 @@ async fn main() {
     tokio::spawn(spotify_charts::start_spotify_charts_worker());
     tokio::spawn(async {
         handlers::stream::cleanup_orphaned_tmp_cache_files();
+        handlers::stream::run_cache_lru_maintenance();
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
         loop {
             interval.tick().await;
             handlers::stream::cleanup_orphaned_tmp_cache_files();
+            handlers::stream::run_cache_lru_maintenance();
         }
     });
 

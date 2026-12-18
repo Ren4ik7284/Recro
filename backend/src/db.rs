@@ -202,5 +202,39 @@ pub async fn init_db() -> Result<DbPool, sqlx::Error> {
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)"
     ).execute(&pool).await;
 
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS catalog_tracks (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            artist TEXT NOT NULL,
+            duration REAL NOT NULL DEFAULT 0,
+            audio_url TEXT NOT NULL,
+            cover_url TEXT,
+            plays INTEGER DEFAULT 0,
+            updated_at INTEGER NOT NULL
+        );
+        "#,
+    )
+    .execute(&pool)
+    .await?;
+
+    let _ = sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_catalog_tracks_updated ON catalog_tracks(updated_at DESC)"
+    ).execute(&pool).await;
+
+    let _ = sqlx::query(
+        r#"
+        CREATE VIRTUAL TABLE IF NOT EXISTS catalog_tracks_fts USING fts5(
+            id UNINDEXED,
+            title,
+            artist,
+            tokenize = 'unicode61 remove_diacritics 2'
+        );
+        "#,
+    )
+    .execute(&pool)
+    .await;
+
     Ok(pool)
 }

@@ -818,6 +818,20 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
                     args: vec![],
                 },
             },
+            RequestItem {
+                req_type: "execute",
+                stmt: Stmt {
+                    sql: "CREATE TABLE IF NOT EXISTS catalog_tracks (id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, duration REAL NOT NULL DEFAULT 0, audio_url TEXT NOT NULL, cover_url TEXT, plays INTEGER DEFAULT 0, updated_at INTEGER NOT NULL)".to_string(),
+                    args: vec![],
+                },
+            },
+            RequestItem {
+                req_type: "execute",
+                stmt: Stmt {
+                    sql: "CREATE INDEX IF NOT EXISTS idx_catalog_tracks_updated ON catalog_tracks(updated_at DESC)".to_string(),
+                    args: vec![],
+                },
+            },
         ],
     };
     let endpoint_init = format!("{}/v2/pipeline", cfg.url.trim_end_matches('/'));
@@ -1162,4 +1176,129 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
     }
 
     println!("[Turso] Cloud synchronization complete.");
+
+    // Sync down recent shared catalog tracks (best-effort)
+    let catalog_body = PipelineBody {
+        requests: vec![RequestItem {
+            req_type: "execute",
+            stmt: Stmt {
+                sql: "SELECT id, title, artist, duration, audio_url, cover_url, plays, updated_at FROM catalog_tracks ORDER BY updated_at DESC LIMIT 2000".to_string(),
+                args: vec![],
+            },
+        }],
+    };
+    if let Ok(resp) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        cfg.client
+            .post(&endpoint_init)
+            .header("Authorization", format!("Bearer {}", cfg.token))
+            .header("Content-Type", "application/json")
+            .json(&catalog_body)
+            .send(),
+    )
+    .await
+    {
+        if let Ok(resp) = resp {
+            if let Ok(parsed) = resp.json::<PipelineResponseBody>().await {
+                if let Some(rows) = parsed
+                    .results
+                    .and_then(|r| r.into_iter().next())
+                    .and_then(|item| item.response)
+                    .and_then(|res| res.result)
+                    .and_then(|q| q.rows)
+                {
+                    let count = rows.len();
+                    for r in rows {
+                        if r.len() >= 8 {
+                            let id = cell_as_str(&r[0]).unwrap_or_default();
+                            let title = cell_as_str(&r[1]).unwrap_or_default();
+                            let artist = cell_as_str(&r[2]).unwrap_or_default();
+                            let duration = cell_as_f64(&r[3]).unwrap_or(0.0);
+                            let audio_url = cell_as_str(&r[4]).unwrap_or_default();
+                            let cover_url = cell_as_str(&r[5]);
+                            let plays = cell_as_i64(&r[6]).unwrap_or(0);
+                            let updated_at = cell_as_i64(&r[7]).unwrap_or(0);
+                            if !id.is_empty() && !title.is_empty() {
+                                let _ = sqlx::query(
+                                    "INSERT OR REPLACE INTO catalog_tracks (id, title, artist, duration, audio_url, cover_url, plays, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                )
+                                .bind(&id)
+                                .bind(&title)
+                                .bind(&artist)
+                                .bind(duration)
+                                .bind(&audio_url)
+                                .bind(&cover_url)
+                                .bind(plays)
+                                .bind(updated_at)
+                                .execute(pool)
+                                .await;
+                                let _ = sqlx::query("DELETE FROM catalog_tracks_fts WHERE id = ?")
+                                    .bind(&id)
+                                    .execute(pool)
+                                    .await;
+                                let _ = sqlx::query("INSERT INTO catalog_tracks_fts (id, title, artist) VALUES (?, ?, ?)")
+                                    .bind(&id)
+                                    .bind(&title)
+                                    .bind(&artist)
+                                    .execute(pool)
+                                    .await;
+                            }
+                        }
+                    }
+                    if count > 0 {
+                        println!("[Turso] Restored {} shared catalog track(s).", count);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn sync_catalog_tracks(tracks: Vec<crate::models::SearchTrack>) {
+    let Some(cfg) = TURSO_CONFIG.get() else {
+        return;
+    };
+    if tracks.is_empty() {
+        return;
+    }
+    let now_ts = chrono::Utc::now().timestamp();
+    let mut requests = Vec::with_capacity(tracks.len().min(25));
+    for t in tracks.into_iter().take(25) {
+        if t.id.is_empty() || t.title.is_empty() {
+            continue;
+        }
+        requests.push(RequestItem {
+            req_type: "execute",
+            stmt: Stmt {
+                sql: "INSERT OR REPLACE INTO catalog_tracks (id, title, artist, duration, audio_url, cover_url, plays, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)".to_string(),
+                args: vec![
+                    TursoValue::text(t.id),
+                    TursoValue::text(t.title),
+                    TursoValue::text(t.artist),
+                    TursoValue::float(t.duration),
+                    TursoValue::text(t.audio_url),
+                    TursoValue::text_opt(t.cover_url),
+                    TursoValue::int(t.plays.unwrap_or(0)),
+                    TursoValue::int(now_ts),
+                ],
+            },
+        });
+    }
+    if requests.is_empty() {
+        return;
+    }
+    let endpoint = format!("{}/v2/pipeline", cfg.url.trim_end_matches('/'));
+    let body = PipelineBody { requests };
+    tokio::spawn(async move {
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(6),
+            cfg.client
+                .post(&endpoint)
+                .header("Authorization", format!("Bearer {}", cfg.token))
+                .header("Content-Type", "application/json")
+                .json(&body)
+                .send(),
+        )
+        .await;
+    });
 }

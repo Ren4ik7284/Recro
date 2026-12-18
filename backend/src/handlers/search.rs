@@ -74,6 +74,15 @@ pub async fn search_music(
         return Ok(Json(tracks));
     }
 
+    // Fast path: check shared FTS5 track catalog (SQLite + Turso) before calling external APIs
+    let catalog_hits = search_catalog_fts(&state.pool, query, 20).await;
+    let now_ts = chrono::Utc::now().timestamp();
+    if catalog_hits.len() >= 8 && catalog_hits.iter().any(|(_, updated_at)| now_ts - *updated_at < 86_400) {
+        let tracks: Vec<SearchTrack> = catalog_hits.into_iter().map(|(t, _)| t).collect();
+        insert_search_cache(&state, query_key, tracks.clone());
+        return Ok(Json(tracks));
+    }
+
     let (dz_res, sc_res) = tokio::join!(
         execute_deezer_search(query, 12, &base_url),
         state.soundcloud.search_tracks(query, 15, &base_url),
@@ -137,6 +146,11 @@ pub async fn search_music(
 
     if !combined.is_empty() {
         insert_search_cache(&state, query_key, combined.clone());
+        let pool_clone = state.pool.clone();
+        let catalog_batch = combined.clone();
+        tokio::spawn(async move {
+            upsert_catalog_tracks(&pool_clone, &catalog_batch).await;
+        });
     }
 
     Ok(Json(combined))
@@ -1723,5 +1737,176 @@ pub async fn get_new_releases(
     }
 
     Ok(Json(releases))
+}
+
+fn build_fts5_query(raw: &str) -> Option<String> {
+    let tokens: Vec<String> = raw
+        .split(|c: char| !c.is_alphanumeric())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .take(8)
+        .map(|s| format!("\"{}\"*", s.replace('"', "")))
+        .collect();
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.join(" "))
+    }
+}
+
+pub async fn upsert_catalog_tracks(pool: &crate::db::DbPool, tracks: &[SearchTrack]) {
+    if tracks.is_empty() {
+        return;
+    }
+    let now_ts = chrono::Utc::now().timestamp();
+    for t in tracks.iter().take(25) {
+        if t.id.is_empty() || t.title.is_empty() {
+            continue;
+        }
+        let _ = sqlx::query(
+            "INSERT OR REPLACE INTO catalog_tracks (id, title, artist, duration, audio_url, cover_url, plays, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&t.id)
+        .bind(&t.title)
+        .bind(&t.artist)
+        .bind(t.duration)
+        .bind(&t.audio_url)
+        .bind(&t.cover_url)
+        .bind(t.plays.unwrap_or(0))
+        .bind(now_ts)
+        .execute(pool)
+        .await;
+
+        let _ = sqlx::query("DELETE FROM catalog_tracks_fts WHERE id = ?")
+            .bind(&t.id)
+            .execute(pool)
+            .await;
+        let _ = sqlx::query("INSERT INTO catalog_tracks_fts (id, title, artist) VALUES (?, ?, ?)")
+            .bind(&t.id)
+            .bind(&t.title)
+            .bind(&t.artist)
+            .execute(pool)
+            .await;
+    }
+    crate::turso::sync_catalog_tracks(tracks.to_vec());
+}
+
+pub async fn search_catalog_fts(
+    pool: &crate::db::DbPool,
+    query: &str,
+    limit: usize,
+) -> Vec<(SearchTrack, i64)> {
+    use sqlx::Row;
+
+    let Some(fts_query) = build_fts5_query(query) else {
+        return Vec::new();
+    };
+
+    let rows_res = sqlx::query(
+        r#"
+        SELECT c.id, c.title, c.artist, c.duration, c.audio_url, c.cover_url, c.plays, c.updated_at
+        FROM catalog_tracks_fts f
+        JOIN catalog_tracks c ON c.id = f.id
+        WHERE catalog_tracks_fts MATCH ?
+        ORDER BY bm25(catalog_tracks_fts), c.plays DESC
+        LIMIT ?
+        "#,
+    )
+    .bind(&fts_query)
+    .bind(limit as i64)
+    .fetch_all(pool)
+    .await;
+
+    if let Ok(rows) = rows_res {
+        return rows
+            .into_iter()
+            .filter_map(|r| {
+                let id: String = r.try_get("id").ok()?;
+                let title: String = r.try_get("title").ok()?;
+                let artist: String = r.try_get("artist").ok()?;
+                let duration: f64 = r.try_get("duration").unwrap_or(0.0);
+                let audio_url: String = r.try_get("audio_url").ok()?;
+                let cover_url: Option<String> = r.try_get("cover_url").ok();
+                let plays: Option<i64> = r.try_get("plays").ok();
+                let updated_at: i64 = r.try_get("updated_at").unwrap_or(0);
+                Some((
+                    SearchTrack {
+                        id,
+                        title,
+                        artist,
+                        duration,
+                        audio_url,
+                        cover_url,
+                        plays,
+                    },
+                    updated_at,
+                ))
+            })
+            .collect();
+    }
+
+    Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use std::str::FromStr;
+
+    #[test]
+    fn test_build_fts5_query_sanitizes_tokens() {
+        assert_eq!(
+            build_fts5_query("The Weeknd - Blinding Lights!"),
+            Some("\"The\"* \"Weeknd\"* \"Blinding\"* \"Lights\"*".to_string())
+        );
+        assert_eq!(build_fts5_query("   ---   "), None);
+    }
+
+    #[tokio::test]
+    async fn test_catalog_fts5_upsert_and_search() {
+        let opts = SqliteConnectOptions::from_str("sqlite::memory:").unwrap();
+        let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
+
+        sqlx::query(
+            "CREATE TABLE catalog_tracks (id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, duration REAL NOT NULL DEFAULT 0, audio_url TEXT NOT NULL, cover_url TEXT, plays INTEGER DEFAULT 0, updated_at INTEGER NOT NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "CREATE VIRTUAL TABLE catalog_tracks_fts USING fts5(id UNINDEXED, title, artist, tokenize = 'unicode61 remove_diacritics 2')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let sample = vec![
+            SearchTrack {
+                id: "dz-1".to_string(),
+                title: "Blinding Lights".to_string(),
+                artist: "The Weeknd".to_string(),
+                duration: 200.0,
+                audio_url: "/api/stream?id=dz-1".to_string(),
+                cover_url: None,
+                plays: Some(1000),
+            },
+            SearchTrack {
+                id: "dz-2".to_string(),
+                title: "Starboy".to_string(),
+                artist: "The Weeknd".to_string(),
+                duration: 230.0,
+                audio_url: "/api/stream?id=dz-2".to_string(),
+                cover_url: None,
+                plays: Some(900),
+            },
+        ];
+
+        upsert_catalog_tracks(&pool, &sample).await;
+        let hits = search_catalog_fts(&pool, "blinding weeknd", 10).await;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0.id, "dz-1");
+    }
 }
 

@@ -1,4 +1,5 @@
 export const MOSCOW_NODE = 'https://recro-player.ru';
+export const STREAM_DIRECT_NODE = 'https://api.recro-player.ru';
 export const MOSCOW_DIRECT_NODE = 'https://recro.80.87.202.157.sslip.io';
 export const RENDER_NODE = 'https://recro.onrender.com';
 export const MONOBLOCK_NODE = 'https://node-home.80.87.202.157.sslip.io';

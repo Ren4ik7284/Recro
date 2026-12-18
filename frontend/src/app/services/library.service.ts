@@ -2,7 +2,7 @@ import { Injectable, signal, computed, inject, effect, OnDestroy } from '@angula
 import { Track, Playlist, RadioStation, MixConfig, DEFAULT_MIX_CONFIG, ChartArtist, ChartSummary, ChartDetail, ReleaseItem, HomeExploreData } from '../models/track.model';
 import { OfflineService } from './offline.service';
 import { AuthService, HistoryItem, WrappedStats } from './auth.service';
-import { CLUSTER_BACKENDS, resolveDefaultBackend, getClusterCandidates, MONOBLOCK_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE, getNodeDisplayName, isCloudColdStartNode } from '../models/cluster.config';
+import { CLUSTER_BACKENDS, resolveDefaultBackend, getClusterCandidates, MONOBLOCK_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE, STREAM_DIRECT_NODE, getNodeDisplayName, isCloudColdStartNode } from '../models/cluster.config';
 
 export interface ExtractedResult {
   playlistTitle: string | null;
@@ -853,10 +853,14 @@ export class LibraryService implements OnDestroy {
 
   getDirectStreamNode(): string {
     const cur = this.activeBackendUrl;
+    const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
+    const isVercelOrigin = currentHost.includes('vercel.app') || cur.includes('vercel.app');
+    if (isVercelOrigin && !this.isNodeUnreachable(STREAM_DIRECT_NODE)) {
+      return STREAM_DIRECT_NODE;
+    }
     if (cur && !cur.includes('vercel.app') && !cur.includes('node-home') && cur.startsWith('http') && !this.isNodeUnreachable(cur)) {
       return cur;
     }
-    const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
     const allowSameOriginVercel = currentHost.includes('vercel.app');
     if (typeof localStorage !== 'undefined') {
       try {

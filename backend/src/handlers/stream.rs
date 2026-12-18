@@ -144,6 +144,40 @@ fn parse_byte_range(range_header: &str, total_len: u64) -> Option<(u64, u64)> {
     }
 }
 
+fn resolve_quality_tier(quality: Option<&str>, is_lossless: bool) -> &'static str {
+    if is_lossless {
+        "lossless"
+    } else if matches!(quality.map(|q| q.trim().to_ascii_lowercase()).as_deref(), Some("low") | Some("data_saver")) {
+        "low"
+    } else {
+        "standard"
+    }
+}
+
+fn insert_audio_quality_headers(headers: &mut HeaderMap, quality_tier: &str) {
+    match quality_tier {
+        "lossless" => {
+            headers.insert("X-Audio-Quality", header::HeaderValue::from_static("lossless"));
+            headers.insert("X-Audio-Codec", header::HeaderValue::from_static("flac"));
+            headers.insert("X-Audio-Bitrate", header::HeaderValue::from_static("1411k"));
+        }
+        "low" => {
+            headers.insert("X-Audio-Quality", header::HeaderValue::from_static("low"));
+            headers.insert("X-Audio-Codec", header::HeaderValue::from_static("mp3"));
+            headers.insert("X-Audio-Bitrate", header::HeaderValue::from_static("128k"));
+        }
+        _ => {
+            headers.insert("X-Audio-Quality", header::HeaderValue::from_static("high"));
+            headers.insert("X-Audio-Codec", header::HeaderValue::from_static("mp3"));
+            headers.insert("X-Audio-Bitrate", header::HeaderValue::from_static("320k"));
+        }
+    }
+}
+
+fn is_direct_mp3_url(url: &str) -> bool {
+    !url.contains(".m3u8") && (url.ends_with(".mp3") || url.contains(".mp3?"))
+}
+
 fn deterministic_hash_64(s: &str) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for b in s.as_bytes() {
@@ -266,6 +300,100 @@ pub fn cleanup_orphaned_tmp_cache_files() {
     if cleaned > 0 {
         eprintln!("[CACHE_GC] Cleaned {} orphaned tmp file(s)", cleaned);
     }
+}
+
+pub fn enforce_cache_lru_limit(cache_dir: &str, max_bytes: u64) -> (usize, u64) {
+    let path = std::path::Path::new(cache_dir);
+    if !path.exists() || !path.is_dir() {
+        return (0, 0);
+    }
+
+    let entries = match std::fs::read_dir(path) {
+        Ok(e) => e,
+        Err(_) => return (0, 0),
+    };
+
+    let mut files: Vec<(std::path::PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
+    for entry in entries.flatten() {
+        let entry_path = entry.path();
+        let Some(file_name) = entry_path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if file_name.contains(".tmp.") {
+            continue;
+        }
+        let is_audio = file_name.ends_with(".mp3")
+            || file_name.ends_with(".flac")
+            || file_name.ends_with(".aac")
+            || file_name.ends_with(".ogg");
+        if !is_audio {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_file() {
+                let len = meta.len();
+                let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                total_bytes = total_bytes.saturating_add(len);
+                files.push((entry_path, len, mtime));
+            }
+        }
+    }
+
+    if total_bytes <= max_bytes {
+        return (0, 0);
+    }
+
+    // Oldest modified/accessed files first
+    files.sort_by_key(|(_, _, mtime)| *mtime);
+
+    let mut removed = 0usize;
+    let mut freed = 0u64;
+    for (file_path, len, _) in files {
+        if total_bytes <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&file_path).is_ok() {
+            total_bytes = total_bytes.saturating_sub(len);
+            freed = freed.saturating_add(len);
+            removed += 1;
+        }
+    }
+
+    if removed > 0 {
+        eprintln!(
+            "[CACHE_LRU] Evicted {} file(s) ({:.2} MB) to stay under {:.2} MB limit",
+            removed,
+            freed as f64 / (1024.0 * 1024.0),
+            max_bytes as f64 / (1024.0 * 1024.0)
+        );
+    }
+
+    (removed, freed)
+}
+
+pub fn run_cache_lru_maintenance() {
+    let cache_dir = std::env::var("CACHE_DIR").unwrap_or_else(|_| "/var/www/recro/cache".to_string());
+    let max_bytes = std::env::var("CACHE_MAX_BYTES")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or_else(|| {
+            let max_gb = std::env::var("CACHE_MAX_GB")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(12);
+            max_gb.saturating_mul(1024 * 1024 * 1024)
+        });
+    enforce_cache_lru_limit(&cache_dir, max_bytes);
+}
+
+fn touch_cache_file_mtime(path: String) {
+    tokio::task::spawn_blocking(move || {
+        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path) {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
+    });
 }
 
 fn get_streaming_http_client() -> &'static reqwest::Client {
@@ -639,11 +767,12 @@ pub async fn stream_audio(
         || params.format.as_deref() == Some("flac")
         || target.ends_with(".flac")
         || target.contains(".flac?");
+    let quality_tier = resolve_quality_tier(params.quality.as_deref(), is_lossless_requested);
 
     let cache_key = if let (Some(t), Some(a)) = (&params.title, &params.artist) {
-        format!("{}:{}:{}:{}", target, t.trim(), a.trim(), if is_lossless_requested { "lossless" } else { "standard" })
+        format!("{}:{}:{}:{}", target, t.trim(), a.trim(), quality_tier)
     } else {
-        format!("{}:{}", target, if is_lossless_requested { "lossless" } else { "standard" })
+        format!("{}:{}", target, quality_tier)
     };
 
     let cache_ext = if is_lossless_requested { "flac" } else { "mp3" };
@@ -684,19 +813,13 @@ pub async fn stream_audio(
                         return Ok(StatusCode::NO_CONTENT.into_response());
                     }
 
+                    touch_cache_file_mtime(cache_file_path.clone());
+
                     let mut res_headers = HeaderMap::new();
                     res_headers.insert(header::CONTENT_TYPE, cache_mime.parse().unwrap());
                     res_headers.insert(header::ACCEPT_RANGES, header::HeaderValue::from_static("bytes"));
                     res_headers.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("public, max-age=604800, immutable"));
-                    if is_lossless_requested {
-                        res_headers.insert("X-Audio-Quality", header::HeaderValue::from_static("lossless"));
-                        res_headers.insert("X-Audio-Codec", header::HeaderValue::from_static("flac"));
-                        res_headers.insert("X-Audio-Bitrate", header::HeaderValue::from_static("1411k"));
-                    } else {
-                        res_headers.insert("X-Audio-Quality", header::HeaderValue::from_static("high"));
-                        res_headers.insert("X-Audio-Codec", header::HeaderValue::from_static("mp3"));
-                        res_headers.insert("X-Audio-Bitrate", header::HeaderValue::from_static("320k"));
-                    }
+                    insert_audio_quality_headers(&mut res_headers, quality_tier);
 
                     if let Some(range_header) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
                         if let Some((start, end)) = parse_byte_range(range_header, total_size) {
@@ -1068,12 +1191,15 @@ pub async fn stream_audio(
                 let cfp = cache_file_path.clone();
                 let d_url = direct_url.clone();
                 let ref_hdr = referer.to_string();
+                let q_tier = quality_tier;
 
                 tokio::spawn(async move {
                     let _permit = permit;
                     let (codec_args, fmt_arg) = if is_lossless_requested {
                         (vec!["-c:a", "flac", "-compression_level", "5", "-threads", "1"], "flac")
-                    } else if d_url.contains(".mp3") {
+                    } else if q_tier == "low" {
+                        (vec!["-c:a", "libmp3lame", "-b:a", "128k", "-threads", "1"], "mp3")
+                    } else if is_direct_mp3_url(&d_url) {
                         (vec!["-c:a", "copy"], "mp3")
                     } else {
                         (vec!["-c:a", "libmp3lame", "-b:a", "320k", "-threads", "1"], "mp3")
@@ -1174,7 +1300,7 @@ pub async fn stream_audio(
     }
 
     let is_flac_direct = direct_url.ends_with(".flac") || direct_url.contains(".flac?");
-    let is_mp3_direct = direct_url.ends_with(".mp3") || direct_url.contains(".mp3?");
+    let is_mp3_direct = is_direct_mp3_url(&direct_url);
 
     if is_lossless_requested {
         if is_flac_direct && params.ss.unwrap_or(0) == 0 {
@@ -1199,7 +1325,7 @@ pub async fn stream_audio(
                 "pipe:1".to_string(),
             ]);
         }
-    } else if is_mp3_direct && params.ss.unwrap_or(0) == 0 {
+    } else if is_mp3_direct && quality_tier != "low" && params.ss.unwrap_or(0) == 0 {
         ffmpeg_args.extend([
             "-vn".to_string(),
             "-c:a".to_string(),
@@ -1211,11 +1337,7 @@ pub async fn stream_audio(
             "pipe:1".to_string(),
         ]);
     } else {
-        let bitrate = match params.quality.as_deref() {
-            Some("high") => "320k",
-            Some("data_saver") => "128k",
-            _ => "320k",
-        };
+        let bitrate = if quality_tier == "low" { "128k" } else { "320k" };
         ffmpeg_args.extend([
             "-vn".to_string(),
             "-c:a".to_string(),
@@ -1394,15 +1516,55 @@ pub async fn stream_audio(
     res_headers.insert(header::CONTENT_TYPE, cache_mime.parse().unwrap());
     res_headers.insert(header::CACHE_CONTROL, "no-cache, no-store, must-revalidate".parse().unwrap());
     res_headers.insert(header::ACCEPT_RANGES, header::HeaderValue::from_static("bytes"));
-    if is_lossless_requested {
-        res_headers.insert("X-Audio-Quality", header::HeaderValue::from_static("lossless"));
-        res_headers.insert("X-Audio-Codec", header::HeaderValue::from_static("flac"));
-        res_headers.insert("X-Audio-Bitrate", header::HeaderValue::from_static("1411k"));
-    } else {
-        res_headers.insert("X-Audio-Quality", header::HeaderValue::from_static("high"));
-        res_headers.insert("X-Audio-Codec", header::HeaderValue::from_static("mp3"));
-        res_headers.insert("X-Audio-Bitrate", header::HeaderValue::from_static("320k"));
-    }
+    insert_audio_quality_headers(&mut res_headers, quality_tier);
 
     Ok((StatusCode::OK, res_headers, body).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_resolve_quality_tier() {
+        assert_eq!(resolve_quality_tier(None, true), "lossless");
+        assert_eq!(resolve_quality_tier(Some("low"), false), "low");
+        assert_eq!(resolve_quality_tier(Some("data_saver"), false), "low");
+        assert_eq!(resolve_quality_tier(Some("high"), false), "standard");
+        assert_eq!(resolve_quality_tier(None, false), "standard");
+    }
+
+    #[test]
+    fn test_enforce_cache_lru_limit_evicts_oldest() {
+        let tmp_dir = std::env::temp_dir().join(format!("recro_lru_test_{}", fastrand::u64(..)));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let old_file = tmp_dir.join("old.mp3");
+        let mid_file = tmp_dir.join("mid.mp3");
+        let new_file = tmp_dir.join("new.mp3");
+        let tmp_in_progress = tmp_dir.join("wip.mp3.tmp.123");
+
+        std::fs::write(&old_file, vec![1u8; 1000]).unwrap();
+        std::fs::write(&mid_file, vec![2u8; 1000]).unwrap();
+        std::fs::write(&new_file, vec![3u8; 1000]).unwrap();
+        std::fs::write(&tmp_in_progress, vec![4u8; 5000]).unwrap();
+
+        let now = std::time::SystemTime::now();
+        let f_old = std::fs::OpenOptions::new().write(true).open(&old_file).unwrap();
+        let _ = f_old.set_modified(now - Duration::from_secs(300));
+        let f_mid = std::fs::OpenOptions::new().write(true).open(&mid_file).unwrap();
+        let _ = f_mid.set_modified(now - Duration::from_secs(100));
+        let f_new = std::fs::OpenOptions::new().write(true).open(&new_file).unwrap();
+        let _ = f_new.set_modified(now);
+
+        let (removed, freed) = enforce_cache_lru_limit(tmp_dir.to_str().unwrap(), 2100);
+        assert_eq!(removed, 1);
+        assert_eq!(freed, 1000);
+        assert!(!old_file.exists());
+        assert!(mid_file.exists());
+        assert!(new_file.exists());
+        assert!(tmp_in_progress.exists());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
 }

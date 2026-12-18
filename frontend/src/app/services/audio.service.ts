@@ -981,8 +981,8 @@ export class AudioService implements OnDestroy {
         this.ensureSmartQueue();
       }
 
-      // Preload next track metadata and cover only when nearing completion (>85% played or 12s remaining)
-      if (total > 20 && (actual >= total * 0.85 || actual >= total - 12) && !this.hasPreloadedNextTrack && !this.isLiveStream()) {
+      // Preload next track metadata, cover, and warm backend cache when nearing completion (>85% played or 15s remaining)
+      if (total > 20 && (actual >= total * 0.85 || actual >= total - 15) && !this.hasPreloadedNextTrack && !this.isLiveStream()) {
         this.hasPreloadedNextTrack = true;
         this.preloadNextTrack();
       }
@@ -2479,9 +2479,12 @@ export class AudioService implements OnDestroy {
         const glue = playUrl.includes('?') ? '&' : '?';
         playUrl = `${playUrl}${glue}artist=${encodeURIComponent(track.artist)}`;
       }
-      if (!playUrl.includes('quality=') && this.audioQuality() !== 'auto') {
-        const glue = playUrl.includes('?') ? '&' : '?';
-        playUrl = `${playUrl}${glue}quality=${this.audioQuality()}`;
+      if (!playUrl.includes('quality=')) {
+        const effectiveQuality = this.resolveEffectiveQuality();
+        if (effectiveQuality) {
+          const glue = playUrl.includes('?') ? '&' : '?';
+          playUrl = `${playUrl}${glue}quality=${effectiveQuality}`;
+        }
       }
       if (!playUrl.includes('id=') && track.id && !track.id.startsWith('default-') && !track.id.startsWith('radio-')) {
         const glue = playUrl.includes('?') ? '&' : '?';
@@ -2489,6 +2492,20 @@ export class AudioService implements OnDestroy {
       }
     }
     return playUrl;
+  }
+
+  private resolveEffectiveQuality(): string | null {
+    const q = this.audioQuality();
+    if (q !== 'auto') return q;
+    if (typeof navigator !== 'undefined') {
+      const conn = (navigator as any).connection;
+      if (conn) {
+        if (conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g' || conn.effectiveType === '3g') {
+          return 'low';
+        }
+      }
+    }
+    return null;
   }
 
   preloadNextTrack() {
@@ -2509,6 +2526,21 @@ export class AudioService implements OnDestroy {
         preImg.decoding = 'async';
         this.preloadCoverImg = preImg;
         preImg.src = coverUrl;
+      }
+
+      // Warm backend disk cache in background for instant track transition
+      const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (isOnline && !nextTrack.isLiveStream && !nextTrack.isOffline && !nextTrack.audioUrl.startsWith('blob:')) {
+        try {
+          const streamUrl = this.formatStreamUrl(nextTrack);
+          if (streamUrl.includes('/api/stream') && typeof fetch === 'function') {
+            const glue = streamUrl.includes('?') ? '&' : '?';
+            const res = fetch(`${streamUrl}${glue}prefetch=1`, { mode: 'cors', credentials: 'omit' });
+            if (res && typeof res.catch === 'function') {
+              res.catch(() => {});
+            }
+          }
+        } catch {}
       }
     }
   }
