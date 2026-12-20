@@ -4,9 +4,9 @@
 
 ### Minimalist Modern Web Audio Player, Smart Wave & Daily Spotify Charts
 
-[![Live Demo](https://img.shields.io/badge/⚡_СЛУШАТЬ_ОНЛАЙН_(БЕЗ_VPN_И_С_VPN)-recro--player.ru-007AFF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://recro-player.ru)
-[![Download APK](https://img.shields.io/badge/📱_СКАЧАТЬ_APK-Android_(Прямая_загрузка)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://recro-player.ru/recro.apk)
-[![Download IPA](https://img.shields.io/badge/🍏_СКАЧАТЬ_IPA-iOS_(PWA_/_Сертификат)-white?style=for-the-badge&logo=apple&logoColor=black)](https://recro-player.ru/recro.ipa)
+[![Live Demo](https://img.shields.io/badge/⚡_СЛУШАТЬ_ОНЛАЙН-recro--player.vercel.app-007AFF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://recro-player.vercel.app)
+[![Download APK](https://img.shields.io/badge/📱_СКАЧАТЬ_APK-Android_(Прямая_загрузка)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://recro-player.vercel.app/recro.apk)
+[![Download IPA](https://img.shields.io/badge/🍏_СКАЧАТЬ_IPA-iOS_(PWA_/_Сертификат)-white?style=for-the-badge&logo=apple&logoColor=black)](https://recro-player.vercel.app/recro.ipa)
 
 [![Angular](https://img.shields.io/badge/Angular-21-dd0031.svg?style=flat-square&logo=angular&logoColor=white)](https://angular.dev)
 [![Rust](https://img.shields.io/badge/Rust-Axum-dea584.svg?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
@@ -23,15 +23,15 @@
 
 > ### ⚡ **ОНЛАЙН ДОСТУП И СКАЧИВАНИЕ (РАБОТАЕТ ПРЯМО СЕЙЧАС):**
 >
-> 🌐 **Веб-плеер (основной домен + зеркало на Vercel + Render):**  
-> 👉 **[https://recro-player.ru](https://recro-player.ru)** *(резерв: [https://recro-player.vercel.app](https://recro-player.vercel.app), прямой бэкенд: [https://recro.onrender.com](https://recro.onrender.com))* 👈  
+> 🌐 **Веб-плеер:**  
+> 👉 **[https://recro-player.vercel.app](https://recro-player.vercel.app)** 👈  
 >
 > 📱 **Скачать приложение на Android (APK):**  
-> 👉 **[https://recro-player.vercel.app/recro.apk](https://recro-player.vercel.app/recro.apk)** *(резерв: [https://recro-player.ru/recro.apk](https://recro-player.ru/recro.apk))* 👈  
+> 👉 **[https://recro-player.vercel.app/recro.apk](https://recro-player.vercel.app/recro.apk)** 👈  
 > *(Если открываете из Telegram/VK — нажмите ⋮ вверху → «Открыть в браузере», чтобы встроенный вебвью не блокировал скачивание файла)*  
 >
 > 🍏 **Установка на iPhone / iPad (iOS):**  
-> 👉 Откройте **[https://recro-player.vercel.app](https://recro-player.vercel.app)** (или **[https://recro-player.ru](https://recro-player.ru)**) в **Safari** → нажмите **«Поделиться»** (⎋) → **«На экран "Домой"»** 👈  
+> 👉 Откройте **[https://recro-player.vercel.app](https://recro-player.vercel.app)** в **Safari** → нажмите **«Поделиться»** (⎋) → **«На экран "Домой"»** 👈  
 > *(Также доступен .ipa для sideload через AltStore/Scarlet: [https://recro-player.vercel.app/recro.ipa](https://recro-player.vercel.app/recro.ipa))*  
 >
 > *(Плеер полностью бесплатен, без рекламы, оптимизирован под все модели iPhone со всеми вырезами и Dynamic Island, а также Android, планшеты и ПК!)*
@@ -263,11 +263,11 @@ npm start
 ## 📱 Установка на телефон (Android & iOS)
 
 ### Android (APK)
-1. Скачайте свежий APK-файл: **[https://recro-player.vercel.app/recro.apk](https://recro-player.vercel.app/recro.apk)** *(зеркало: [https://recro-player.ru/recro.apk](https://recro-player.ru/recro.apk))*
+1. Скачайте свежий APK-файл: **[https://recro-player.vercel.app/recro.apk](https://recro-player.vercel.app/recro.apk)**
 2. Разрешите установку из неизвестных источников и установите `.apk`.
 
 ### iOS / iPadOS (IPA для владельцев сертификатов)
-1. Скачайте свежий IPA-пакет: **[https://recro-player.vercel.app/recro.ipa](https://recro-player.vercel.app/recro.ipa)** *(зеркало: [https://recro-player.ru/recro.ipa](https://recro-player.ru/recro.ipa))*
+1. Скачайте свежий IPA-пакет: **[https://recro-player.vercel.app/recro.ipa](https://recro-player.vercel.app/recro.ipa)**
 2. Откройте приложение для подписи на iPhone: **ESign**, **Scarlet**, **Gbox**, **SideStore**, **AltStore** или **TrollStore**.
 3. Импортируйте `recro.ipa`, подпишите сертификатом и нажмите **«Установить»**.
 
