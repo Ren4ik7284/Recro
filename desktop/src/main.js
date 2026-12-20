@@ -127,6 +127,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       backgroundThrottling: false, // Do not throttle background audio playback!
       webSecurity: true
     }
@@ -162,11 +163,30 @@ function createWindow() {
   mainWindow.on('show', () => updateTrayMenu());
   mainWindow.on('hide', () => updateTrayMenu());
 
+  const allowedOrigins = new Set(['https://recro-player.ru', 'https://recro-player.vercel.app']);
+
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    try {
+      const parsed = new URL(navigationUrl);
+      if (parsed.protocol !== 'file:' && !allowedOrigins.has(parsed.origin)) {
+        event.preventDefault();
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          shell.openExternal(navigationUrl).catch(() => {});
+        }
+      }
+    } catch {
+      event.preventDefault();
+    }
+  });
+
   // Handle external links safely
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http:') || url.startsWith('https:')) {
-      shell.openExternal(url);
-    }
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        shell.openExternal(url).catch(() => {});
+      }
+    } catch {}
     return { action: 'deny' };
   });
 
@@ -175,16 +195,27 @@ function createWindow() {
   });
 }
 
+function isTrustedSender(event) {
+  try {
+    const url = new URL(event.senderFrame?.url || '');
+    return url.protocol === 'file:' || url.origin === 'https://recro-player.ru' || url.origin === 'https://recro-player.vercel.app';
+  } catch {
+    return false;
+  }
+}
+
 // IPC handlers from Web App
-ipcMain.on('recro:playback-state', (_event, state) => {
+ipcMain.on('recro:playback-state', (event, state) => {
+  if (!isTrustedSender(event)) return;
   currentTrackMeta.isPlaying = state === 'playing';
   updateTrayMenu();
 });
 
-ipcMain.on('recro:track-info', (_event, track) => {
-  if (track) {
-    currentTrackMeta.title = track.title || 'Recro';
-    currentTrackMeta.artist = track.artist || 'Music Player';
+ipcMain.on('recro:track-info', (event, track) => {
+  if (!isTrustedSender(event)) return;
+  if (track && typeof track === 'object') {
+    currentTrackMeta.title = typeof track.title === 'string' ? track.title : 'Recro';
+    currentTrackMeta.artist = typeof track.artist === 'string' ? track.artist : 'Music Player';
   }
   updateTrayMenu();
 });

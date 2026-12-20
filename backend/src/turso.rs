@@ -144,8 +144,16 @@ pub fn execute_write(sql: &str, args: Vec<TursoValue>) {
                 .send()
                 .await;
 
-            if let Err(e) = res {
-                eprintln!("[Turso] Cloud write failed: {}", e);
+            match res {
+                Ok(resp) if !resp.status().is_success() => {
+                    let status = resp.status();
+                    let text = resp.text().await.unwrap_or_default();
+                    eprintln!("[Turso] Cloud write HTTP {}: {}", status, text);
+                }
+                Err(e) => {
+                    eprintln!("[Turso] Cloud write failed: {}", e);
+                }
+                _ => {}
             }
         }
     });

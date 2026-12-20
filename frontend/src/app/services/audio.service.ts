@@ -107,6 +107,7 @@ export class AudioService implements OnDestroy {
   private errorTimeoutId: any = null;
   private fadeIntervalId: any = null;
   private currentPlayRequestId = 0;
+  private currentNavRequestId = 0;
   private handledFailureRequestId = -1;
   private isSwitchingTrack = false;
   private startupWatchdogTimer: any = null;
@@ -1976,7 +1977,7 @@ export class AudioService implements OnDestroy {
   }
 
   seek(seconds: number, forceNetwork = false) {
-    if (this.isLiveStream()) return;
+    if (!Number.isFinite(seconds) || this.isLiveStream()) return;
     const total = this.duration() || this.currentTrack()?.duration || 0;
     const clamped = Math.max(0, Math.min(seconds, total > 0 ? total : seconds));
 
@@ -2099,6 +2100,8 @@ export class AudioService implements OnDestroy {
   }
 
   async next(immediate: boolean = false) {
+    const navId = ++this.currentNavRequestId;
+    this.isSwitchingTrack = true;
     try {
       const q = this.queue();
       if (q.length === 0) return;
@@ -2130,6 +2133,7 @@ export class AudioService implements OnDestroy {
           } else {
             // Await queue replenishment so we genuinely load fresh discoveries
             await this.ensureSmartQueue();
+            if (navId !== this.currentNavRequestId) return;
           }
           updatedQ = this.queue();
         }
@@ -2184,6 +2188,7 @@ export class AudioService implements OnDestroy {
       if (targetTrack) {
         this.queueIndex.set(nextIdx);
         await this.playTrack(targetTrack, undefined, this.recService.isMixActive(), nextIdx);
+        if (navId !== this.currentNavRequestId) return;
         this.preloadNextTrack();
       }
 
@@ -2191,7 +2196,9 @@ export class AudioService implements OnDestroy {
         this.ensureSmartQueue();
       }
     } finally {
-      this.isSwitchingTrack = false;
+      if (navId === this.currentNavRequestId) {
+        this.isSwitchingTrack = false;
+      }
     }
   }
 

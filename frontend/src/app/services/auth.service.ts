@@ -146,24 +146,28 @@ export class AuthService {
     if (!savedToken) {
       savedToken = this.getCookie('recro_jwt_token');
     }
-    if (savedToken) {
-      this.token.set(savedToken);
-    }
-
     if (!savedUserStr) {
       savedUserStr = this.getCookie('recro_user_data');
     }
 
     try {
-      if (savedUserStr) {
+      if (savedToken && savedUserStr) {
         const parsed: UserInfo = JSON.parse(savedUserStr);
         const uid = parsed.id || 'guest';
+        if (uid !== 'guest') {
+          this.token.set(savedToken);
+        }
         if (typeof localStorage !== 'undefined') {
           parsed.avatar_url = parsed.avatar_url || localStorage.getItem(`recro_custom_avatar_${uid}`) || undefined;
           parsed.banner_url = parsed.banner_url || localStorage.getItem(`recro_custom_banner_${uid}`) || undefined;
         }
         this.currentUser.set(parsed);
-      } else if (typeof localStorage !== 'undefined') {
+      } else {
+        if (savedToken && !savedUserStr) {
+          try { localStorage.removeItem(this.TOKEN_STORAGE_KEY); } catch {}
+          this.deleteCookie('recro_jwt_token');
+        }
+        if (typeof localStorage !== 'undefined') {
         const guestAvatar = localStorage.getItem('recro_custom_avatar_guest') || '';
         const guestBanner = localStorage.getItem('recro_custom_banner_guest') || '';
         const guestName = localStorage.getItem('recro_custom_username_guest') || '';
@@ -174,6 +178,7 @@ export class AuthService {
             avatar_url: guestAvatar || undefined,
             banner_url: guestBanner || undefined,
           });
+        }
         }
       }
 

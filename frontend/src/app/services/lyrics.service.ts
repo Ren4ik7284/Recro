@@ -729,7 +729,7 @@ export class LyricsService implements OnDestroy {
               const lastLine = parsed.lines[parsed.lines.length - 1];
               const estimated = Math.round(lastLine.endTime || (lastLine.startTime + 6));
               if (estimated > 10) {
-                cur.duration = estimated;
+                this.audioService.currentTrack.set({ ...cur, duration: estimated });
                 this.audioService.duration.set(estimated);
               }
             }
@@ -769,7 +769,7 @@ export class LyricsService implements OnDestroy {
             const lastLine = lyricsData.lines[lyricsData.lines.length - 1];
             const estimated = Math.round(lastLine.endTime || (lastLine.startTime + 6));
             if (estimated > 10) {
-              cur.duration = estimated;
+              this.audioService.currentTrack.set({ ...cur, duration: estimated });
               this.audioService.duration.set(estimated);
             }
           }
@@ -833,7 +833,7 @@ export class LyricsService implements OnDestroy {
         const lastLine = parsed.lines[parsed.lines.length - 1];
         const estimated = Math.round(lastLine.endTime || (lastLine.startTime + 6));
         if (estimated > 10) {
-          cur.duration = estimated;
+          this.audioService.currentTrack.set({ ...cur, duration: estimated });
           this.audioService.duration.set(estimated);
         }
       }

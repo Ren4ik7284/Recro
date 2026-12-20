@@ -41,14 +41,19 @@ impl SoundCloudClient {
         if self.is_refreshing.swap(true, Ordering::SeqCst) {
             return;
         }
+        struct ResetRefreshing<'a>(&'a AtomicBool);
+        impl Drop for ResetRefreshing<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
+            }
+        }
+        let _guard = ResetRefreshing(&self.is_refreshing);
 
         let res = self.fetch_fresh_client_id().await;
         if let Some(id) = res {
             let mut w = self.client_id.write().await;
             *w = id;
         }
-
-        self.is_refreshing.store(false, Ordering::SeqCst);
     }
 
     async fn fetch_fresh_client_id(&self) -> Option<String> {

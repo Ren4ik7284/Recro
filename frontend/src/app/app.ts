@@ -215,12 +215,16 @@ export class App implements OnInit, OnDestroy {
     });
 
     if (typeof window !== 'undefined') {
-      window.addEventListener('recro:tab-sync', (ev: any) => {
-        const nextTab = ev?.detail;
-        if (nextTab && this.activeTab() !== nextTab) {
-          this.setView(nextTab, undefined, false);
-        }
-      });
+      window.addEventListener(
+        'recro:tab-sync',
+        (ev: any) => {
+          const nextTab = ev?.detail;
+          if (nextTab && this.activeTab() !== nextTab) {
+            this.setView(nextTab, undefined, false);
+          }
+        },
+        { signal: this.tabSyncAbort.signal }
+      );
     }
   }
 
@@ -495,7 +499,10 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
+  private readonly tabSyncAbort = new AbortController();
+
   ngOnDestroy() {
+    this.tabSyncAbort.abort();
     if (this.homeRefreshIntervalId !== null) {
       clearInterval(this.homeRefreshIntervalId);
       this.homeRefreshIntervalId = null;

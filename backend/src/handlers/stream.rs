@@ -399,13 +399,11 @@ fn touch_cache_file_mtime(path: String) {
 fn get_streaming_http_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .pool_idle_timeout(Duration::from_secs(120))
-            .pool_max_idle_per_host(20)
-            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
-            .build()
-            .unwrap_or_default()
+        crate::security::build_ssrf_safe_client(
+            Duration::from_secs(30),
+            5,
+            Some("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"),
+        )
     })
 }
 
@@ -1213,7 +1211,7 @@ pub async fn stream_audio(
                         "-y",
                         "-probesize", "65536",
                         "-analyzeduration", "500000",
-                        "-protocol_whitelist", "http,https,tcp,tls,crypto,data,hls,applehttp",
+                        "-protocol_whitelist", "http,https,tcp,tls,crypto,hls,applehttp",
                         "-user_agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
                         "-referer", &ref_hdr,
                         "-reconnect", "1",
@@ -1271,7 +1269,7 @@ pub async fn stream_audio(
         "-analyzeduration".to_string(),
         "500000".to_string(),
         "-protocol_whitelist".to_string(),
-        "http,https,tcp,tls,crypto,data,hls,applehttp".to_string(),
+        "http,https,tcp,tls,crypto,hls,applehttp".to_string(),
         "-user_agent".to_string(),
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36".to_string(),
         "-referer".to_string(),
