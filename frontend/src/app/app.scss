@@ -8456,7 +8456,7 @@ app-header-bar {
   display: none;
 }
 
-@media (max-width: 768px) {
+@media all {
   .app-layout.mobile-redesign {
     background: #0d0d0f !important;
 

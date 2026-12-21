@@ -93,7 +93,7 @@ export class App implements OnInit, OnDestroy {
   // Сигналы первоначального экрана загрузки плеера (пока подгружаются обои и интерфейс)
   readonly isInitialLoading = signal<boolean>(true);
   readonly isInitialLoadingFading = signal<boolean>(false);
-  readonly isMobileViewport = signal<boolean>(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
+  readonly isMobileViewport = signal<boolean>(true);
 
   readonly mainScrollContainerRef = viewChild<ElementRef<HTMLElement>>('mainScrollContainer');
   readonly trackListContainerRef = viewChild<ElementRef<HTMLElement>>('trackListContainer');
@@ -167,10 +167,6 @@ export class App implements OnInit, OnDestroy {
   @HostListener('window:resize')
   onViewportResize() {
     if (typeof window === 'undefined') return;
-    const narrow = window.innerWidth <= 768;
-    if (this.isMobileViewport() !== narrow) {
-      this.isMobileViewport.set(narrow);
-    }
     this.syncTrackListScrollMetrics();
   }
 

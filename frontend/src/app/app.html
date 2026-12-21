@@ -58,7 +58,6 @@
     (openAddModal)="openAddModalGuarded()"
     (openOnlineSearch)="openOnlineSearchWithQuery($event)"
     (openAuthModal)="openAuthModal()"
-    (openWrappedModal)="openWrappedModal()"
     (openHistoryModal)="openHistoryModal()"
     (openProfileModal)="openProfileModal()"
     (openInstallModal)="installPwa($event)"
@@ -72,7 +71,6 @@
       (viewChange)="setView($any($event.view), $event.playlistId)"
       (triggerSmartMix)="toggleSmartMix()"
       (createPlaylist)="openCreatePlaylistModal()"
-      (openWrapped)="openWrappedModal()"
       (openHistory)="openHistoryModal()"
       (openTimer)="timerService.openTimerModal()"
       (openAuth)="openAuthModal()"
@@ -3591,128 +3589,6 @@
             (searchArtist)="searchArtistFromProfile($event)"
           ></app-profile>
         }
-      </div>
-    </div>
-  }
-
-  @if (isWrappedModalOpen()) {
-    <div class="modal-backdrop" (click)="closeWrappedModal()">
-      <div class="modal-dialog wrapped-dialog" (click)="$event.stopPropagation()">
-        <div class="wrapped-dialog-header">
-          <h2 class="wrapped-main-title">{{ i18n.t('wrapped.title') }}</h2>
-          <p class="wrapped-user-sub font-mono">{{ i18n.t('wrapped.listener') }} {{ wrappedStats()?.username || authService.currentUser()?.username || (i18n.currentLang() === 'ru' ? 'Слушатель' : 'Listener') }}</p>
-          <button class="btn-wrapped-close" (click)="closeWrappedModal()" [title]="i18n.t('common.close')">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="18" y1="6" x2="6" y2="18"/>
-              <line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        </div>
-
-        <div class="wrapped-dialog-body">
-          @if (isLoadingWrapped()) {
-            <div class="wrapped-loading-state font-mono">
-              <div class="wrapped-spinner"></div>
-              <span>{{ i18n.t('wrapped.loading') }}</span>
-            </div>
-          } @else if (wrappedStats(); as ws) {
-            <div class="wrapped-stats-grid">
-              <div class="w-stat-card">
-                <span class="w-stat-val font-mono">{{ ws.total_plays }}</span>
-                <span class="w-stat-lbl">{{ i18n.t('wrapped.totalPlays') }}</span>
-              </div>
-              <div class="w-stat-card highlight">
-                <span class="w-stat-val font-mono">{{ ws.total_minutes }}</span>
-                <span class="w-stat-lbl">{{ i18n.t('wrapped.totalMinutes') }}</span>
-              </div>
-              <div class="w-stat-card">
-                <span class="w-stat-val font-mono">{{ ws.unique_tracks }}</span>
-                <span class="w-stat-lbl">{{ i18n.t('wrapped.uniqueTracks') }}</span>
-              </div>
-              <div class="w-stat-card">
-                <span class="w-stat-val font-mono">{{ ws.unique_artists }}</span>
-                <span class="w-stat-lbl">{{ i18n.t('wrapped.uniqueArtists') }}</span>
-              </div>
-            </div>
-
-            <div class="w-personality-card">
-              <h3 class="w-personality-title">{{ ws.personality.title }}</h3>
-              <p class="w-personality-desc">{{ ws.personality.description }}</p>
-            </div>
-
-            @if (ws.top_tracks.length > 0) {
-              <div class="w-section-block">
-                <div class="w-block-title font-mono">{{ i18n.currentLang() === 'ru' ? 'САМЫЙ ПРОСЛУШИВАЕМЫЙ ТРЕК' : 'MOST PLAYED TRACK' }}</div>
-                <div class="w-hero-track-card">
-                  <div class="w-hero-cover">
-                    @if (ws.top_tracks[0].cover_url) {
-                      <img [src]="formatCover(ws.top_tracks[0].cover_url, ws.top_tracks[0].title, ws.top_tracks[0].artist, 240)" alt="" loading="lazy" decoding="async" />
-                    } @else {
-                      <div class="w-hero-placeholder">
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
-                          <polygon points="6 3 20 12 6 21 6 3"/>
-                        </svg>
-                      </div>
-                    }
-                  </div>
-                  <div class="w-hero-info">
-                    <h4 class="w-hero-name notranslate" translate="no">{{ ws.top_tracks[0].title }}</h4>
-                    <p class="w-hero-artist notranslate" translate="no">{{ ws.top_tracks[0].artist }}</p>
-                    <span class="w-hero-count font-mono">{{ ws.top_tracks[0].plays }} {{ i18n.currentLang() === 'ru' ? 'прослушиваний' : 'plays' }}</span>
-                  </div>
-                </div>
-              </div>
-
-              @if (ws.top_tracks.length > 1) {
-                <div class="w-section-block">
-                  <div class="w-block-title font-mono">{{ i18n.t('wrapped.topTracks') }}</div>
-                  <div class="w-ranked-list">
-                    @for (tr of ws.top_tracks.slice(1); track tr.track_id; let i = $index) {
-                      <div class="w-ranked-row">
-                        <span class="w-row-idx font-mono">#{{ i + 2 }}</span>
-                        @if (tr.cover_url) {
-                          <img [src]="formatCover(tr.cover_url, tr.title, tr.artist, 120)" alt="" class="w-row-thumb" loading="lazy" decoding="async" />
-                        }
-                        <div class="w-row-info">
-                          <span class="w-row-name notranslate" translate="no">{{ tr.title }}</span>
-                          <span class="w-row-sub notranslate" translate="no">{{ tr.artist }}</span>
-                        </div>
-                        <span class="w-row-count font-mono">{{ tr.plays }}x</span>
-                      </div>
-                    }
-                  </div>
-                </div>
-              }
-            }
-
-            @if (ws.top_artists.length > 0) {
-              <div class="w-section-block">
-                <div class="w-block-title font-mono">{{ i18n.t('wrapped.topArtists') }}</div>
-                <div class="w-artists-pills">
-                  @for (ar of ws.top_artists; track ar.artist; let i = $index) {
-                    <div class="w-artist-pill">
-                      <span class="w-artist-rank font-mono">#{{ i + 1 }}</span>
-                      <span class="w-artist-name notranslate" translate="no">{{ ar.artist }}</span>
-                      <span class="w-artist-count font-mono">{{ ar.plays }}x</span>
-                    </div>
-                  }
-                </div>
-              </div>
-            }
-
-            @if (ws.total_plays === 0) {
-              <div class="w-empty-state">
-                <p class="w-empty-msg">{{ i18n.t('wrapped.emptyMsg') }}</p>
-              </div>
-            }
-          }
-        </div>
-
-        <div class="wrapped-dialog-footer">
-          <button class="btn-confirm-action" style="width: 100%; text-align: center;" (click)="closeWrappedModal()">
-            {{ i18n.t('common.close') }}
-          </button>
-        </div>
       </div>
     </div>
   }
