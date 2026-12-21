@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recro-pwa-v82';
+const CACHE_NAME = 'recro-pwa-v83';
 const OFFLINE_AUDIO_CACHE = 'recro-offline-tracks-v1';
 
 const CORE_ASSETS_TO_CACHE = [

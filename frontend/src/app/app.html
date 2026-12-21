@@ -907,7 +907,22 @@
           <div class="m-home-shell mobile-only">
             <!-- Segment: ВСЁ (Frame 1) -->
             @if (mobileHomeSegment() === 'all') {
-              <section class="m-wave-hero">
+              <section class="m-wave-hero" [class.is-playing]="recService.isMixActive() && audioService.isPlaying()">
+                <!-- Signature Recro Liquid Mercury Sonic Core -->
+                <div class="m-mercury-stage" aria-hidden="true">
+                  <div class="m-mercury-aura"></div>
+                  <div class="m-mercury-blob m-blob-outer"></div>
+                  <div class="m-mercury-blob m-blob-inner"></div>
+                  <div class="m-mercury-ring"></div>
+                  <div class="m-mercury-orbit">
+                    <span class="m-mercury-drop m-drop-1"></span>
+                    <span class="m-mercury-drop m-drop-2"></span>
+                    <span class="m-mercury-drop m-drop-3"></span>
+                  </div>
+                  <div class="m-mercury-ripple m-ripple-1"></div>
+                  <div class="m-mercury-ripple m-ripple-2"></div>
+                </div>
+
                 <h1 class="m-wave-title">{{ i18n.t('wave.title') }}</h1>
 
                 <div class="m-wave-controls">

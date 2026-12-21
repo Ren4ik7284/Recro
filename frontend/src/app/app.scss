@@ -8608,11 +8608,228 @@ app-header-bar {
   }
 
   .m-wave-hero {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 28px 0 22px;
+    padding: 36px 0 26px;
     text-align: center;
+    overflow: visible;
+  }
+
+  .m-wave-hero > :not(.m-mercury-stage) {
+    position: relative;
+    z-index: 2;
+  }
+
+  /* Signature Recro Liquid Mercury / Ferrofluid Core */
+  .m-mercury-stage {
+    position: absolute;
+    top: 40%;
+    left: 50%;
+    width: 300px;
+    height: 300px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .m-mercury-aura {
+    position: absolute;
+    inset: -12px;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle at 50% 48%,
+      rgba(255, 255, 255, 0.2) 0%,
+      rgba(212, 212, 216, 0.09) 34%,
+      rgba(113, 113, 122, 0.04) 56%,
+      transparent 74%
+    );
+    filter: blur(22px);
+    animation: mMercuryBreath 6s ease-in-out infinite;
+  }
+
+  .m-mercury-blob {
+    position: absolute;
+    inset: 28px;
+    border-radius: 58% 42% 48% 52% / 52% 60% 40% 48%;
+    will-change: transform, border-radius;
+  }
+
+  .m-blob-outer {
+    inset: 18px;
+    background: conic-gradient(
+      from 40deg,
+      rgba(255, 255, 255, 0.22),
+      rgba(82, 82, 91, 0.05),
+      rgba(228, 228, 231, 0.28),
+      rgba(39, 39, 42, 0.04),
+      rgba(255, 255, 255, 0.22)
+    );
+    filter: blur(14px);
+    opacity: 0.72;
+    animation: mMercuryMorphA 11s ease-in-out infinite, mMercurySpin 22s linear infinite;
+  }
+
+  .m-blob-inner {
+    inset: 46px;
+    background: radial-gradient(
+      circle at 32% 28%,
+      rgba(255, 255, 255, 0.34),
+      rgba(161, 161, 170, 0.14) 42%,
+      rgba(24, 24, 27, 0.18) 78%,
+      transparent 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow:
+      inset 0 0 28px rgba(255, 255, 255, 0.16),
+      0 0 34px rgba(255, 255, 255, 0.09);
+    opacity: 0.8;
+    animation: mMercuryMorphB 8.5s ease-in-out infinite reverse, mMercurySpinReverse 18s linear infinite;
+  }
+
+  .m-mercury-ring {
+    position: absolute;
+    inset: 58px;
+    border-radius: 44% 56% 52% 48% / 58% 44% 56% 42%;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 0 18px rgba(255, 255, 255, 0.08);
+    opacity: 0.65;
+    animation: mMercuryMorphA 9.5s ease-in-out infinite reverse, mMercurySpin 15s linear infinite;
+  }
+
+  .m-mercury-orbit {
+    position: absolute;
+    inset: 22px;
+    animation: mMercurySpin 14s linear infinite;
+  }
+
+  .m-mercury-drop {
+    position: absolute;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #ffffff 0%, #a1a1aa 62%, #27272a 100%);
+    box-shadow: 0 0 14px rgba(255, 255, 255, 0.45);
+  }
+
+  .m-drop-1 {
+    width: 11px;
+    height: 11px;
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    animation: mDropFloat 4.2s ease-in-out infinite;
+  }
+
+  .m-drop-2 {
+    width: 7px;
+    height: 7px;
+    bottom: 24px;
+    right: 12px;
+    opacity: 0.78;
+    animation: mDropFloat 5.1s ease-in-out infinite reverse;
+  }
+
+  .m-drop-3 {
+    width: 5px;
+    height: 5px;
+    bottom: 36px;
+    left: 16px;
+    opacity: 0.58;
+    animation: mDropFloat 3.6s ease-in-out infinite;
+  }
+
+  .m-mercury-ripple {
+    position: absolute;
+    inset: 68px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    opacity: 0;
+    transform: scale(0.82);
+  }
+
+  /* Energized state when My Wave is actively playing */
+  .m-wave-hero.is-playing {
+    .m-mercury-aura {
+      animation-duration: 2.6s;
+      opacity: 1;
+    }
+
+    .m-blob-outer {
+      opacity: 0.95;
+      animation-duration: 5.5s, 11s;
+    }
+
+    .m-blob-inner {
+      opacity: 1;
+      border-color: rgba(255, 255, 255, 0.36);
+      animation-duration: 4.2s, 9s;
+    }
+
+    .m-mercury-ring {
+      opacity: 0.92;
+      animation-duration: 4.8s, 7.5s;
+    }
+
+    .m-mercury-orbit {
+      animation-duration: 7.5s;
+    }
+
+    .m-ripple-1 {
+      animation: mSonicRipple 2.4s ease-out infinite;
+    }
+
+    .m-ripple-2 {
+      animation: mSonicRipple 2.4s ease-out 1.2s infinite;
+    }
+  }
+
+  @keyframes mMercuryMorphA {
+    0%, 100% { border-radius: 62% 38% 46% 54% / 60% 63% 37% 40%; transform: scale(1); }
+    25% { border-radius: 44% 56% 64% 36% / 42% 52% 48% 58%; transform: scale(1.05, 0.96); }
+    50% { border-radius: 50% 50% 36% 64% / 62% 38% 62% 38%; transform: scale(0.97, 1.07); }
+    75% { border-radius: 38% 62% 54% 46% / 48% 42% 58% 52%; transform: scale(1.04, 1.02); }
+  }
+
+  @keyframes mMercuryMorphB {
+    0%, 100% { border-radius: 46% 54% 62% 38% / 54% 42% 58% 46%; transform: scale(1); }
+    33% { border-radius: 64% 36% 42% 58% / 38% 64% 36% 62%; transform: scale(1.06, 0.95); }
+    66% { border-radius: 40% 60% 56% 44% / 60% 48% 52% 40%; transform: scale(0.95, 1.06); }
+  }
+
+  @keyframes mMercurySpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes mMercurySpinReverse {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
+  }
+
+  @keyframes mMercuryBreath {
+    0%, 100% { transform: scale(0.95); opacity: 0.68; }
+    50% { transform: scale(1.12); opacity: 1; }
+  }
+
+  @keyframes mDropFloat {
+    0%, 100% { margin-top: 0; }
+    50% { margin-top: -10px; }
+  }
+
+  @keyframes mSonicRipple {
+    0% { transform: scale(0.75); opacity: 0.55; }
+    100% { transform: scale(1.68); opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .m-mercury-aura,
+    .m-mercury-blob,
+    .m-mercury-ring,
+    .m-mercury-orbit,
+    .m-mercury-drop,
+    .m-mercury-ripple {
+      animation: none !important;
+    }
   }
 
   .m-wave-title {
