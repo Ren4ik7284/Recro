@@ -320,9 +320,11 @@ export class App implements OnInit, OnDestroy {
     return albums.slice(0, 12);
   });
 
-  readonly homePopularArtists = computed(() => (this.homeData()?.popular_artists || []).slice(0, 10));
+  readonly homePopularArtists = computed(() => (this.homeData()?.popular_artists || []).slice(0, 12));
   readonly homeRuTopTracks = signal<Track[]>([]);
   readonly homeGlobalTopTracks = signal<Track[]>([]);
+  readonly homeViralTopTracks = signal<Track[]>([]);
+  readonly homeEditorsTopTracks = signal<Track[]>([]);
 
   cleanChartTitle(chartId: string, fallback: string): string {
     const ru = this.i18n.currentLang() === 'ru';
@@ -331,12 +333,16 @@ export class App implements OnInit, OnDestroy {
         return ru ? 'Мировой топ' : 'Global Top';
       case 'ru-top':
         return ru ? 'Топ: Россия и СНГ' : 'Top: RU & CIS';
+      case 'world-hits':
+        return ru ? 'Глобальный чарт' : 'World Hits';
+      case 'global-editors':
+        return ru ? 'Выбор редакции' : 'Editor Picks';
       case 'soundcloud-top':
         return ru ? 'Фонк и ремиксы' : 'Phonk & Remixes';
       case 'viral-trends':
         return ru ? 'Вирусные хиты' : 'Viral Hits';
       default:
-        return fallback.replace(/spotify|yandex|яндекс|soundcloud|tiktok|reels/gi, '').trim() || (ru ? 'Топ чарт' : 'Top Chart');
+        return fallback.replace(/spotify|yandex|яндекс|deezer|дизер|soundcloud|tiktok|reels/gi, '').trim() || (ru ? 'Топ чарт' : 'Top Chart');
     }
   }
 
@@ -1484,15 +1490,23 @@ export class App implements OnInit, OnDestroy {
     if (this.homeRuTopTracks().length > 0 && this.homeGlobalTopTracks().length > 0) return;
     this.isLoadingHomeTopTracks = true;
     try {
-      const [ruDetail, globalDetail] = await Promise.all([
+      const [ruDetail, globalDetail, viralDetail, editorsDetail] = await Promise.all([
         this.libraryService.getChartDetail('ru-top').catch(() => null),
         this.libraryService.getChartDetail('global-top').catch(() => null),
+        this.libraryService.getChartDetail('viral-trends').catch(() => null),
+        this.libraryService.getChartDetail('global-editors').catch(() => null),
       ]);
       if (ruDetail?.tracks?.length) {
         this.homeRuTopTracks.set(ruDetail.tracks.slice(0, 20));
       }
       if (globalDetail?.tracks?.length) {
         this.homeGlobalTopTracks.set(globalDetail.tracks.slice(0, 20));
+      }
+      if (viralDetail?.tracks?.length) {
+        this.homeViralTopTracks.set(viralDetail.tracks.slice(0, 16));
+      }
+      if (editorsDetail?.tracks?.length) {
+        this.homeEditorsTopTracks.set(editorsDetail.tracks.slice(0, 16));
       }
       this.cdr.markForCheck();
     } catch {

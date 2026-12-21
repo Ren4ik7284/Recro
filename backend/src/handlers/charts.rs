@@ -316,10 +316,152 @@ async fn fetch_tiktok_viral_chart(limit: usize, base_url: &str) -> Result<Vec<Se
     Ok(tracks)
 }
 
+async fn fetch_yandex_chart(region: &str, limit: usize, base_url: &str) -> Result<Vec<SearchTrack>, String> {
+    let url = format!("https://api.music.yandex.net/landing3/chart/{}", region);
+    let client = &*CHARTS_HTTP_CLIENT;
+
+    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Bad status: {}", resp.status()));
+    }
+
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let items = json["result"]["chart"]["tracks"]
+        .as_array()
+        .ok_or_else(|| "No tracks array".to_string())?;
+
+    let mut tracks = Vec::new();
+    for (idx, item) in items.iter().take(limit).enumerate() {
+        let tr = &item["track"];
+        let title = tr["title"].as_str().unwrap_or("").trim();
+        if title.is_empty() {
+            continue;
+        }
+        let artist = tr["artists"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|a| a["name"].as_str().map(|s| s.trim()))
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        if artist.is_empty() {
+            continue;
+        }
+
+        let raw_cover = tr["coverUri"]
+            .as_str()
+            .or_else(|| tr["albums"][0]["coverUri"].as_str())
+            .unwrap_or("");
+        let cover_url = if !raw_cover.is_empty() {
+            let full = format!("https://{}", raw_cover.replace("%%", "600x600"));
+            Some(format!("{}/api/cover?url={}", base_url, urlencoding::encode(&full)))
+        } else {
+            None
+        };
+
+        let duration = tr["durationMs"].as_f64().unwrap_or(0.0) / 1000.0;
+        let tid = tr["id"].as_str().map(|s| s.to_string()).unwrap_or_else(|| tr["id"].to_string());
+        let id = format!("chart-ym-{}-{}", region, tid);
+        let encoded_title = urlencoding::encode(title);
+        let encoded_artist = urlencoding::encode(&artist);
+        let audio_url = format!(
+            "{}/api/stream?title={}&artist={}&duration={}&id={}",
+            base_url, encoded_title, encoded_artist, duration as u32, id
+        );
+
+        tracks.push(SearchTrack {
+            id,
+            title: title.to_string(),
+            artist,
+            duration,
+            audio_url,
+            cover_url,
+            plays: Some((items.len().saturating_sub(idx)) as i64 * 1500),
+        });
+    }
+
+    if tracks.is_empty() {
+        return Err("Empty chart".to_string());
+    }
+    Ok(tracks)
+}
+
+async fn fetch_deezer_global_chart(limit: usize, base_url: &str) -> Result<Vec<SearchTrack>, String> {
+    let url = format!("https://api.deezer.com/chart/0/tracks?limit={}", limit.min(100));
+    let client = &*CHARTS_HTTP_CLIENT;
+
+    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Bad status: {}", resp.status()));
+    }
+
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let items = json["data"]
+        .as_array()
+        .ok_or_else(|| "No data array".to_string())?;
+
+    let mut tracks = Vec::new();
+    for (idx, item) in items.iter().enumerate() {
+        let title = item["title"].as_str().unwrap_or("").trim();
+        let artist = item["artist"]["name"].as_str().unwrap_or("").trim();
+        if title.is_empty() || artist.is_empty() {
+            continue;
+        }
+        let raw_cover = item["album"]["cover_xl"]
+            .as_str()
+            .or_else(|| item["album"]["cover_big"].as_str())
+            .or_else(|| item["album"]["cover_medium"].as_str())
+            .unwrap_or("");
+        let cover_url = if !raw_cover.is_empty() {
+            Some(format!("{}/api/cover?url={}", base_url, urlencoding::encode(raw_cover)))
+        } else {
+            None
+        };
+        let duration = item["duration"].as_f64().unwrap_or(0.0);
+        let tid = item["id"].to_string();
+        let id = format!("chart-dz-{}", tid);
+        let encoded_title = urlencoding::encode(title);
+        let encoded_artist = urlencoding::encode(artist);
+        let audio_url = format!(
+            "{}/api/stream?title={}&artist={}&duration={}&id={}",
+            base_url, encoded_title, encoded_artist, duration as u32, id
+        );
+
+        tracks.push(SearchTrack {
+            id,
+            title: title.to_string(),
+            artist: artist.to_string(),
+            duration,
+            audio_url,
+            cover_url,
+            plays: Some((items.len().saturating_sub(idx)) as i64 * 1200),
+        });
+    }
+
+    if tracks.is_empty() {
+        return Err("Empty chart".to_string());
+    }
+    Ok(tracks)
+}
+
 async fn fetch_chart_tracks(chart_id: &str, base_url: &str) -> Result<Vec<SearchTrack>, String> {
     match chart_id {
         "global-top" => fetch_apple_music_rss("us", 100, base_url).await,
-        "ru-top" => fetch_apple_music_rss("ru", 100, base_url).await,
+        "ru-top" => match fetch_yandex_chart("russia", 100, base_url).await {
+            Ok(t) if !t.is_empty() => Ok(t),
+            _ => fetch_apple_music_rss("ru", 100, base_url).await,
+        },
+        "world-hits" => match fetch_yandex_chart("world", 100, base_url).await {
+            Ok(t) if !t.is_empty() => Ok(t),
+            _ => fetch_deezer_global_chart(50, base_url).await,
+        },
+        "global-editors" => match fetch_deezer_global_chart(50, base_url).await {
+            Ok(t) if !t.is_empty() => Ok(t),
+            _ => fetch_apple_music_rss("gb", 50, base_url).await,
+        },
         "soundcloud-top" => fetch_soundcloud_chart(50, base_url).await,
         "viral-trends" => fetch_tiktok_viral_chart(50, base_url).await,
         _ => Err("Unknown chart id".to_string()),
@@ -402,10 +544,12 @@ pub async fn get_or_update_chart(chart_id: &str) -> Option<ChartDetail> {
 
 fn build_chart_detail(chart_id: &str, tracks: Vec<SearchTrack>) -> ChartDetail {
     let (title, subtitle) = match chart_id {
-        "global-top" => ("Spotify Global Top 100", "Главные мировые хиты стримингов"),
-        "ru-top" => ("Топ-100: Россия и СНГ", "100 самых популярных треков региона"),
-        "soundcloud-top" => ("SoundCloud Тренды & Phonk", "Вирусные треки, фонк и ремиксы с SoundCloud"),
-        "viral-trends" => ("Тренды TikTok & Reels", "Вирусные композиции и мировые тренды"),
+        "global-top" => ("Мировой топ-100", "Главные мировые хиты прямо сейчас"),
+        "ru-top" => ("Топ-100: Россия и СНГ", "Самые прослушиваемые треки региона"),
+        "world-hits" => ("Глобальный чарт", "Популярные треки со всего мира"),
+        "global-editors" => ("Выбор редакции", "Актуальные хиты и свежие релизы"),
+        "soundcloud-top" => ("Фонк и ремиксы", "Энергичные ремиксы, фонк и электроника"),
+        "viral-trends" => ("Вирусные хиты", "Треки, которые сейчас на репите"),
         _ => ("Чарт", "Популярные треки"),
     };
 
@@ -424,7 +568,7 @@ fn build_chart_detail(chart_id: &str, tracks: Vec<SearchTrack>) -> ChartDetail {
 pub async fn list_charts(
     State(_state): State<AppState>,
 ) -> Result<Json<Vec<ChartSummary>>, StatusCode> {
-    let chart_ids = ["global-top", "ru-top", "soundcloud-top", "viral-trends"];
+    let chart_ids = ["ru-top", "global-top", "world-hits", "global-editors", "viral-trends", "soundcloud-top"];
     let mut summaries = Vec::new();
 
     for cid in chart_ids {
@@ -439,10 +583,12 @@ pub async fn list_charts(
             });
         } else {
             let (title, subtitle) = match cid {
-                "global-top" => ("Spotify Global Top 100", "Главные мировые хиты стримингов"),
-                "ru-top" => ("Топ-100: Россия и СНГ", "100 самых популярных треков региона"),
-                "soundcloud-top" => ("SoundCloud Тренды & Phonk", "Вирусные треки, фонк и ремиксы с SoundCloud"),
-                "viral-trends" => ("Тренды TikTok & Reels", "Вирусные композиции и мировые тренды"),
+                "global-top" => ("Мировой топ-100", "Главные мировые хиты прямо сейчас"),
+                "ru-top" => ("Топ-100: Россия и СНГ", "Самые прослушиваемые треки региона"),
+                "world-hits" => ("Глобальный чарт", "Популярные треки со всего мира"),
+                "global-editors" => ("Выбор редакции", "Актуальные хиты и свежие релизы"),
+                "soundcloud-top" => ("Фонк и ремиксы", "Энергичные ремиксы, фонк и электроника"),
+                "viral-trends" => ("Вирусные хиты", "Треки, которые сейчас на репите"),
                 _ => ("Чарт", "Популярные треки"),
             };
             summaries.push(ChartSummary {
@@ -623,12 +769,14 @@ pub async fn get_home_explore(
 
     // Fetch all explore sections concurrently with a bounded deadline so blocked upstream
     // sources never stall cold-start responses past the browser timeout
-    let (global_res, ru_res, sc_res, viral_res, albums_res, artists_res) = tokio::time::timeout(
+    let (ru_res, global_res, world_res, editors_res, sc_res, viral_res, albums_res, artists_res) = tokio::time::timeout(
         Duration::from_secs(6),
         async {
             tokio::join!(
-                get_or_update_chart("global-top"),
                 get_or_update_chart("ru-top"),
+                get_or_update_chart("global-top"),
+                get_or_update_chart("world-hits"),
+                get_or_update_chart("global-editors"),
                 get_or_update_chart("soundcloud-top"),
                 get_or_update_chart("viral-trends"),
                 get_or_update_popular_albums(&base_url),
@@ -637,24 +785,30 @@ pub async fn get_home_explore(
         },
     )
     .await
-    .unwrap_or_else(|_| (None, None, None, None, Vec::new(), Vec::new()));
+    .unwrap_or_else(|_| (None, None, None, None, None, None, Vec::new(), Vec::new()));
 
     let mut popular_tracks = Vec::new();
-    if let Some(ref c) = global_res {
-        popular_tracks.extend(c.tracks.iter().take(14).cloned());
-    }
     if let Some(ref c) = ru_res {
-        popular_tracks.extend(c.tracks.iter().take(5).cloned());
+        popular_tracks.extend(c.tracks.iter().take(10).cloned());
+    }
+    if let Some(ref c) = global_res {
+        popular_tracks.extend(c.tracks.iter().take(10).cloned());
+    }
+    if let Some(ref c) = world_res {
+        popular_tracks.extend(c.tracks.iter().take(6).cloned());
+    }
+    if let Some(ref c) = editors_res {
+        popular_tracks.extend(c.tracks.iter().take(6).cloned());
     }
     if let Some(ref c) = sc_res {
-        popular_tracks.extend(c.tracks.iter().take(5).cloned());
+        popular_tracks.extend(c.tracks.iter().take(4).cloned());
     }
 
     let mut popular_artists = artists_res;
-    popular_artists.truncate(10);
+    popular_artists.truncate(12);
 
     let mut charts = Vec::new();
-    for detail_opt in [global_res, ru_res, sc_res, viral_res] {
+    for detail_opt in [ru_res, global_res, world_res, editors_res, viral_res, sc_res] {
         if let Some(detail) = detail_opt {
             charts.push(ChartSummary {
                 id: detail.id,
@@ -682,7 +836,7 @@ pub fn spawn_charts_background_refresher() {
 
         loop {
             let base_url = get_base_url();
-            let chart_ids = ["global-top", "ru-top", "soundcloud-top", "viral-trends"];
+            let chart_ids = ["ru-top", "global-top", "world-hits", "global-editors", "viral-trends", "soundcloud-top"];
 
             for cid in chart_ids {
                 if let Ok(tracks) = fetch_chart_tracks(cid, &base_url).await {

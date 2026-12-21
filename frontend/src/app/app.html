@@ -1090,6 +1090,70 @@
                   </section>
                 }
 
+                @if (homeViralTopTracks().length > 0 || homeEditorsTopTracks().length > 0) {
+                  <section class="m-dual-charts-grid">
+                    @if (homeViralTopTracks().length > 0) {
+                      <div class="m-chart-panel">
+                        <div class="m-section-row-head">
+                          <h2 class="m-section-left-title">{{ i18n.currentLang() === 'ru' ? 'Вирусные хиты' : 'Viral Hits' }}</h2>
+                          <button type="button" class="m-see-all" (click)="openChart('viral-trends')">{{ i18n.currentLang() === 'ru' ? 'Весь топ' : 'Full chart' }}</button>
+                        </div>
+                        <div class="m-chart-panel-list">
+                          @for (track of homeViralTopTracks().slice(0, 10); track track.id; let i = $index) {
+                            <button type="button" class="m-chart-track-row" [class.playing]="audioService.currentTrack()?.id === track.id" (click)="playTrackFromList(track, homeViralTopTracks(), i)">
+                              <span class="m-chart-rank font-mono">{{ i + 1 }}</span>
+                              <div class="m-recent-thumb">
+                                @if (track.coverUrl) {
+                                  <img [src]="formatCover(track.coverUrl, track.title, track.artist, 120)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
+                                } @else {
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                                }
+                              </div>
+                              <div class="m-recent-meta">
+                                <span class="m-recent-title notranslate" translate="no">{{ track.title }}</span>
+                                <span class="m-recent-sub notranslate" translate="no">{{ track.artist }}</span>
+                              </div>
+                              <span class="m-recent-play" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                              </span>
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    }
+
+                    @if (homeEditorsTopTracks().length > 0) {
+                      <div class="m-chart-panel">
+                        <div class="m-section-row-head">
+                          <h2 class="m-section-left-title">{{ i18n.currentLang() === 'ru' ? 'Выбор редакции' : 'Editor Picks' }}</h2>
+                          <button type="button" class="m-see-all" (click)="openChart('global-editors')">{{ i18n.currentLang() === 'ru' ? 'Весь топ' : 'Full chart' }}</button>
+                        </div>
+                        <div class="m-chart-panel-list">
+                          @for (track of homeEditorsTopTracks().slice(0, 10); track track.id; let i = $index) {
+                            <button type="button" class="m-chart-track-row" [class.playing]="audioService.currentTrack()?.id === track.id" (click)="playTrackFromList(track, homeEditorsTopTracks(), i)">
+                              <span class="m-chart-rank font-mono">{{ i + 1 }}</span>
+                              <div class="m-recent-thumb">
+                                @if (track.coverUrl) {
+                                  <img [src]="formatCover(track.coverUrl, track.title, track.artist, 120)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
+                                } @else {
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                                }
+                              </div>
+                              <div class="m-recent-meta">
+                                <span class="m-recent-title notranslate" translate="no">{{ track.title }}</span>
+                                <span class="m-recent-sub notranslate" translate="no">{{ track.artist }}</span>
+                              </div>
+                              <span class="m-recent-play" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                              </span>
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </section>
+                }
+
                 @if (homePopularArtists().length > 0) {
                   <section class="m-music-block">
                     <div class="m-section-row-head">
