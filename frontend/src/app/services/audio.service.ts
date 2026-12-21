@@ -560,6 +560,12 @@ export class AudioService implements OnDestroy {
       return;
     }
 
+    // Never attach a WebAudio MediaElementSource to a non-CORS (opaque) stream,
+    // as the Web Audio spec outputs silence for cross-origin media without CORS.
+    if (this.audio?.src && !this.canUseCrossOrigin(this.audio.src)) {
+      return;
+    }
+
     try {
       const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtxClass) return;
@@ -905,6 +911,12 @@ export class AudioService implements OnDestroy {
 
     let stallTimer: any = null;
     let lastProgressTime = Date.now();
+    audioSig.addEventListener('abort', () => {
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    }, { once: true });
 
     const onStall = () => {
       if (!this.isPlaying() || this.isHandlingEnd || this.isSwitchingTrack) return;
@@ -1357,8 +1369,10 @@ export class AudioService implements OnDestroy {
         return;
       }
       const delayMs = Math.min(3000, 400 * Math.pow(2, this.consecutiveErrorCount - 1));
+      const reqId = this.currentPlayRequestId;
       console.warn(`[AudioService] Live stream error/interrupted, reconnecting in ${delayMs}ms (attempt ${this.consecutiveErrorCount}/3)`);
       this.errorTimeoutId = setTimeout(() => {
+        if (reqId !== this.currentPlayRequestId) return;
         const current = this.currentTrack();
         if (current && this.isLiveStream()) {
           this.playTrack(current, this.queue(), false, this.queueIndex());
@@ -1833,8 +1847,8 @@ export class AudioService implements OnDestroy {
     if (playPromise && typeof playPromise.then === 'function') {
       playPromise
         .then(() => {
-          this.isSwitchingTrack = false;
           if (playRequestId !== this.currentPlayRequestId) return;
+          this.isSwitchingTrack = false;
           this.isPlaying.set(true);
           this.updateMediaSessionPlaybackState('playing');
           this.updateMediaSessionMetadata(track);
@@ -1846,12 +1860,12 @@ export class AudioService implements OnDestroy {
           }
         })
         .catch(async (err) => {
-        this.clearStartupWatchdog();
-        this.isSwitchingTrack = false;
         // If this request was superseded by a newer track, do absolutely nothing
         if (playRequestId !== this.currentPlayRequestId) {
           return;
         }
+        this.clearStartupWatchdog();
+        this.isSwitchingTrack = false;
         // Interrupted by rapid navigation or browser load: do NOT set isPlaying(false)
         if (err && (err.name === 'AbortError' || err.code === 20)) {
           return;
@@ -2055,6 +2069,7 @@ export class AudioService implements OnDestroy {
 
     const wasPlaying = this.isPlaying();
     const seekReqId = ++this.currentPlayRequestId;
+    this.isSwitchingTrack = true;
     this.audio.src = newUrl;
     try {
       this.audio.load();
@@ -2065,12 +2080,14 @@ export class AudioService implements OnDestroy {
         .play()
         .then(() => {
           if (seekReqId !== this.currentPlayRequestId) return;
+          this.isSwitchingTrack = false;
           this.isPlaying.set(true);
           this.updateMediaSessionPlaybackState('playing');
           this.updateMediaSessionPosition();
         })
         .catch((err) => {
           if (seekReqId !== this.currentPlayRequestId) return;
+          this.isSwitchingTrack = false;
           if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
             this.isPlaying.set(false);
             this.updateMediaSessionPlaybackState('paused');
@@ -2079,6 +2096,7 @@ export class AudioService implements OnDestroy {
           this.handlePlaybackFailure('seek_play_error');
         });
     } else {
+      this.isSwitchingTrack = false;
       this.isPlaying.set(false);
       this.updateMediaSessionPlaybackState('paused');
       this.updateMediaSessionPosition();
@@ -2208,6 +2226,8 @@ export class AudioService implements OnDestroy {
       return;
     }
 
+    const navId = ++this.currentNavRequestId;
+    this.isSwitchingTrack = true;
     try {
       const q = this.queue();
       if (q.length === 0) return;
@@ -2223,7 +2243,9 @@ export class AudioService implements OnDestroy {
         await this.playTrack(targetTrack, undefined, this.recService.isMixActive(), prevIdx);
       }
     } finally {
-      this.isSwitchingTrack = false;
+      if (navId === this.currentNavRequestId) {
+        this.isSwitchingTrack = false;
+      }
     }
   }
 
@@ -2352,6 +2374,9 @@ export class AudioService implements OnDestroy {
 
   addToQueue(track: Track) {
     this.queue.update((q) => [...q, track]);
+    if (this.isShuffle() && this.originalQueue.length > 0) {
+      this.originalQueue = [...this.originalQueue, track];
+    }
     if (!this.currentTrack()) {
       this.playTrack(track);
     }
@@ -2361,9 +2386,18 @@ export class AudioService implements OnDestroy {
     const curIdx = this.queueIndex();
     const currentQ = this.queue();
     if (curIdx >= 0 && curIdx < currentQ.length) {
+      const curTrack = currentQ[curIdx];
       const nextQ = [...currentQ];
       nextQ.splice(curIdx + 1, 0, track);
       this.queue.set(nextQ);
+      if (this.isShuffle() && this.originalQueue.length > 0) {
+        const origIdx = curTrack ? this.originalQueue.findIndex((t) => t.id === curTrack.id) : -1;
+        if (origIdx >= 0) {
+          this.originalQueue.splice(origIdx + 1, 0, track);
+        } else {
+          this.originalQueue.push(track);
+        }
+      }
     } else {
       this.addToQueue(track);
     }
@@ -2371,8 +2405,15 @@ export class AudioService implements OnDestroy {
 
   removeFromQueue(index: number) {
     const curIdx = this.queueIndex();
+    const removedTrack = this.queue()[index];
     const isRemovingCurrent = (index === curIdx);
     this.queue.update((q) => q.filter((_, i) => i !== index));
+    if (this.isShuffle() && this.originalQueue.length > 0 && removedTrack) {
+      const origIdx = this.originalQueue.findIndex((t) => t.id === removedTrack.id);
+      if (origIdx >= 0) {
+        this.originalQueue.splice(origIdx, 1);
+      }
+    }
 
     if (isRemovingCurrent) {
       const updatedQ = this.queue();

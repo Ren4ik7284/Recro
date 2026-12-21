@@ -274,9 +274,8 @@ export class AuthService {
       } else if (res.status === 401) {
         const hadSession = Boolean(this.token() || this.currentUser());
         if (hadSession) {
-          console.warn('[AuthService] /api/auth/me returned 401, clearing expired session.');
+          console.warn('[AuthService] /api/auth/me returned 401 on node, preserving local session.');
         }
-        this.clearSession(false);
       }
     } catch {}
   }
@@ -520,8 +519,7 @@ export class AuthService {
           } catch {}
           return true;
         } else if (res.status === 401) {
-          console.warn('[AuthService] /api/auth/profile returned 401, clearing expired session.');
-          this.clearSession();
+          console.warn('[AuthService] /api/auth/profile returned 401 on node, preserving local session.');
           return false;
         }
       } catch {}

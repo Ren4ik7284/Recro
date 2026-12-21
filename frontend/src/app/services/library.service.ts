@@ -2704,22 +2704,127 @@ export class LibraryService implements OnDestroy {
     return `signal_history_${this.storageUserId}`;
   }
 
-  getLocalHistory(): HistoryItem[] {
-    if (typeof localStorage === 'undefined') return [];
-    try {
-      const saved = localStorage.getItem(this.STORAGE_KEY_HISTORY);
-      if (saved) {
-        return JSON.parse(saved);
+  private historyCache = new Map<string, HistoryItem[]>();
+  private historyDbPromise: Promise<IDBDatabase | null> | null = null;
+
+  private openHistoryDb(): Promise<IDBDatabase | null> {
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (!this.historyDbPromise) {
+      this.historyDbPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open('recro_history_db', 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('history')) {
+              db.createObjectStore('history');
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+    return this.historyDbPromise;
+  }
+
+  private async readHistoryFromIdb(key: string): Promise<HistoryItem[] | null> {
+    const db = await this.openHistoryDb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('history', 'readonly');
+        const req = tx.objectStore('history').get(key);
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
       }
-    } catch {}
+    });
+  }
+
+  private async writeHistoryToIdb(key: string, list: HistoryItem[]): Promise<void> {
+    const db = await this.openHistoryDb();
+    if (!db) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('history', 'readwrite');
+        tx.objectStore('history').put(list.slice(0, 1000), key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  private async deleteHistoryFromIdb(key: string): Promise<void> {
+    const db = await this.openHistoryDb();
+    if (!db) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('history', 'readwrite');
+        tx.objectStore('history').delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  private async loadLocalHistoryAsync(): Promise<HistoryItem[]> {
+    const key = this.STORAGE_KEY_HISTORY;
+    const cached = this.historyCache.get(key);
+    if (cached) return cached;
+
+    const fromIdb = await this.readHistoryFromIdb(key);
+    if (fromIdb && fromIdb.length > 0) {
+      this.historyCache.set(key, fromIdb);
+      return fromIdb;
+    }
+
+    // One-time migration from legacy localStorage
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(key);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            this.historyCache.set(key, parsed);
+            await this.writeHistoryToIdb(key, parsed);
+            localStorage.removeItem(key);
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+
+    this.historyCache.set(key, []);
+    return [];
+  }
+
+  getLocalHistory(): HistoryItem[] {
+    const key = this.STORAGE_KEY_HISTORY;
+    const cached = this.historyCache.get(key);
+    if (cached) return cached;
+    // Trigger async hydration for subsequent calls
+    void this.loadLocalHistoryAsync();
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(key);
+        if (saved) return JSON.parse(saved);
+      } catch {}
+    }
     return [];
   }
 
   private saveLocalHistory(list: HistoryItem[]) {
-    if (typeof localStorage === 'undefined') return;
-    try {
-      localStorage.setItem(this.STORAGE_KEY_HISTORY, JSON.stringify(list.slice(0, 500)));
-    } catch {}
+    const trimmed = list.slice(0, 1000);
+    const key = this.STORAGE_KEY_HISTORY;
+    this.historyCache.set(key, trimmed);
+    void this.writeHistoryToIdb(key, trimmed);
   }
 
   async recordHistoryPlay(track: Track) {
@@ -2736,8 +2841,8 @@ export class LibraryService implements OnDestroy {
       played_at: nowSec,
     };
 
-    // 1. Всегда надежно сохраняем в локальную историю устройства
-    const currentList = this.getLocalHistory();
+    // 1. Всегда надежно сохраняем в локальную историю устройства (IndexedDB)
+    const currentList = await this.loadLocalHistoryAsync();
     // Исключаем дубликаты за последние 3 секунды (защита от дребезга)
     const filtered = currentList.filter(
       (item) => !(item.track_id === track.id && Math.abs(item.played_at - nowSec) < 3)
@@ -2770,7 +2875,7 @@ export class LibraryService implements OnDestroy {
   }
 
   async getHistory(): Promise<HistoryItem[]> {
-    const local = this.getLocalHistory();
+    const local = await this.loadLocalHistoryAsync();
     if (!this.isBackendOnline() || !this.authService.isAuthenticated()) {
       return local;
     }
@@ -2799,9 +2904,12 @@ export class LibraryService implements OnDestroy {
   }
 
   async clearHistory(): Promise<boolean> {
+    const key = this.STORAGE_KEY_HISTORY;
+    this.historyCache.delete(key);
+    await this.deleteHistoryFromIdb(key);
     if (typeof localStorage !== 'undefined') {
       try {
-        localStorage.removeItem(this.STORAGE_KEY_HISTORY);
+        localStorage.removeItem(key);
       } catch {}
     }
     if (this.isBackendOnline() && this.authService.isAuthenticated()) {

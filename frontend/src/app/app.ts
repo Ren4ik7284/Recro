@@ -339,6 +339,12 @@ export class App implements OnInit, OnDestroy {
     return this.audioService.progressPercent();
   });
   private toastTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  private pendingTimeouts: ReturnType<typeof setTimeout>[] = [];
+  private scrubResetEffect = effect(() => {
+    this.audioService.currentTrack();
+    this.isMobilePlayerExpanded();
+    this.isScrubbing.set(false);
+  });
 
   onScrubStart() {
     this.isScrubbing.set(true);
@@ -368,22 +374,25 @@ export class App implements OnInit, OnDestroy {
 
   dismissInitialLoading(delayMs: number = 80) {
     if (this.isInitialLoadingFading() || !this.isInitialLoading()) return;
-    setTimeout(() => {
+    const t1 = setTimeout(() => {
       if (!this.isInitialLoading()) return;
       this.isInitialLoadingFading.set(true);
-      setTimeout(() => {
+      const t2 = setTimeout(() => {
         this.isInitialLoading.set(false);
       }, 420);
+      this.pendingTimeouts.push(t2);
     }, delayMs);
+    this.pendingTimeouts.push(t1);
   }
 
   ngOnInit() {
     // Гарантированное снятие сплэш-экрана по таймауту безопасности (400мс)
-    setTimeout(() => {
+    const initTimer = setTimeout(() => {
       if (this.isInitialLoading()) {
         this.dismissInitialLoading(0);
       }
     }, 400);
+    this.pendingTimeouts.push(initTimer);
 
     const cachedHome = this.libraryService.getCachedHomeExplore();
     if (cachedHome) {
@@ -515,6 +524,10 @@ export class App implements OnInit, OnDestroy {
       clearTimeout(this.toastTimeoutId);
       this.toastTimeoutId = null;
     }
+    for (const id of this.pendingTimeouts) {
+      clearTimeout(id);
+    }
+    this.pendingTimeouts = [];
   }
 
   onCoverError(event: Event, target?: { title?: string; artist?: string } | Track | null) {
@@ -824,6 +837,9 @@ export class App implements OnInit, OnDestroy {
 
   onQueueTouchMove(event: TouchEvent) {
     if (this.touchStartIndex === null) return;
+    if (event.cancelable) {
+      event.preventDefault();
+    }
     const touch = event.touches[0];
     const targetEl = document.elementFromPoint(touch.clientX, touch.clientY);
     if (!targetEl) return;
@@ -849,8 +865,18 @@ export class App implements OnInit, OnDestroy {
 
   @HostListener('window:keydown', ['$event'])
   handleKeyboardEvent(event: KeyboardEvent) {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
     const target = event.target as HTMLElement;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.tagName === 'BUTTON' ||
+        target.isContentEditable)
+    ) {
       return;
     }
 
@@ -2030,9 +2056,10 @@ export class App implements OnInit, OnDestroy {
     this.draggedTrackId.set(null);
     this.dragOverTrackId.set(null);
     this.dragOverPosition.set(null);
-    setTimeout(() => {
+    const dragTimer = setTimeout(() => {
       this.isDraggingTrack.set(false);
     }, 80);
+    this.pendingTimeouts.push(dragTimer);
   }
 
   toggleTrackInPlaylist(playlist: Playlist, track: Track) {
