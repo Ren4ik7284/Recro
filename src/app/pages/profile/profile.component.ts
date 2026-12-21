@@ -42,6 +42,47 @@ import { PlayerService } from '../../services/player.service';
           </div>
           <span class="badge">HQ</span>
         </div>
+        <div class="setting-item" (click)="player.dataSaverEnabled.set(!player.dataSaverEnabled())">
+          <div>
+            <div class="setting-title">Экономия трафика</div>
+            <div class="setting-desc">Снижает битрейт в мобильной сети</div>
+          </div>
+          <div class="toggle" [class.on]="player.dataSaverEnabled()">
+            <div class="toggle-knob"></div>
+          </div>
+        </div>
+        <div class="setting-item" (click)="player.normalizeVolume.set(!player.normalizeVolume())">
+          <div>
+            <div class="setting-title">Нормализация громкости</div>
+            <div class="setting-desc">Единый уровень звука для всех треков</div>
+          </div>
+          <div class="toggle" [class.on]="player.normalizeVolume()">
+            <div class="toggle-knob"></div>
+          </div>
+        </div>
+        <div class="setting-item" (click)="player.autoplayEnabled.set(!player.autoplayEnabled())">
+          <div>
+            <div class="setting-title">Автовоспроизведение</div>
+            <div class="setting-desc">Похожие треки после окончания очереди</div>
+          </div>
+          <div class="toggle" [class.on]="player.autoplayEnabled()">
+            <div class="toggle-knob"></div>
+          </div>
+        </div>
+        <div class="setting-item crossfade-item">
+          <div class="crossfade-header">
+            <div class="setting-title">Плавный переход (Crossfade)</div>
+            <span class="crossfade-val">{{ player.crossfadeSeconds() }} сек</span>
+          </div>
+          <input
+            type="range"
+            class="crossfade-slider"
+            min="0"
+            max="12"
+            [value]="player.crossfadeSeconds()"
+            (input)="onCrossfade($event)"
+          />
+        </div>
       </div>
 
       <div class="recent-section">
@@ -222,8 +263,38 @@ import { PlayerService } from '../../services/player.service';
       font-size: 12px;
       color: #8e8e93;
     }
+
+    .crossfade-item {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      cursor: default;
+    }
+
+    .crossfade-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .crossfade-val {
+      font-size: 12px;
+      color: #4b7bec;
+      font-weight: 700;
+    }
+
+    .crossfade-slider {
+      width: 100%;
+      accent-color: #4b7bec;
+      cursor: pointer;
+    }
   `],
 })
 export class ProfileComponent {
   readonly player = inject(PlayerService);
+
+  onCrossfade(event: Event): void {
+    const target = event.target as HTMLInputElement;
+    this.player.crossfadeSeconds.set(Number(target.value));
+  }
 }

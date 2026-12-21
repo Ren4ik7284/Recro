@@ -10,6 +10,10 @@ export class PlayerService implements OnDestroy {
   readonly isPlayerOpen = signal(false);
   readonly isLyricsOpen = signal(false);
   readonly animatedBgEnabled = signal(true);
+  readonly dataSaverEnabled = signal(false);
+  readonly normalizeVolume = signal(true);
+  readonly autoplayEnabled = signal(true);
+  readonly crossfadeSeconds = signal(4);
 
   readonly tracks = signal<Track[]>([
     {
