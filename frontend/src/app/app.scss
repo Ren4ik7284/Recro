@@ -8572,8 +8572,39 @@ app-header-bar {
 
   /* Home Shell */
   .m-home-shell {
-    display: block;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100%;
+    min-width: 0;
     color: #ffffff;
+    box-sizing: border-box;
+  }
+
+  .m-home-shell > section {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .m-apk-download-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #f4f4f5;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+
+    &:active {
+      background: rgba(255, 255, 255, 0.16);
+      transform: scale(0.97);
+    }
   }
 
   .m-wave-hero {
@@ -9051,8 +9082,12 @@ app-header-bar {
 
   /* Mobile Library (Frame 3) */
   .m-library-shell {
-    display: block;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100%;
+    min-width: 0;
     color: #ffffff;
+    box-sizing: border-box;
   }
 
   .m-library-bar {

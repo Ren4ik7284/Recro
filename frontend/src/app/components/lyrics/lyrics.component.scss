@@ -1919,11 +1919,12 @@
   }
 
   .m-lyrics-footer {
-    display: flex;
-    flex-direction: column;
+    display: flex !important;
+    flex-direction: column !important;
     gap: 10px;
     padding-top: 14px;
     flex-shrink: 0;
+    width: 100%;
   }
 
   .m-lyrics-progress-label {

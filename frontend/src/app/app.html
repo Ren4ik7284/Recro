@@ -940,12 +940,20 @@
                 </div>
 
                 <div class="m-wave-track-pill" (click)="audioService.currentTrack() ? expandMobilePlayer() : toggleSmartMix(recService.currentMood())">
-                  <button type="button" class="m-pill-icon" (click)="$event.stopPropagation(); dislikeCurrentTrack()" [title]="i18n.t('player.dislike')">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <circle cx="12" cy="12" r="9"/>
-                      <line x1="6" y1="6" x2="18" y2="18"/>
-                    </svg>
-                  </button>
+                  @if (audioService.currentTrack()) {
+                    <button type="button" class="m-pill-icon" (click)="$event.stopPropagation(); dislikeCurrentTrack()" [title]="i18n.t('player.dislike')">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="9"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                      </svg>
+                    </button>
+                  } @else {
+                    <span class="m-pill-icon" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M2 10v4M6 7v10M10 4v16M14 8v8M18 5v14M22 10v4"/>
+                      </svg>
+                    </span>
+                  }
                   <span class="m-pill-text notranslate" translate="no">
                     @if (audioService.currentTrack(); as cur) {
                       {{ cur.artist }} - {{ cur.title }}
@@ -965,6 +973,15 @@
                 <p class="m-wave-tagline">
                   {{ i18n.currentLang() === 'ru' ? 'Один из лучших музыкальных плееров • Recro Media' : 'Smart streaming & discovery • Recro Media' }}
                 </p>
+
+                <a class="m-apk-download-pill" href="/recro.apk" download="recro.apk">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="7 10 12 15 17 10"/>
+                    <line x1="12" y1="15" x2="12" y2="3"/>
+                  </svg>
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Скачать Android APK' : 'Download Android APK' }}</span>
+                </a>
               </section>
 
               <section class="m-quick-grid">
