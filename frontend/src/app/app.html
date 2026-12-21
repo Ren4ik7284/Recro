@@ -908,32 +908,23 @@
             <!-- Segment: ВСЁ (Frame 1) -->
             @if (mobileHomeSegment() === 'all') {
               <section class="m-wave-hero" [class.is-playing]="recService.isMixActive() && audioService.isPlaying()">
-                <!-- Signature Recro Liquid Mercury Sonic Core -->
-                <div class="m-mercury-stage" aria-hidden="true">
-                  <div class="m-mercury-aura"></div>
-                  <div class="m-mercury-blob m-blob-outer"></div>
-                  <div class="m-mercury-blob m-blob-inner"></div>
-                  <div class="m-mercury-ring"></div>
-                  <div class="m-mercury-orbit">
-                    <span class="m-mercury-drop m-drop-1"></span>
-                    <span class="m-mercury-drop m-drop-2"></span>
-                    <span class="m-mercury-drop m-drop-3"></span>
-                  </div>
-                  <div class="m-mercury-ripple m-ripple-1"></div>
-                  <div class="m-mercury-ripple m-ripple-2"></div>
-                </div>
+                <!-- Signature Recro 7D Dual 3D Sphere (BPM & playback speed synced) -->
+                <app-wave-sphere
+                  [isPlaying]="recService.isMixActive() && audioService.isPlaying()"
+                  [burstToken]="waveBurstToken()"
+                ></app-wave-sphere>
 
                 <h1 class="m-wave-title">{{ i18n.t('wave.title') }}</h1>
 
                 <div class="m-wave-controls">
-                  <button type="button" class="m-wave-side-btn" (click)="audioService.prev()" [title]="i18n.t('player.prev')">
+                  <button type="button" class="m-wave-side-btn" (click)="audioService.prev(); waveBurstToken.set(waveBurstToken() + 1)" [title]="i18n.t('player.prev')">
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                       <polygon points="19 20 9 12 19 4 19 20"/>
                       <rect x="5" y="5" width="2.5" height="14" rx="1"/>
                     </svg>
                   </button>
 
-                  <button type="button" class="m-wave-play-btn" (click)="recService.isMixActive() ? audioService.togglePlay() : toggleSmartMix(recService.currentMood())" [title]="i18n.t('wave.start')">
+                  <button type="button" class="m-wave-play-btn" (click)="waveBurstToken.set(waveBurstToken() + 1); recService.isMixActive() ? audioService.togglePlay() : toggleSmartMix(recService.currentMood())" [title]="i18n.t('wave.start')">
                     @if (recService.isMixActive() && audioService.isPlaying()) {
                       <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
                         <rect width="4.5" height="16" x="6" y="4" rx="1.2"/>
@@ -946,7 +937,7 @@
                     }
                   </button>
 
-                  <button type="button" class="m-wave-side-btn" (click)="audioService.next()" [title]="i18n.t('player.next')">
+                  <button type="button" class="m-wave-side-btn" (click)="audioService.next(); waveBurstToken.set(waveBurstToken() + 1)" [title]="i18n.t('player.next')">
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                       <polygon points="5 4 15 12 5 20 5 4"/>
                       <rect x="16.5" y="5" width="2.5" height="14" rx="1"/>
@@ -988,15 +979,6 @@
                 <p class="m-wave-tagline">
                   {{ i18n.currentLang() === 'ru' ? 'Один из лучших музыкальных плееров • Recro Media' : 'Smart streaming & discovery • Recro Media' }}
                 </p>
-
-                <a class="m-apk-download-pill" href="/recro.apk" download="recro.apk">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <polyline points="7 10 12 15 17 10"/>
-                    <line x1="12" y1="15" x2="12" y2="3"/>
-                  </svg>
-                  <span>{{ i18n.currentLang() === 'ru' ? 'Скачать Android APK' : 'Download Android APK' }}</span>
-                </a>
               </section>
 
               <section class="m-quick-grid">
@@ -1559,6 +1541,17 @@
                 }
               </div>
             }
+
+            <div class="m-library-apk-wrap">
+              <a class="m-apk-download-pill" href="/recro.apk" download="recro.apk">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                <span>{{ i18n.currentLang() === 'ru' ? 'Скачать Android APK' : 'Download Android APK' }}</span>
+              </a>
+            </div>
           </div>
         }
 

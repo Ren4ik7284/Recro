@@ -41,6 +41,7 @@ import { PipService } from './services/pip.service';
 import { LiveBackgroundService } from './services/live-background.service';
 import { LiveBackgroundComponent } from './components/live-background/live-background.component';
 import { LiveBackgroundSettingsComponent } from './components/live-background-settings/live-background-settings.component';
+import { WaveSphereComponent } from './components/wave-sphere/wave-sphere.component';
 
 declare global {
   interface Window {
@@ -63,6 +64,7 @@ declare global {
     ProfileComponent,
     FloatingMiniPlayerComponent,
     LiveBackgroundComponent,
+    WaveSphereComponent,
     LiveBackgroundSettingsComponent,
     SleepTimerModalComponent,
   ],
@@ -272,6 +274,7 @@ export class App implements OnInit, OnDestroy {
   readonly isMobilePlayerExpanded = signal<boolean>(false);
   readonly isMobilePlaylistsOpen = signal<boolean>(false);
   readonly isMobilePlayerMenuOpen = signal<boolean>(false);
+  readonly waveBurstToken = signal<number>(0);
   readonly mobileHomeSegment = signal<'music' | 'all' | 'radio'>('all');
   readonly mobileLibraryFilter = signal<'playlists' | 'offline'>('playlists');
   readonly mobileRecommendedTags = [
