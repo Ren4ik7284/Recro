@@ -14,10 +14,11 @@ describe('App', () => {
     expect(app).toBeTruthy();
   });
 
-  it('should render title', () => {
+  it('should render Recro brand and Моя волна', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Hello, recro-mobile');
+    expect(compiled.querySelector('.brand-logo')?.textContent).toContain('Recro');
+    expect(compiled.querySelector('h1')?.textContent).toContain('Моя волна');
   });
 });
