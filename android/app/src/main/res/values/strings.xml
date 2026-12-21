@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Recro</string>
+    <string name="title_activity_main">Recro</string>
+    <string name="package_name">com.recro.player</string>
+    <string name="custom_url_scheme">com.recro.player</string>
+</resources>
