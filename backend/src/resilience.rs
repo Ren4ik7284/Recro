@@ -90,11 +90,11 @@ impl CircuitBreaker {
 
 /// Singleflight deduplicator: ensures only one upstream fetch runs per key concurrently.
 #[derive(Clone, Default)]
-pub struct Singleflight<K: Eq + Hash + Clone> {
+pub struct Singleflight<K: Eq + Hash + Clone + Send + 'static> {
     inflight: Arc<Mutex<HashMap<K, Arc<Notify>>>>,
 }
 
-impl<K: Eq + Hash + Clone> Singleflight<K> {
+impl<K: Eq + Hash + Clone + Send + 'static> Singleflight<K> {
     pub fn new() -> Self {
         Self {
             inflight: Arc::new(Mutex::new(HashMap::new())),
@@ -127,12 +127,12 @@ impl<K: Eq + Hash + Clone> Singleflight<K> {
     }
 }
 
-pub struct SingleflightGuard<K: Eq + Hash + Clone> {
+pub struct SingleflightGuard<K: Eq + Hash + Clone + Send + 'static> {
     key: K,
     inflight: Arc<Mutex<HashMap<K, Arc<Notify>>>>,
 }
 
-impl<K: Eq + Hash + Clone> Drop for SingleflightGuard<K> {
+impl<K: Eq + Hash + Clone + Send + 'static> Drop for SingleflightGuard<K> {
     fn drop(&mut self) {
         let key = self.key.clone();
         let inflight = self.inflight.clone();
