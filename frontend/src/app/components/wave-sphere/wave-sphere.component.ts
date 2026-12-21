@@ -36,12 +36,18 @@ interface DustPoint {
       position: absolute;
       top: 50%;
       left: 50%;
-      width: 268px;
-      height: 268px;
+      width: 300px;
+      height: 300px;
       transform: translate(-50%, -50%);
       pointer-events: none;
       z-index: 0;
       display: block;
+    }
+    @media (min-width: 769px) {
+      :host {
+        width: 720px;
+        height: 720px;
+      }
     }
     .wave-sphere-canvas {
       width: 100%;

@@ -9565,19 +9565,19 @@ app-header-bar {
     .m-topbar-avatar { width: 36px; height: 36px; font-size: 15px; }
     .view-container { padding: 20px 36px 56px !important; max-width: 1400px; margin: 0 auto; width: 100%; box-sizing: border-box; }
     .m-home-shell, .m-library-shell { max-width: 1320px; margin: 0 auto; gap: 10px; }
-    .m-wave-hero { padding: 24px 0 26px; }
-    .m-wave-title { font-size: 52px; margin-bottom: 10px; }
+    .m-wave-hero { padding: 18px 0 30px; }
+    .m-wave-title { font-size: 54px; margin-bottom: 4px; position: relative; z-index: 2; }
     .m-wave-sphere-stage {
-      height: 440px; margin: 4px 0 18px;
-      app-wave-sphere { width: 430px !important; height: 430px !important; transform: translate(-50%, -50%) !important; }
+      height: 500px; margin: 0 0 16px; overflow: visible;
+      app-wave-sphere { width: 720px !important; height: 720px !important; transform: translate(-50%, -50%) !important; }
     }
-    .m-wave-controls { gap: 38px; margin-bottom: 0; }
+    .m-wave-controls { gap: 58px; margin-bottom: 0; }
     .m-wave-side-btn { width: 56px; height: 56px; border-radius: 50%; background: rgba(255,255,255,.05); &:hover { background: rgba(255,255,255,.14); transform: scale(1.06); } svg { width: 26px; height: 26px; } }
     .m-wave-play-btn { width: 90px; height: 90px; &:hover { transform: scale(1.06); box-shadow: 0 14px 38px rgba(255,255,255,.18); } svg { width: 36px; height: 36px; } }
-    .m-wave-track-pill { max-width: 480px; min-height: 52px; padding: 8px 16px; border-radius: 16px; &:hover { background: #252529; border-color: rgba(255,255,255,.16); } }
+    .m-wave-track-pill { position: relative; z-index: 2; max-width: 500px; min-height: 52px; padding: 8px 16px; border-radius: 16px; &:hover { background: #252529; border-color: rgba(255,255,255,.16); } }
     .m-pill-text { font-size: 14.5px; }
-    .m-wave-tagline { font-size: 12px; max-width: 420px; margin-top: 14px; }
-    .m-quick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 30px; }
+    .m-wave-tagline { position: relative; z-index: 2; font-size: 12px; max-width: 420px; margin-top: 14px; }
+    .m-quick-grid { position: relative; z-index: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 30px; }
     .m-quick-tile { height: 68px; border-radius: 12px; padding-right: 16px; gap: 14px; &:hover { background: #232328; border-color: rgba(255,255,255,.12); transform: translateY(-1px); } }
     .m-quick-thumb { width: 68px; height: 68px; }
     .m-quick-label, .m-card-title, .m-recent-title { font-size: 14px; }
