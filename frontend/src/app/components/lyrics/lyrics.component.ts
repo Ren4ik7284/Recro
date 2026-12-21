@@ -198,19 +198,36 @@ export class LyricsComponent {
     this.audioService.dislikeCurrentTrack();
   }
 
-  async shareCurrentTrack() {
+  async downloadCurrentTrackMp3() {
     const cur = this.audioService.currentTrack();
-    if (!cur) return;
-    const text = `${cur.artist} — ${cur.title}`;
-    const url = typeof window !== 'undefined' ? window.location.origin : 'https://recro-player.vercel.app';
+    if (!cur || cur.isLiveStream) return;
+    const rawUrl = this.audioService.formatStreamUrl(cur);
+    if (!rawUrl) return;
+    const safeName = `${cur.artist || 'Track'} - ${cur.title || 'audio'}`
+      .replace(/[\\/:*?"<>|]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() + '.mp3';
     try {
-      if (typeof navigator !== 'undefined' && navigator.share) {
-        await navigator.share({ title: 'Recro', text, url });
+      const resp = await fetch(rawUrl, { mode: 'cors' });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = safeName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
         return;
       }
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(`${text} • ${url}`);
-      }
     } catch {}
+    const a = document.createElement('a');
+    a.href = rawUrl;
+    a.download = safeName;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   }
 }

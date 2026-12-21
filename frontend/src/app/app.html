@@ -908,41 +908,43 @@
             <!-- Segment: ВСЁ (Frame 1) -->
             @if (mobileHomeSegment() === 'all') {
               <section class="m-wave-hero" [class.is-playing]="recService.isMixActive() && audioService.isPlaying()">
-                <!-- Signature Recro 7D Dual 3D Sphere (BPM & playback speed synced) -->
-                <app-wave-sphere
-                  [isPlaying]="recService.isMixActive() && audioService.isPlaying()"
-                  [burstToken]="waveBurstToken()"
-                ></app-wave-sphere>
-
                 <h1 class="m-wave-title">{{ i18n.t('wave.title') }}</h1>
 
-                <div class="m-wave-controls">
-                  <button type="button" class="m-wave-side-btn" (click)="audioService.prev(); waveBurstToken.set(waveBurstToken() + 1)" [title]="i18n.t('player.prev')">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                      <polygon points="19 20 9 12 19 4 19 20"/>
-                      <rect x="5" y="5" width="2.5" height="14" rx="1"/>
-                    </svg>
-                  </button>
+                <!-- Dedicated isolated stage: nothing touches the 3D sphere except center controls -->
+                <div class="m-wave-sphere-stage">
+                  <app-wave-sphere
+                    [isPlaying]="recService.isMixActive() && audioService.isPlaying()"
+                    [burstToken]="waveBurstToken()"
+                  ></app-wave-sphere>
 
-                  <button type="button" class="m-wave-play-btn" (click)="waveBurstToken.set(waveBurstToken() + 1); recService.isMixActive() ? audioService.togglePlay() : toggleSmartMix(recService.currentMood())" [title]="i18n.t('wave.start')">
-                    @if (recService.isMixActive() && audioService.isPlaying()) {
-                      <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
-                        <rect width="4.5" height="16" x="6" y="4" rx="1.2"/>
-                        <rect width="4.5" height="16" x="13.5" y="4" rx="1.2"/>
+                  <div class="m-wave-controls">
+                    <button type="button" class="m-wave-side-btn" (click)="audioService.prev(); waveBurstToken.set(waveBurstToken() + 1)" [title]="i18n.t('player.prev')">
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="19 20 9 12 19 4 19 20"/>
+                        <rect x="5" y="5" width="2.5" height="14" rx="1"/>
                       </svg>
-                    } @else {
-                      <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 3px;">
-                        <polygon points="6 4 20 12 6 20 6 4"/>
-                      </svg>
-                    }
-                  </button>
+                    </button>
 
-                  <button type="button" class="m-wave-side-btn" (click)="audioService.next(); waveBurstToken.set(waveBurstToken() + 1)" [title]="i18n.t('player.next')">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                      <polygon points="5 4 15 12 5 20 5 4"/>
-                      <rect x="16.5" y="5" width="2.5" height="14" rx="1"/>
-                    </svg>
-                  </button>
+                    <button type="button" class="m-wave-play-btn" (click)="waveBurstToken.set(waveBurstToken() + 1); recService.isMixActive() ? audioService.togglePlay() : toggleSmartMix(recService.currentMood())" [title]="i18n.t('wave.start')">
+                      @if (recService.isMixActive() && audioService.isPlaying()) {
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                          <rect width="4.5" height="16" x="6" y="4" rx="1.2"/>
+                          <rect width="4.5" height="16" x="13.5" y="4" rx="1.2"/>
+                        </svg>
+                      } @else {
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 3px;">
+                          <polygon points="6 4 20 12 6 20 6 4"/>
+                        </svg>
+                      }
+                    </button>
+
+                    <button type="button" class="m-wave-side-btn" (click)="audioService.next(); waveBurstToken.set(waveBurstToken() + 1)" [title]="i18n.t('player.next')">
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="5 4 15 12 5 20 5 4"/>
+                        <rect x="16.5" y="5" width="2.5" height="14" rx="1"/>
+                      </svg>
+                    </button>
+                  </div>
                 </div>
 
                 <div class="m-wave-track-pill" (click)="audioService.currentTrack() ? expandMobilePlayer() : toggleSmartMix(recService.currentMood())">
@@ -2070,7 +2072,31 @@
         </button>
       </div>
 
-      <!-- Bottom Pill Action Dock (Frame 5: Repeat, Share, T Lyrics, Queue, Shuffle) -->
+      <!-- Volume Slider -->
+      <div class="sheet-vol-row">
+        <button type="button" class="sheet-vol-btn" (click)="audioService.toggleMute()" aria-label="Mute">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          </svg>
+        </button>
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.02"
+          [value]="audioService.isMuted() ? 0 : audioService.volume()"
+          [style.--slider-progress.%]="audioService.isMuted() ? 0 : audioService.volume() * 100"
+          (input)="audioService.setVolume(+($any($event.target).value))"
+          class="mono-slider sheet-vol-slider"
+          aria-label="Volume"
+        />
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+      </div>
+
+      <!-- Bottom Pill Action Dock (Frame 5: Repeat, Download MP3, T Lyrics, Queue, Shuffle) -->
       <div class="sheet-bottom-dock">
         <button 
           class="sheet-dock-btn" 
@@ -2086,11 +2112,11 @@
           }
         </button>
 
-        <button class="sheet-dock-btn" (click)="shareCurrentTrack()" [title]="i18n.currentLang() === 'ru' ? 'Поделиться' : 'Share'">
+        <button class="sheet-dock-btn" [disabled]="cur.isLiveStream" (click)="downloadCurrentTrackMp3()" [title]="i18n.currentLang() === 'ru' ? 'Скачать MP3' : 'Download MP3'">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
-            <polyline points="16 6 12 2 8 6"/>
-            <line x1="12" y1="2" x2="12" y2="15"/>
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
           </svg>
         </button>
 

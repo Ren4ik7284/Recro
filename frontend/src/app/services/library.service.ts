@@ -236,17 +236,17 @@ export class LibraryService implements OnDestroy {
   readonly defaultTracks: Track[] = [];
 
   readonly defaultRadioStations: RadioStation[] = [
-    { id: 'default-1', name: 'Radio Record', streamUrl: 'https://radiorecord.hostingradio.ru/rr_main96.aacp', genre: 'Dance / EDM', country: 'RU', bitrate: '96k AAC' },
-    { id: 'default-2', name: 'Europa Plus Top 40', streamUrl: 'https://europaplus.hostingradio.ru:8014/ep-top256.mp3', genre: 'Pop / Top 40', country: 'RU', bitrate: '256k MP3' },
-    { id: 'default-3', name: 'Europa Plus Live', streamUrl: 'https://ep128server.streamr.ru:8030/ep128', genre: 'Pop / Hits', country: 'RU', bitrate: '128k MP3' },
-    { id: 'default-4', name: 'Record Chill-Out', streamUrl: 'https://radiorecord.hostingradio.ru/chil96.aacp', genre: 'Chillout / Lounge', country: 'RU', bitrate: '96k AAC' },
-    { id: 'default-5', name: 'Record Deep', streamUrl: 'https://radiorecord.hostingradio.ru/deep96.aacp', genre: 'Deep House', country: 'RU', bitrate: '96k AAC' },
-    { id: 'default-6', name: 'DFM', streamUrl: 'https://dfm.hostingradio.ru/dfm96.aacp', genre: 'Club / Dance', country: 'RU', bitrate: '96k AAC' },
-    { id: 'default-7', name: 'Record Synthwave', streamUrl: 'https://radiorecord.hostingradio.ru/synth96.aacp', genre: 'Synthwave / Retro', country: 'RU', bitrate: '96k AAC' },
-    { id: 'default-8', name: 'Record Lo-Fi', streamUrl: 'https://radiorecord.hostingradio.ru/lofi96.aacp', genre: 'Lo-Fi / Beats', country: 'RU', bitrate: '96k AAC' },
-    { id: 'default-9', name: 'SomaFM: Groove Salad', streamUrl: 'https://ice4.somafm.com/groovesalad-128-mp3', genre: 'Ambient / Downtempo', country: 'US', bitrate: '128k Live' },
-    { id: 'default-10', name: 'Record Russian Hits', streamUrl: 'https://radiorecord.hostingradio.ru/rus96.aacp', genre: 'Pop / Russian', country: 'RU', bitrate: '96k AAC' },
-    { id: 'default-11', name: 'Радио Дача', streamUrl: 'http://microit.n340.com:9000/VgMv0WV17ZVx1uuo_12_dacha_128_reg_1093', genre: 'Pop / Retro / Hits', country: 'RU', bitrate: '128k AAC' },
+    { id: 'default-1', name: 'Radio Record', streamUrl: 'https://radiorecord.hostingradio.ru/rr_main96.aacp', genre: 'Dance / EDM', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record.png' },
+    { id: 'default-2', name: 'Europa Plus Top 40', streamUrl: 'https://europaplus.hostingradio.ru:8014/ep-top256.mp3', genre: 'Pop / Top 40', country: 'RU', bitrate: '256k MP3', favicon: '/radio/europaplus-2.png' },
+    { id: 'default-3', name: 'Europa Plus Live', streamUrl: 'https://ep128server.streamr.ru:8030/ep128', genre: 'Pop / Hits', country: 'RU', bitrate: '128k MP3', favicon: '/radio/europaplus-2.png' },
+    { id: 'default-4', name: 'Record Chill-Out', streamUrl: 'https://radiorecord.hostingradio.ru/chil96.aacp', genre: 'Chillout / Lounge', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record-main.jpg' },
+    { id: 'default-5', name: 'Record Deep', streamUrl: 'https://radiorecord.hostingradio.ru/deep96.aacp', genre: 'Deep House', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record.png' },
+    { id: 'default-6', name: 'DFM', streamUrl: 'https://dfm.hostingradio.ru/dfm96.aacp', genre: 'Club / Dance', country: 'RU', bitrate: '96k AAC', favicon: '/radio/dfm.png' },
+    { id: 'default-7', name: 'Record Synthwave', streamUrl: 'https://radiorecord.hostingradio.ru/synth96.aacp', genre: 'Synthwave / Retro', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record-main.jpg' },
+    { id: 'default-8', name: 'Record Lo-Fi', streamUrl: 'https://radiorecord.hostingradio.ru/lofi96.aacp', genre: 'Lo-Fi / Beats', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record-lofi.png' },
+    { id: 'default-9', name: 'SomaFM: Groove Salad', streamUrl: 'https://ice4.somafm.com/groovesalad-128-mp3', genre: 'Ambient / Downtempo', country: 'US', bitrate: '128k Live', favicon: '/radio/groovesalad.jpg' },
+    { id: 'default-10', name: 'Record Russian Hits', streamUrl: 'https://radiorecord.hostingradio.ru/rus96.aacp', genre: 'Pop / Russian', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record.png' },
+    { id: 'default-11', name: 'Радио Дача', streamUrl: 'http://microit.n340.com:9000/VgMv0WV17ZVx1uuo_12_dacha_128_reg_1093', genre: 'Pop / Retro / Hits', country: 'RU', bitrate: '128k AAC', favicon: '/radio/dacha-2.png' },
   ];
 
   readonly tracks = signal<Track[]>([]);
@@ -2091,8 +2091,11 @@ export class LibraryService implements OnDestroy {
 
     // Ensure all default radio stations exist
     for (const def of this.defaultRadioStations) {
-      if (!sanitized.some((s) => s.id === def.id || (s.name && s.name.toLowerCase() === def.name.toLowerCase()))) {
+      const existing = sanitized.find((s) => s.id === def.id || (s.name && s.name.toLowerCase() === def.name.toLowerCase()));
+      if (!existing) {
         sanitized.push(def);
+      } else if (!existing.favicon && def.favicon) {
+        existing.favicon = def.favicon;
       }
     }
 

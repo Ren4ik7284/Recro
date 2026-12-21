@@ -525,8 +525,8 @@ pub async fn update_profile(
 
     if let Some(ref new_tags) = payload.profile_tags {
         let clean_tags = new_tags.trim();
-        if clean_tags.chars().count() > 512 {
-            return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": "Теги профиля слишком длинные (максимум 512 символов)" }))));
+        if clean_tags.chars().count() > 8192 {
+            return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": "Теги профиля слишком длинные (максимум 8192 символов)" }))));
         }
         let val = if clean_tags.is_empty() { None } else { Some(clean_tags.to_string()) };
         sqlx::query("UPDATE users SET profile_tags = ? WHERE id = ?")

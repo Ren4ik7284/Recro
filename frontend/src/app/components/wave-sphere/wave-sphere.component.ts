@@ -33,10 +33,10 @@ interface DustPoint {
   styles: [`
     :host {
       position: absolute;
-      top: 45%;
+      top: 50%;
       left: 50%;
-      width: 310px;
-      height: 310px;
+      width: 268px;
+      height: 268px;
       transform: translate(-50%, -50%);
       pointer-events: none;
       z-index: 0;
@@ -59,11 +59,15 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   private rafId: number | null = null;
   private t = 0;
+  private beatPhase = 0;
   private rx = 0.38;
   private ry = 0.25;
   private burst = 0;
-  private smoothSpeed = 0.0022;
+  private smoothSpeed = 0.002;
+  private smoothBass = 0;
+  private smoothMid = 0;
   private reducedMotion = false;
+  private readonly freqData = new Uint8Array(64);
 
   private readonly geo80: GeoFace[];
   private readonly dust: DustPoint[];
@@ -73,13 +77,13 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.dust = Array.from({ length: 56 }, (_, i) => {
       const a = (i * 2.39996) % (Math.PI * 2);
       const elev = Math.acos(1 - (2 * (i + 0.5)) / 56);
-      const r = 1.16 + ((i * 0.6180339) % 1) * 0.62;
+      const r = 1.15 + ((i * 0.6180339) % 1) * 0.52;
       return {
         x: r * Math.sin(elev) * Math.cos(a),
         y: r * Math.sin(elev) * Math.sin(a),
         z: r * Math.cos(elev),
         s: 0.9 + ((i * 0.37) % 1) * 1.9,
-        spd: 0.2 + ((i * 0.53) % 1) * 0.55,
+        spd: 0.22 + ((i * 0.53) % 1) * 0.55,
       };
     });
   }
@@ -100,7 +104,7 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
 
   ngOnChanges(): void {
     if (this.burstToken > 0) {
-      this.burst = Math.min(1.1, this.burst + 0.65);
+      this.burst = Math.min(1.0, this.burst + 0.55);
     }
   }
 
@@ -169,68 +173,107 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
     return [300 + p[0] * R * persp, 300 + p[1] * R * persp, persp];
   }
 
+  private sampleAudioEnergy(bpm: number, rate: number): { bass: number; mid: number } {
+    if (!this.isPlaying) return { bass: 0, mid: 0 };
+
+    const hasFreq = this.audioService.getAudioFrequencyData(this.freqData);
+    let bass = 0;
+    let mid = 0;
+    if (hasFreq) {
+      for (let i = 0; i < 6; i++) bass += this.freqData[i];
+      bass /= 6 * 255;
+      for (let i = 6; i < 22; i++) mid += this.freqData[i];
+      mid /= 16 * 255;
+    }
+
+    // Rhythmic BPM fallback when CORS stream blocks analyser data
+    const effectiveBpm = Math.max(55, Math.min(200, bpm * rate));
+    this.beatPhase += (effectiveBpm / 60) * 0.016 * Math.PI * 2;
+    const synthBeat = Math.pow(Math.max(0, Math.sin(this.beatPhase * 0.5)), 4);
+    if (bass < 0.04) {
+      bass = synthBeat * 0.52;
+      mid = (0.5 + 0.5 * Math.sin(this.beatPhase)) * 0.35;
+    } else {
+      bass = Math.min(1, bass * 1.25 + synthBeat * 0.14);
+    }
+    return { bass, mid };
+  }
+
   private renderFrame(): void {
     const canvas = this.canvasRef?.nativeElement;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Smooth rotation synced to track BPM & playback speed (slow and hypnotic)
-    const bpm = this.bpmService.currentBpm();
+    const bpm = this.bpmService.currentBpm() || 118;
     const rate = Math.max(0.5, Math.min(2.0, this.audioService.playbackSpeed?.() || 1));
-    const bpmFactor = bpm ? Math.max(0.55, Math.min(1.65, bpm / 120)) : 0.85;
-    const targetSpeed = this.isPlaying ? 0.0046 * bpmFactor * rate : 0.0018;
-    this.smoothSpeed += (targetSpeed - this.smoothSpeed) * 0.06;
+    const bpmFactor = Math.max(0.55, Math.min(1.65, bpm / 120));
+
+    const { bass, mid } = this.sampleAudioEnergy(bpm, rate);
+    // Fast punch on attack, smooth settle on decay
+    this.smoothBass += (bass - this.smoothBass) * (bass > this.smoothBass ? 0.38 : 0.12);
+    this.smoothMid += (mid - this.smoothMid) * (mid > this.smoothMid ? 0.25 : 0.1);
+
+    const targetSpeed = this.isPlaying
+      ? (0.0052 + this.smoothBass * 0.011) * bpmFactor * rate
+      : 0.0018;
+    this.smoothSpeed += (targetSpeed - this.smoothSpeed) * 0.08;
 
     this.ry += this.smoothSpeed;
-    this.rx += this.smoothSpeed * 0.18;
-    this.t += 0.016 * (this.isPlaying ? 0.65 * bpmFactor * rate : 0.45);
-    this.burst *= 0.94;
+    this.rx += this.smoothSpeed * 0.22;
+    this.t += 0.016 * (this.isPlaying ? 0.85 * bpmFactor * rate : 0.45);
+    this.burst *= 0.92;
 
     ctx.clearRect(0, 0, 600, 600);
 
-    // Subtle center glow
-    const glow = ctx.createRadialGradient(300, 300, 24, 300, 300, 250);
-    glow.addColorStop(0, `rgba(255,255,255,${this.isPlaying ? 0.12 : 0.06})`);
+    // Beat-reactive center glow
+    const glowR = 230 + this.smoothBass * 55;
+    const glowAlpha = this.isPlaying ? 0.1 + this.smoothBass * 0.2 : 0.06;
+    const glow = ctx.createRadialGradient(300, 300, 20, 300, 300, glowR);
+    glow.addColorStop(0, `rgba(255,255,255,${glowAlpha.toFixed(3)})`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, 600, 600);
 
-    // 3D Parallax Dust Field
+    // 3D Parallax Dust Field reacting to bass
     for (const p of this.dust) {
-      const rp = this.rot([p.x, p.y, p.z], this.rx * 0.55 + this.t * 0.07 * p.spd, this.ry * 0.55 + this.t * 0.11 * p.spd);
-      const pp = this.proj(rp, 152 + this.burst * 38);
-      const a = Math.max(0.06, (rp[2] + 1.5) * 0.22) * (this.isPlaying ? 1.15 : 0.72);
+      const rp = this.rot(
+        [p.x, p.y, p.z],
+        this.rx * 0.55 + this.t * 0.07 * p.spd,
+        this.ry * 0.55 + this.t * 0.11 * p.spd
+      );
+      const pp = this.proj(rp, 146 + this.smoothBass * 28 + this.burst * 32);
+      const a = Math.max(0.06, (rp[2] + 1.5) * 0.22) * (this.isPlaying ? 1.05 + this.smoothBass * 0.6 : 0.72);
       ctx.beginPath();
-      ctx.arc(pp[0], pp[1], p.s * pp[2], 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,${Math.min(0.85, a).toFixed(3)})`;
+      ctx.arc(pp[0], pp[1], p.s * pp[2] * (1 + this.smoothBass * 0.45), 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255,255,255,${Math.min(0.95, a).toFixed(3)})`;
       ctx.fill();
     }
 
-    // Inner counter-rotating geodesic lattice
+    // Inner counter-rotating geodesic lattice pulsing with mids
+    const innerR = 96 + this.smoothMid * 22 + this.smoothBass * 10;
     for (const f of this.geo80) {
       if (f.seed > 0.55) continue;
-      const rc = this.rot(f.c, -this.rx * 1.1, -this.ry * 1.25);
+      const rc = this.rot(f.c, -this.rx * 1.15, -this.ry * 1.3);
       if (rc[2] < -0.25) continue;
-      const pulse = this.isPlaying ? Math.sin(this.t * 2.4) * 5 : 0;
-      const pp = f.pts.map((pt) => this.proj(this.rot(pt, -this.rx * 1.1, -this.ry * 1.25), 98 + pulse));
+      const pp = f.pts.map((pt) => this.proj(this.rot(pt, -this.rx * 1.15, -this.ry * 1.3), innerR));
       ctx.beginPath();
       ctx.moveTo(pp[0][0], pp[0][1]);
       ctx.lineTo(pp[1][0], pp[1][1]);
       ctx.lineTo(pp[2][0], pp[2][1]);
       ctx.closePath();
-      ctx.strokeStyle = `rgba(255,255,255,${(this.isPlaying ? 0.3 : 0.15).toFixed(3)})`;
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = `rgba(255,255,255,${(this.isPlaying ? 0.24 + this.smoothMid * 0.36 : 0.15).toFixed(3)})`;
+      ctx.lineWidth = 1.05;
       ctx.stroke();
     }
 
-    // Outer shattered glass shell
-    const expBase = (this.isPlaying ? 0.13 : 0.035) + this.burst * 0.34;
+    // Outer shattered glass shell punching outward on beats
+    const expBase = (this.isPlaying ? 0.08 + this.smoothBass * 0.3 : 0.03) + this.burst * 0.28;
     const sorted = this.geo80
       .map((f) => {
         const rc = this.rot(f.c, this.rx, this.ry);
-        const wave = Math.max(0, Math.sin(this.t * (this.isPlaying ? 2.4 : 1.1) + f.phase));
-        const exp = expBase + wave * (this.isPlaying ? 0.16 : 0.045);
+        const wave = Math.max(0, Math.sin(this.t * (this.isPlaying ? 2.6 : 1.1) + f.phase));
+        const exp = expBase + wave * (this.isPlaying ? 0.1 + this.smoothBass * 0.12 : 0.04);
         const rpts = f.pts
           .map((pt) => this.rot(pt, this.rx, this.ry))
           .map((pt) => [pt[0] + rc[0] * exp, pt[1] + rc[1] * exp, pt[2] + rc[2] * exp]);
@@ -240,16 +283,16 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
 
     for (const f of sorted) {
       const light = Math.max(0.05, Math.min(1, (f.z + 1) * 0.5));
-      const pp = f.rpts.map((pt) => this.proj(pt, 162));
+      const pp = f.rpts.map((pt) => this.proj(pt, 152));
       ctx.beginPath();
       ctx.moveTo(pp[0][0], pp[0][1]);
       ctx.lineTo(pp[1][0], pp[1][1]);
       ctx.lineTo(pp[2][0], pp[2][1]);
       ctx.closePath();
-      ctx.fillStyle = `rgba(255,255,255,${(light * 0.08).toFixed(3)})`;
+      ctx.fillStyle = `rgba(255,255,255,${(light * (0.07 + this.smoothBass * 0.12)).toFixed(3)})`;
       ctx.fill();
-      ctx.strokeStyle = `rgba(255,255,255,${(0.11 + light * 0.68).toFixed(3)})`;
-      ctx.lineWidth = this.isPlaying ? 1.4 : 1.0;
+      ctx.strokeStyle = `rgba(255,255,255,${Math.min(1, 0.1 + light * (0.64 + this.smoothBass * 0.35)).toFixed(3)})`;
+      ctx.lineWidth = this.isPlaying ? 1.25 + this.smoothBass * 0.9 : 1.0;
       ctx.stroke();
     }
   }

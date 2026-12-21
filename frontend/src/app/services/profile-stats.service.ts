@@ -178,16 +178,25 @@ export class ProfileStatsService {
     if (this.syncStatsTimeout) clearTimeout(this.syncStatsTimeout);
     this.syncStatsTimeout = setTimeout(() => {
       try {
-        this.authService.updateProfileCustomization((meta) => {
-          return {
-            ...meta,
-            stats: statsObj,
-            badges: badgesObj,
-            pinnedPlaylists: this.pinnedPlaylistIds(),
-          };
-        }, this.libraryService.getBackendUrl()).catch(() => {});
+        const user = this.authService.currentUser();
+        if (!user || user.id === 'guest') return;
+        let meta: any = {};
+        if (user.profile_tags) {
+          try { meta = JSON.parse(user.profile_tags); } catch {}
+        }
+        const nextMeta = {
+          ...meta,
+          stats: statsObj,
+          badges: badgesObj,
+          pinnedPlaylists: this.pinnedPlaylistIds(),
+        };
+        // Avoid spamming POST /api/auth/profile 400 when backend caps profile_tags at 512 chars
+        if (JSON.stringify(nextMeta).length > 500) {
+          return;
+        }
+        this.authService.updateProfileCustomization(() => nextMeta, this.libraryService.getBackendUrl()).catch(() => {});
       } catch {}
-    }, 2500);
+    }, 5000);
   }
 
   saveState() {
