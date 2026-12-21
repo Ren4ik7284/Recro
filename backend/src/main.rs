@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod db;
+mod resilience;
 mod handlers;
 mod models;
 mod security;
