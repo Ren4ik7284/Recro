@@ -8769,6 +8769,8 @@ app-header-bar {
   .m-charts-section {
     margin-top: 8px;
     padding-bottom: 12px;
+    width: 100%;
+    overflow: hidden;
   }
 
   .m-section-center-title {
@@ -8787,9 +8789,14 @@ app-header-bar {
   }
 
   .m-charts-circles {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 12px;
+    display: flex;
+    overflow-x: auto;
+    gap: 14px;
+    padding: 0 2px 8px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
   }
 
   .m-chart-circle-btn {
@@ -8802,6 +8809,8 @@ app-header-bar {
     gap: 8px;
     cursor: pointer;
     color: #e4e4e7;
+    flex: 0 0 96px;
+    scroll-snap-align: start;
   }
 
   .m-chart-circle {
@@ -9023,31 +9032,52 @@ app-header-bar {
   }
 
   /* Mobile Search (Frame 2) */
+  .search-page-layout .search-empty-start {
+    display: none !important;
+  }
+
   .search-page-layout .search-hero-bar {
     background: #ffffff !important;
     border: none !important;
     border-radius: 12px !important;
-    padding: 6px 10px !important;
+    padding: 0 6px 0 12px !important;
+    height: 48px !important;
+    gap: 8px !important;
+    overflow: hidden;
 
     .search-hero-icon {
       color: #09090b !important;
+      margin-right: 0 !important;
+      flex-shrink: 0;
     }
 
     .search-hero-input {
       color: #09090b !important;
+      font-size: 14px !important;
+      padding: 0 !important;
+      min-width: 0;
       &::placeholder {
         color: #71717a !important;
+        font-size: 13.5px !important;
       }
     }
 
     .search-hero-clear-btn {
       color: #52525b !important;
+      margin-right: 0 !important;
+      padding: 4px !important;
     }
 
     .btn-search-hero-action {
       background: #09090b !important;
       color: #ffffff !important;
       border-radius: 8px !important;
+      height: 34px !important;
+      padding: 0 12px !important;
+      font-size: 12.5px !important;
+      font-weight: 600 !important;
+      flex-shrink: 0;
+      box-shadow: none !important;
     }
   }
 

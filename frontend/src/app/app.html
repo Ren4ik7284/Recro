@@ -505,7 +505,7 @@
                 </svg>
                 <input
                   type="text"
-                  [placeholder]="i18n.currentLang() === 'ru' ? 'Поиск по исполнителям, трекам, альбомам...' : 'Search artists, tracks, albums...'"
+                  [placeholder]="isMobileViewport() ? (i18n.currentLang() === 'ru' ? 'Что сегодня слушаешь?' : 'What are you listening to?') : (i18n.currentLang() === 'ru' ? 'Поиск по исполнителям, трекам, альбомам...' : 'Search artists, tracks, albums...')"
                   [ngModel]="libraryService.searchQuery()"
                   (ngModelChange)="libraryService.searchQuery.set($event)"
                   (keyup.enter)="triggerOnlineSearch()"

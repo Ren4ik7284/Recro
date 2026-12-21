@@ -2697,25 +2697,37 @@
   .profile-top-bar {
     margin-bottom: 16px;
     gap: 8px;
+    flex-wrap: nowrap;
+    width: 100%;
 
     .top-bar-right-actions {
-      gap: 6px;
-      flex-wrap: wrap;
-      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: nowrap !important;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
     }
 
-    .btn-profile-achievements,
     .btn-profile-banner-edit {
-      height: 32px;
-      padding: 0 10px;
-      font-size: 11px;
-      gap: 5px;
+      display: none !important;
+    }
+
+    .btn-profile-achievements {
+      height: 34px;
+      padding: 0 12px;
+      font-size: 11.5px;
+      gap: 6px;
+      flex-shrink: 0;
     }
 
     .btn-profile-back,
     .btn-profile-settings {
-      width: 34px;
-      height: 34px;
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+      margin-left: auto;
+      background: rgba(255, 255, 255, 0.1) !important;
+      border: 1px solid rgba(255, 255, 255, 0.18) !important;
     }
   }
 

@@ -350,7 +350,7 @@ export class App implements OnInit, OnDestroy {
 
   readonly mobileTopCharts = computed(() => {
     const list = this.homeData()?.charts || this.charts();
-    return list.slice(0, 3);
+    return list;
   });
 
   readonly mobileTopbarTitle = computed(() => {
