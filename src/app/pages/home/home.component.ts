@@ -265,14 +265,21 @@ import { PlayerService } from '../../services/player.service';
       display: flex;
       align-items: center;
       gap: 10px;
-      background: #1c1c1e;
-      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 12px;
       overflow: hidden;
       padding-right: 10px;
       cursor: pointer;
-      height: 52px;
+      height: 54px;
       font-size: 13px;
       font-weight: 600;
+      transition: transform 0.15s ease, background 0.2s ease;
+    }
+
+    .quick-card:active {
+      transform: scale(0.97);
+      background: rgba(255, 255, 255, 0.1);
     }
 
     .quick-thumb {
