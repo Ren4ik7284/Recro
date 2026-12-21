@@ -1,12 +1,28 @@
-import { Component, signal } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { PlayerService } from './services/player.service';
+import { HomeComponent } from './pages/home/home.component';
+import { SearchComponent } from './pages/search/search.component';
+import { LibraryComponent } from './pages/library/library.component';
+import { ProfileComponent } from './pages/profile/profile.component';
+import { MiniPlayerComponent } from './components/mini-player/mini-player.component';
+import { FullPlayerComponent } from './components/full-player/full-player.component';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet],
+  standalone: true,
+  imports: [
+    CommonModule,
+    HomeComponent,
+    SearchComponent,
+    LibraryComponent,
+    ProfileComponent,
+    MiniPlayerComponent,
+    FullPlayerComponent,
+  ],
   templateUrl: './app.html',
-  styleUrl: './app.scss'
+  styleUrl: './app.scss',
 })
 export class App {
-  protected readonly title = signal('recro-mobile');
+  readonly player = inject(PlayerService);
 }
