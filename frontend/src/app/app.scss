@@ -9506,99 +9506,102 @@ app-header-bar {
   }
 }
 
-/* =========================================================================
-   Desktop Scaling for Unified Mobile-Redesign UI (>= 769px)
-   Makes the wave sphere, typography, spacing, and grids feel full on PC
-   ========================================================================= */
+.m-home-rich-sections { display: flex; flex-direction: column; gap: 24px; margin-top: 20px; }
+.m-grid-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.m-card-hoverable {
+  transition: transform .16s ease;
+  .m-square-cover { position: relative; img { transition: transform .25s ease; } }
+  .m-cover-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #71717a; }
+  .m-card-play-badge { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #09090b; display: flex; align-items: center; justify-content: center; opacity: 0; transform: translateY(6px) scale(.92); transition: opacity .18s, transform .18s; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
+  &:hover .m-card-play-badge, &:focus-visible .m-card-play-badge { opacity: 1; transform: none; }
+  &:hover .m-square-cover img { transform: scale(1.04); }
+}
+.m-recent-list-grid, .m-radio-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.m-recent-row, .m-radio-card, .m-chart-track-row {
+  border-radius: 12px; display: flex; align-items: center; gap: 12px; color: #fff; text-align: left; cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.m-recent-row, .m-radio-card {
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); padding: 8px 12px;
+  &:hover { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.14); }
+}
+.m-recent-row:hover .m-recent-play, .m-chart-track-row:hover .m-recent-play { opacity: 1; }
+.m-radio-card.playing { border-color: rgba(255,255,255,.35); background: rgba(255,255,255,.09); }
+.m-radio-card .m-radio-cover { width: 48px; height: 48px; border-radius: 10px; }
+.m-recent-thumb { width: 44px; height: 44px; border-radius: 8px; background: #27272c; color: #a1a1aa; display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; img { width: 100%; height: 100%; object-fit: cover; } }
+.m-recent-meta { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.m-recent-title { font-size: 13px; font-weight: 600; color: #f4f4f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-recent-sub { font-size: 11.5px; color: #8e8e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.m-recent-play { width: 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; display: flex; align-items: center; justify-content: center; opacity: .55; transition: opacity .15s; flex-shrink: 0; }
+.m-dual-charts-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
+.m-chart-panel { background: rgba(255,255,255,.025); border: 1px solid rgba(255,255,255,.07); border-radius: 18px; padding: 18px; min-width: 0; }
+.m-chart-panel-list { display: flex; flex-direction: column; gap: 6px; }
+.m-chart-track-row {
+  background: transparent; border: 1px solid transparent; padding: 7px 10px; width: 100%;
+  &:hover { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.1); }
+  &.playing { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.2); .m-recent-title { text-decoration: underline; text-underline-offset: 3px; } }
+}
+.m-chart-rank { width: 22px; text-align: center; font-size: 13px; font-weight: 700; color: #8e8e93; flex-shrink: 0; }
+.m-artists-grid { display: flex; gap: 16px; overflow-x: auto; padding: 4px 2px 10px; scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+.m-artist-circle-card {
+  background: none; border: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: pointer; flex: 0 0 92px; color: #e4e4e7; transition: transform .16s;
+  &:hover { transform: translateY(-3px); .m-artist-portrait { border-color: rgba(255,255,255,.4); } }
+}
+.m-artist-portrait { width: 92px; height: 92px; border-radius: 50%; background: #27272c; border: 1px solid rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; color: #fff; overflow: hidden; img { width: 100%; height: 100%; object-fit: cover; } }
+.m-artist-name { font-size: 12px; font-weight: 600; text-align: center; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 @media (min-width: 769px) {
   .app-layout.mobile-redesign {
-    .view-container {
-      padding: 16px 36px 40px !important;
-      max-width: 1240px;
-      margin: 0 auto;
-      width: 100%;
-      box-sizing: border-box;
-    }
-
-    .m-home-shell,
-    .m-library-shell {
-      max-width: 1180px;
-      margin: 0 auto;
-      gap: 28px;
-    }
-
-    .m-wave-hero {
-      padding: 36px 0 32px;
-    }
-
+    .m-dual-charts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+    .m-chart-panel { padding: 22px; }
+    .m-artists-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 20px; overflow-x: visible; }
+    .m-artist-circle-card { width: 100%; flex: initial; }
+    .m-artist-portrait { width: 118px; height: 118px; }
+    .m-artist-name { font-size: 13.5px; }
+    .m-topbar { display: flex !important; height: 62px; padding: 0 28px; border-bottom: 1px solid rgba(255,255,255,.06); }
+    .m-topbar-brand, .m-topbar-title { font-size: 20px; }
+    .m-topbar-segments { padding: 3px; gap: 4px; }
+    .m-seg-pill { font-size: 13px; padding: 6px 20px; }
+    .m-topbar-avatar { width: 36px; height: 36px; font-size: 15px; }
+    .view-container { padding: 20px 36px 56px !important; max-width: 1400px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+    .m-home-shell, .m-library-shell { max-width: 1320px; margin: 0 auto; gap: 10px; }
+    .m-wave-hero { padding: 24px 0 26px; }
+    .m-wave-title { font-size: 52px; margin-bottom: 10px; }
     .m-wave-sphere-stage {
-      height: 430px;
-      margin: 12px 0 24px;
-
-      app-wave-sphere {
-        transform: scale(1.45);
-        transform-origin: center center;
-      }
+      height: 440px; margin: 4px 0 18px;
+      app-wave-sphere { width: 430px !important; height: 430px !important; transform: translate(-50%, -50%) !important; }
     }
-
-    .m-wave-title {
-      font-size: 56px;
-      margin-bottom: 12px;
-    }
-
-    .m-wave-controls {
-      gap: 40px;
-      margin-bottom: 28px;
-    }
-
-    .m-wave-side-btn {
-      width: 56px;
-      height: 56px;
-    }
-
-    .m-wave-play-btn {
-      width: 78px;
-      height: 78px;
-    }
-
-    .m-section-head h2,
-    .m-section-title {
-      font-size: 26px;
-    }
-
-    .m-hscroll {
-      display: grid !important;
-      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) !important;
-      gap: 20px !important;
-      overflow-x: visible !important;
-    }
-
-    .m-chart-circle-card {
-      width: 100% !important;
-      align-items: center;
-    }
-
-    .m-chart-circle {
-      width: 132px !important;
-      height: 132px !important;
-    }
-
-    .m-track-row {
-      padding: 12px 14px;
-      border-radius: 14px;
-    }
-
-    .m-track-row:hover {
-      background: rgba(255, 255, 255, 0.06);
-    }
-
-    .mobile-bottom-nav {
-      justify-content: center;
-      gap: 48px;
-      height: 68px;
-      min-height: 68px;
-      max-height: 68px;
-      padding-bottom: 0;
-    }
+    .m-wave-controls { gap: 38px; margin-bottom: 0; }
+    .m-wave-side-btn { width: 56px; height: 56px; border-radius: 50%; background: rgba(255,255,255,.05); &:hover { background: rgba(255,255,255,.14); transform: scale(1.06); } svg { width: 26px; height: 26px; } }
+    .m-wave-play-btn { width: 90px; height: 90px; &:hover { transform: scale(1.06); box-shadow: 0 14px 38px rgba(255,255,255,.18); } svg { width: 36px; height: 36px; } }
+    .m-wave-track-pill { max-width: 480px; min-height: 52px; padding: 8px 16px; border-radius: 16px; &:hover { background: #252529; border-color: rgba(255,255,255,.16); } }
+    .m-pill-text { font-size: 14.5px; }
+    .m-wave-tagline { font-size: 12px; max-width: 420px; margin-top: 14px; }
+    .m-quick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 30px; }
+    .m-quick-tile { height: 68px; border-radius: 12px; padding-right: 16px; gap: 14px; &:hover { background: #232328; border-color: rgba(255,255,255,.12); transform: translateY(-1px); } }
+    .m-quick-thumb { width: 68px; height: 68px; }
+    .m-quick-label, .m-card-title, .m-recent-title { font-size: 14px; }
+    .m-section-center-title { font-size: 24px; margin-bottom: 20px; }
+    .m-section-left-title { font-size: 22px; }
+    .m-see-all { font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); &:hover { background: rgba(255,255,255,.1); color: #fff; } }
+    .m-charts-section { margin: 10px 0 12px; }
+    .m-charts-circles { flex-wrap: wrap; justify-content: center; gap: 26px; overflow-x: visible; padding: 6px 4px 12px; }
+    .m-chart-circle-btn { flex: 0 0 138px !important; width: 138px !important; min-width: 138px !important; max-width: 138px !important; gap: 10px; transition: transform .18s; &:hover { transform: translateY(-3px); } }
+    .m-chart-circle { width: 138px !important; height: 138px !important; min-width: 138px !important; min-height: 138px !important; max-width: 138px !important; max-height: 138px !important; border: 1px solid rgba(255,255,255,.12); font-size: 20px; }
+    .m-chart-circle-label { width: 138px !important; max-width: 138px !important; font-size: 13px; color: #e4e4e7; }
+    .m-home-rich-sections { gap: 34px; margin-top: 28px; }
+    .m-grid-cards, .m-grid-3 { grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 18px; }
+    .m-square-cover { border-radius: 12px; margin-bottom: 10px; }
+    .m-card-sub, .m-recent-sub { font-size: 12.5px; }
+    .m-recent-list-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .m-recent-thumb { width: 50px; height: 50px; }
+    .m-radio-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .m-radio-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+    .m-radio-row { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); border-radius: 12px; padding: 10px 14px; &:hover { background: rgba(255,255,255,.08); } }
+    .m-mini-card { width: 148px; }
+    .m-mini-cover { width: 148px; height: 148px; border-radius: 12px; }
+    .m-lib-pill { font-size: 13.5px; padding: 7px 18px; }
+    .m-lib-row { padding: 8px 12px; border-radius: 12px; &:hover { background: rgba(255,255,255,.06); } }
+    .mobile-bottom-nav { display: none !important; }
   }
 }

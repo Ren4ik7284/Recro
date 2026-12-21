@@ -14,7 +14,7 @@
 
   <!-- Mobile Redesign Top Bar (matches Figma iPhone 17 frames 1-4, 7-8) -->
   @if (isMobileViewport()) {
-    <header class="m-topbar mobile-only">
+    <header class="m-topbar">
       <button type="button" class="m-topbar-brand" (click)="setMobileHomeSegment('all')">Recro</button>
 
       @if (activeTab() === 'all' && !selectedChart()) {
@@ -658,7 +658,7 @@
 
                 <!-- Mobile Track Cards List -->
                 @if (isMobileViewport()) {
-                <div class="mobile-track-cards mobile-only">
+                <div class="mobile-track-cards">
                   @for (track of libraryService.onlineSearchResults(); track track.id) {
                     <div 
                       class="mobile-track-card" 
@@ -760,7 +760,7 @@
                         </button>
                       </div>
                       <div class="chart-card-info">
-                        <div class="chart-card-title">{{ c.title }}</div>
+                        <div class="chart-card-title">{{ cleanChartTitle(c.id, c.title) }}</div>
                         <div class="chart-card-sub">{{ c.subtitle }}</div>
                         <div class="chart-card-meta font-mono">{{ c.track_count }} {{ i18n.currentLang() === 'ru' ? 'треков' : 'tracks' }} • {{ c.updated_at }}</div>
                       </div>
@@ -797,7 +797,7 @@
 
                     <div class="chart-detail-meta">
                       <div class="chart-meta-tag font-mono">{{ i18n.currentLang() === 'ru' ? 'РЕЙТИНГ' : 'CHART' }}</div>
-                      <h1 class="chart-detail-title">{{ chart.title }}</h1>
+                      <h1 class="chart-detail-title">{{ cleanChartTitle(chart.id, chart.title) }}</h1>
                       <p class="chart-detail-sub">{{ chart.subtitle }}</p>
                       <div class="chart-detail-stats font-mono">
                         {{ chart.tracks.length }} {{ i18n.currentLang() === 'ru' ? 'треков' : 'tracks' }} • {{ chart.updated_at }}
@@ -902,7 +902,7 @@
         }
 
         @if (activeTab() === 'all' && isMobileViewport() && !selectedChart()) {
-          <div class="m-home-shell mobile-only">
+          <div class="m-home-shell">
             <!-- Segment: ВСЁ (Frame 1) -->
             @if (mobileHomeSegment() === 'all') {
               <section class="m-wave-hero" [class.is-playing]="recService.isMixActive() && audioService.isPlaying()">
@@ -1017,12 +1017,214 @@
                             <span>TOP</span>
                           }
                         </div>
-                        <span class="m-chart-circle-label">{{ c.title }}</span>
+                        <span class="m-chart-circle-label">{{ cleanChartTitle(c.id, c.title) }}</span>
                       </button>
                     }
                   </div>
                 </section>
               }
+
+              <!-- Rich home sections (fill desktop screen with playable tracks, charts, artists, albums & live radio) -->
+              <div class="m-home-rich-sections">
+                @if (homeRuTopTracks().length > 0 || homeGlobalTopTracks().length > 0) {
+                  <section class="m-dual-charts-grid">
+                    @if (homeRuTopTracks().length > 0) {
+                      <div class="m-chart-panel">
+                        <div class="m-section-row-head">
+                          <h2 class="m-section-left-title">{{ i18n.currentLang() === 'ru' ? 'Топ хитов: Россия и СНГ' : 'Top Hits: RU & CIS' }}</h2>
+                          <button type="button" class="m-see-all" (click)="openChart('ru-top')">{{ i18n.currentLang() === 'ru' ? 'Весь топ' : 'Full chart' }}</button>
+                        </div>
+                        <div class="m-chart-panel-list">
+                          @for (track of homeRuTopTracks().slice(0, 12); track track.id; let i = $index) {
+                            <button type="button" class="m-chart-track-row" [class.playing]="audioService.currentTrack()?.id === track.id" (click)="playTrackFromList(track, homeRuTopTracks(), i)">
+                              <span class="m-chart-rank font-mono">{{ i + 1 }}</span>
+                              <div class="m-recent-thumb">
+                                @if (track.coverUrl) {
+                                  <img [src]="formatCover(track.coverUrl, track.title, track.artist, 120)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
+                                } @else {
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                                }
+                              </div>
+                              <div class="m-recent-meta">
+                                <span class="m-recent-title notranslate" translate="no">{{ track.title }}</span>
+                                <span class="m-recent-sub notranslate" translate="no">{{ track.artist }}</span>
+                              </div>
+                              <span class="m-recent-play" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                              </span>
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    }
+
+                    @if (homeGlobalTopTracks().length > 0) {
+                      <div class="m-chart-panel">
+                        <div class="m-section-row-head">
+                          <h2 class="m-section-left-title">{{ i18n.currentLang() === 'ru' ? 'Мировой топ' : 'Global Top' }}</h2>
+                          <button type="button" class="m-see-all" (click)="openChart('global-top')">{{ i18n.currentLang() === 'ru' ? 'Весь топ' : 'Full chart' }}</button>
+                        </div>
+                        <div class="m-chart-panel-list">
+                          @for (track of homeGlobalTopTracks().slice(0, 12); track track.id; let i = $index) {
+                            <button type="button" class="m-chart-track-row" [class.playing]="audioService.currentTrack()?.id === track.id" (click)="playTrackFromList(track, homeGlobalTopTracks(), i)">
+                              <span class="m-chart-rank font-mono">{{ i + 1 }}</span>
+                              <div class="m-recent-thumb">
+                                @if (track.coverUrl) {
+                                  <img [src]="formatCover(track.coverUrl, track.title, track.artist, 120)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
+                                } @else {
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                                }
+                              </div>
+                              <div class="m-recent-meta">
+                                <span class="m-recent-title notranslate" translate="no">{{ track.title }}</span>
+                                <span class="m-recent-sub notranslate" translate="no">{{ track.artist }}</span>
+                              </div>
+                              <span class="m-recent-play" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                              </span>
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </section>
+                }
+
+                @if (homePopularArtists().length > 0) {
+                  <section class="m-music-block">
+                    <div class="m-section-row-head">
+                      <h2 class="m-section-left-title">{{ i18n.currentLang() === 'ru' ? 'Популярные исполнители' : 'Popular Artists' }}</h2>
+                    </div>
+                    <div class="m-artists-grid">
+                      @for (artist of homePopularArtists(); track artist.name) {
+                        <button type="button" class="m-artist-circle-card" (click)="selectArtist(artist)">
+                          <div class="m-artist-portrait">
+                            @if (artist.picture) {
+                              <img [src]="artist.picture" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+                            } @else {
+                              <span>{{ artist.name.slice(0, 1).toUpperCase() }}</span>
+                            }
+                          </div>
+                          <span class="m-artist-name notranslate" translate="no">{{ artist.name }}</span>
+                        </button>
+                      }
+                    </div>
+                  </section>
+                }
+
+                @if (mobileNewTracks().length > 0) {
+                  <section class="m-music-block">
+                    <div class="m-section-row-head">
+                      <h2 class="m-section-left-title">{{ i18n.currentLang() === 'ru' ? 'Новинки и популярное' : 'New & Trending' }}</h2>
+                      <button type="button" class="m-see-all" (click)="setMobileHomeSegment('music')">{{ i18n.currentLang() === 'ru' ? 'Вся музыка' : 'All music' }}</button>
+                    </div>
+                    <div class="m-grid-cards">
+                      @for (track of mobileNewTracks(); track track.id; let i = $index) {
+                        <button type="button" class="m-square-card m-card-hoverable" (click)="playPopularTrack(track, i)">
+                          <div class="m-square-cover">
+                            @if (track.coverUrl) {
+                              <img [src]="formatCover(track.coverUrl, track.title, track.artist, 240)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
+                            } @else {
+                              <div class="m-cover-fallback">
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                              </div>
+                            }
+                            <span class="m-card-play-badge" aria-hidden="true">
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 2px;"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                            </span>
+                          </div>
+                          <span class="m-card-title notranslate" translate="no">{{ track.title }}</span>
+                          <span class="m-card-sub notranslate" translate="no">{{ track.artist }}</span>
+                        </button>
+                      }
+                    </div>
+                  </section>
+                }
+
+                @if (mobileSimilarAlbums().length > 0) {
+                  <section class="m-music-block">
+                    <div class="m-section-row-head">
+                      <h2 class="m-section-left-title notranslate" translate="no">
+                        {{ i18n.currentLang() === 'ru' ? 'Альбомы — похоже на: ' : 'Albums — similar to: ' }}{{ mobileSimilarTitle() }}
+                      </h2>
+                      <button type="button" class="m-see-all" (click)="setMobileHomeSegment('music')">{{ i18n.currentLang() === 'ru' ? 'Смотреть ещё' : 'See more' }}</button>
+                    </div>
+                    <div class="m-grid-cards">
+                      @for (album of mobileSimilarAlbums(); track album.id) {
+                        <button type="button" class="m-square-card m-card-hoverable" (click)="selectAlbum(album)">
+                          <div class="m-square-cover">
+                            @if (album.cover_url) {
+                              <img [src]="formatCover(album.cover_url, album.title, album.artist, 240)" (error)="onCoverError($event, { title: album.title, artist: album.artist })" alt="" loading="lazy" decoding="async" />
+                            }
+                            <span class="m-card-play-badge" aria-hidden="true">
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 2px;"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                            </span>
+                          </div>
+                          <span class="m-card-title notranslate" translate="no">{{ album.title }}</span>
+                          <span class="m-card-sub notranslate" translate="no">{{ album.artist }}</span>
+                        </button>
+                      }
+                    </div>
+                  </section>
+                }
+
+                @if (mobileRecentTracks().length > 0) {
+                  <section class="m-music-block">
+                    <div class="m-section-row-head">
+                      <h2 class="m-section-left-title">{{ i18n.currentLang() === 'ru' ? 'Недавно слушали' : 'Recently Played' }}</h2>
+                      <button type="button" class="m-see-all" (click)="openHistoryModal()">{{ i18n.currentLang() === 'ru' ? 'Показать все' : 'Show all' }}</button>
+                    </div>
+                    <div class="m-recent-list-grid">
+                      @for (track of mobileRecentTracks().slice(0, 8); track track.id; let i = $index) {
+                        <button type="button" class="m-recent-row" (click)="playPopularTrack(track, i)">
+                          <div class="m-recent-thumb">
+                            @if (track.coverUrl) {
+                              <img [src]="formatCover(track.coverUrl, track.title, track.artist, 120)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
+                            } @else {
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                            }
+                          </div>
+                          <div class="m-recent-meta">
+                            <span class="m-recent-title notranslate" translate="no">{{ track.title }}</span>
+                            <span class="m-recent-sub notranslate" translate="no">{{ track.artist }}</span>
+                          </div>
+                          <span class="m-recent-play" aria-hidden="true">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                          </span>
+                        </button>
+                      }
+                    </div>
+                  </section>
+                }
+
+                @if (libraryService.radioStations().length > 0) {
+                  <section class="m-music-block">
+                    <div class="m-section-row-head">
+                      <h2 class="m-section-left-title">{{ i18n.currentLang() === 'ru' ? 'Радио в эфире' : 'Live Radio' }}</h2>
+                      <button type="button" class="m-see-all" (click)="setMobileHomeSegment('radio')">{{ i18n.currentLang() === 'ru' ? 'Все станции' : 'All stations' }}</button>
+                    </div>
+                    <div class="m-radio-grid">
+                      @for (st of libraryService.radioStations().slice(0, 6); track st.id) {
+                        <button type="button" class="m-radio-card" [class.playing]="audioService.currentTrack()?.audioUrl === st.streamUrl" (click)="playRadioStation(st)">
+                          <div class="m-radio-cover">
+                            @if (audioService.currentTrack()?.audioUrl === st.streamUrl && audioService.isPlaying()) {
+                              <div class="audio-bar-anim"><span></span><span></span><span></span></div>
+                            } @else if (st.favicon) {
+                              <img [src]="st.favicon" alt="" loading="lazy" />
+                            } @else {
+                              <span>FM</span>
+                            }
+                          </div>
+                          <div class="m-radio-info">
+                            <span class="m-radio-name">{{ st.name }}</span>
+                            <span class="m-radio-sub">{{ st.genre || st.country || 'Live' }} • {{ st.bitrate || 'Live' }}</span>
+                          </div>
+                        </button>
+                      }
+                    </div>
+                  </section>
+                }
+              </div>
             }
 
             <!-- Segment: МУЗЫКА (Frame 7) -->
@@ -1036,8 +1238,8 @@
                 <section class="m-music-block">
                   <h2 class="m-section-center-title">{{ i18n.currentLang() === 'ru' ? 'Новинки' : 'New Releases' }}</h2>
                   <div class="m-grid-3">
-                    @for (track of mobileNewTracks().slice(0, 3); track track.id; let i = $index) {
-                      <button type="button" class="m-square-card" (click)="playPopularTrack(track, i)">
+                    @for (track of mobileNewTracks(); track track.id; let i = $index) {
+                      <button type="button" class="m-square-card m-card-hoverable" (click)="playPopularTrack(track, i)">
                         <div class="m-square-cover">
                           @if (track.coverUrl) {
                             <img [src]="formatCover(track.coverUrl, track.title, track.artist, 240)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
@@ -1055,8 +1257,8 @@
                     <div class="m-section-kicker">{{ i18n.currentLang() === 'ru' ? 'Похоже на:' : 'Similar to:' }}</div>
                     <h2 class="m-section-center-title notranslate" translate="no">{{ mobileSimilarTitle() }}</h2>
                     <div class="m-grid-3">
-                      @for (album of mobileSimilarAlbums().slice(0, 3); track album.id) {
-                        <button type="button" class="m-square-card" (click)="selectAlbum(album)">
+                      @for (album of mobileSimilarAlbums(); track album.id) {
+                        <button type="button" class="m-square-card m-card-hoverable" (click)="selectAlbum(album)">
                           <div class="m-square-cover">
                             @if (album.cover_url) {
                               <img [src]="formatCover(album.cover_url, album.title, album.artist, 240)" (error)="onCoverError($event, { title: album.title, artist: album.artist })" alt="" loading="lazy" decoding="async" />
@@ -1150,7 +1352,7 @@
 
                   <div class="chart-detail-meta">
                     <div class="chart-meta-tag font-mono">{{ i18n.currentLang() === 'ru' ? 'РЕЙТИНГ' : 'CHART' }}</div>
-                    <h1 class="chart-detail-title">{{ chart.title }}</h1>
+                    <h1 class="chart-detail-title">{{ cleanChartTitle(chart.id, chart.title) }}</h1>
                     <p class="chart-detail-sub">{{ chart.subtitle }}</p>
                     <div class="chart-detail-stats font-mono">
                       {{ chart.tracks.length }} {{ i18n.currentLang() === 'ru' ? 'треков' : 'tracks' }} • {{ chart.updated_at }}
@@ -1445,7 +1647,7 @@
                           </button>
                         </div>
                         <div class="chart-card-info">
-                          <div class="chart-card-title">{{ c.title }}</div>
+                          <div class="chart-card-title">{{ cleanChartTitle(c.id, c.title) }}</div>
                           <div class="chart-card-sub">{{ c.subtitle }}</div>
                           <div class="chart-card-meta font-mono">{{ c.track_count }} {{ i18n.t('common.tracks') }} • {{ c.updated_at }}</div>
                         </div>
@@ -1461,7 +1663,7 @@
         
         <!-- Mobile Library View (All tracks + Playlists + Downloads) -->
         @if (activeTab() === 'library' && isMobileViewport()) {
-          <div class="m-library-shell mobile-only">
+          <div class="m-library-shell">
             <div class="m-library-bar">
               <div class="m-library-pills">
                 <button
@@ -1780,7 +1982,7 @@
           }
 
           @if (isMobileViewport()) {
-          <div class="mobile-tracks-list mobile-only" #trackListContainer>
+          <div class="mobile-tracks-list" #trackListContainer>
             @if (trackWindow.topSpacerPx > 0) {
               <div class="virtual-spacer-item" aria-hidden="true" [style.height.px]="trackWindow.topSpacerPx"></div>
             }

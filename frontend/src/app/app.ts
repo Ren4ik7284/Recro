@@ -312,13 +312,33 @@ export class App implements OnInit, OnDestroy {
 
   readonly mobileNewTracks = computed(() => {
     const pop = this.homeData()?.popular_tracks || [];
-    return (pop.length > 0 ? pop : this.libraryService.tracks()).slice(0, 6);
+    return (pop.length > 0 ? pop : this.libraryService.tracks()).slice(0, 12);
   });
 
   readonly mobileSimilarAlbums = computed(() => {
     const albums = this.homeData()?.popular_albums || [];
-    return albums.slice(0, 6);
+    return albums.slice(0, 12);
   });
+
+  readonly homePopularArtists = computed(() => (this.homeData()?.popular_artists || []).slice(0, 10));
+  readonly homeRuTopTracks = signal<Track[]>([]);
+  readonly homeGlobalTopTracks = signal<Track[]>([]);
+
+  cleanChartTitle(chartId: string, fallback: string): string {
+    const ru = this.i18n.currentLang() === 'ru';
+    switch (chartId) {
+      case 'global-top':
+        return ru ? 'Мировой топ' : 'Global Top';
+      case 'ru-top':
+        return ru ? 'Топ: Россия и СНГ' : 'Top: RU & CIS';
+      case 'soundcloud-top':
+        return ru ? 'Фонк и ремиксы' : 'Phonk & Remixes';
+      case 'viral-trends':
+        return ru ? 'Вирусные хиты' : 'Viral Hits';
+      default:
+        return fallback.replace(/spotify|yandex|яндекс|soundcloud|tiktok|reels/gi, '').trim() || (ru ? 'Топ чарт' : 'Top Chart');
+    }
+  }
 
   readonly mobileSimilarTitle = computed(() => {
     const cur = this.audioService.currentTrack();
@@ -1374,6 +1394,7 @@ export class App implements OnInit, OnDestroy {
         if (data.charts && data.charts.length > 0) {
           this.charts.set(data.charts);
         }
+        this.loadHomeTopTracks();
       } else if (!this.homeData()) {
         this.homeLoadError.set(true);
       }
@@ -1454,6 +1475,36 @@ export class App implements OnInit, OnDestroy {
       el.scrollLeft += event.deltaY;
       event.preventDefault();
     }
+  }
+
+  private isLoadingHomeTopTracks = false;
+
+  async loadHomeTopTracks() {
+    if (this.isLoadingHomeTopTracks) return;
+    if (this.homeRuTopTracks().length > 0 && this.homeGlobalTopTracks().length > 0) return;
+    this.isLoadingHomeTopTracks = true;
+    try {
+      const [ruDetail, globalDetail] = await Promise.all([
+        this.libraryService.getChartDetail('ru-top').catch(() => null),
+        this.libraryService.getChartDetail('global-top').catch(() => null),
+      ]);
+      if (ruDetail?.tracks?.length) {
+        this.homeRuTopTracks.set(ruDetail.tracks.slice(0, 20));
+      }
+      if (globalDetail?.tracks?.length) {
+        this.homeGlobalTopTracks.set(globalDetail.tracks.slice(0, 20));
+      }
+      this.cdr.markForCheck();
+    } catch {
+      // silent non-fatal enrichment
+    } finally {
+      this.isLoadingHomeTopTracks = false;
+    }
+  }
+
+  playTrackFromList(track: Track, list: Track[], index: number) {
+    this.audioService.playTrack(track, list, false, index);
+    this.showToast(`Воспроизведение: ${track.title}`);
   }
 
   playPopularTrack(track: Track, index: number) {
