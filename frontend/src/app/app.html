@@ -1461,11 +1461,17 @@
         }
 
         
-        <!-- Mobile Library View (Figma Frame 3: Плейлисты | Скачано) -->
+        <!-- Mobile Library View (All tracks + Playlists + Downloads) -->
         @if (activeTab() === 'library' && isMobileViewport()) {
           <div class="m-library-shell mobile-only">
             <div class="m-library-bar">
               <div class="m-library-pills">
+                <button
+                  type="button"
+                  class="m-lib-pill"
+                  [class.active]="mobileLibraryFilter() === 'all'"
+                  (click)="mobileLibraryFilter.set('all')"
+                >{{ i18n.currentLang() === 'ru' ? 'Все' : 'All' }}</button>
                 <button
                   type="button"
                   class="m-lib-pill"
@@ -1493,7 +1499,7 @@
               </div>
             </div>
 
-            @if (mobileLibraryFilter() === 'playlists') {
+            @if (mobileLibraryFilter() === 'all' || mobileLibraryFilter() === 'playlists') {
               <div class="m-library-list">
                 <button type="button" class="m-lib-row" (click)="setView('favorites')">
                   <div class="m-lib-cover m-lib-cover-fav">
@@ -1522,11 +1528,50 @@
                   </button>
                 }
               </div>
-            } @else {
+            }
+
+            @if (mobileLibraryFilter() === 'all') {
+              <div class="m-lib-section-head">
+                <span>{{ i18n.currentLang() === 'ru' ? 'Треки в медиатеке' : 'Library Tracks' }}</span>
+                <span class="m-lib-count font-mono">{{ mobileLibraryTracks().length }}</span>
+              </div>
+              <div class="m-library-list">
+                @for (track of mobileLibraryTracks(); track track.id) {
+                  <div class="m-lib-row" [class.playing]="audioService.currentTrack()?.id === track.id" (click)="audioService.playTrack(track, mobileLibraryTracks())">
+                    <div class="m-lib-cover m-lib-cover-track">
+                      @if (track.coverUrl) {
+                        <img [src]="formatCover(track.coverUrl, track.title, track.artist, 120)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
+                      } @else {
+                        <span>♪</span>
+                      }
+                    </div>
+                    <div class="m-lib-meta">
+                      <span class="m-lib-title notranslate" translate="no">{{ track.title }}</span>
+                      <span class="m-lib-sub notranslate" translate="no">{{ track.artist }}</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="m-lib-track-fav"
+                      [class.active]="libraryService.isTrackFavorite(track)"
+                      (click)="$event.stopPropagation(); toggleFavorite(track, $event)"
+                      [title]="i18n.t('player.like')"
+                    >
+                      <svg width="17" height="17" viewBox="0 0 24 24" [attr.fill]="libraryService.isTrackFavorite(track) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2">
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                      </svg>
+                    </button>
+                  </div>
+                } @empty {
+                  <div class="m-lib-empty">{{ i18n.currentLang() === 'ru' ? 'В медиатеке пока нет треков' : 'No tracks in your library yet' }}</div>
+                }
+              </div>
+            }
+
+            @if (mobileLibraryFilter() === 'offline') {
               <div class="m-library-list">
                 @for (track of mobileOfflineTracks(); track track.id) {
-                  <button type="button" class="m-lib-row" (click)="playTrack(track)">
-                    <div class="m-lib-cover">
+                  <div class="m-lib-row" [class.playing]="audioService.currentTrack()?.id === track.id" (click)="audioService.playTrack(track, mobileOfflineTracks())">
+                    <div class="m-lib-cover m-lib-cover-track">
                       @if (track.coverUrl) {
                         <img [src]="formatCover(track.coverUrl, track.title, track.artist, 120)" (error)="onCoverError($event, track)" alt="" loading="lazy" />
                       } @else {
@@ -1537,7 +1582,7 @@
                       <span class="m-lib-title notranslate" translate="no">{{ track.title }}</span>
                       <span class="m-lib-sub notranslate" translate="no">{{ track.artist }}</span>
                     </div>
-                  </button>
+                  </div>
                 } @empty {
                   <div class="m-lib-empty">{{ i18n.currentLang() === 'ru' ? 'Скачанных треков пока нет' : 'No downloaded tracks yet' }}</div>
                 }

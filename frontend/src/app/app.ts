@@ -276,7 +276,7 @@ export class App implements OnInit, OnDestroy {
   readonly isMobilePlayerMenuOpen = signal<boolean>(false);
   readonly waveBurstToken = signal<number>(0);
   readonly mobileHomeSegment = signal<'music' | 'all' | 'radio'>('all');
-  readonly mobileLibraryFilter = signal<'playlists' | 'offline'>('playlists');
+  readonly mobileLibraryFilter = signal<'all' | 'playlists' | 'offline'>('all');
   readonly mobileRecommendedTags = [
     'FRIENDLY THUG 52 NGG',
     'ALBLAK 52',
@@ -285,6 +285,10 @@ export class App implements OnInit, OnDestroy {
     'Lo-Fi',
     'Phonk',
   ];
+
+  readonly mobileLibraryTracks = computed(() =>
+    this.libraryService.tracks().filter((t) => !t.playlistOnly)
+  );
 
   readonly mobileOfflineTracks = computed(() =>
     this.libraryService.tracks().filter((t) => Boolean(t.isOffline || this.offlineService.isTrackOffline(t.id)))
