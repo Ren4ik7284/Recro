@@ -9505,3 +9505,100 @@ app-header-bar {
     }
   }
 }
+
+/* =========================================================================
+   Desktop Scaling for Unified Mobile-Redesign UI (>= 769px)
+   Makes the wave sphere, typography, spacing, and grids feel full on PC
+   ========================================================================= */
+@media (min-width: 769px) {
+  .app-layout.mobile-redesign {
+    .view-container {
+      padding: 16px 36px 40px !important;
+      max-width: 1240px;
+      margin: 0 auto;
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .m-home-shell,
+    .m-library-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      gap: 28px;
+    }
+
+    .m-wave-hero {
+      padding: 36px 0 32px;
+    }
+
+    .m-wave-sphere-stage {
+      height: 430px;
+      margin: 12px 0 24px;
+
+      app-wave-sphere {
+        transform: scale(1.45);
+        transform-origin: center center;
+      }
+    }
+
+    .m-wave-title {
+      font-size: 56px;
+      margin-bottom: 12px;
+    }
+
+    .m-wave-controls {
+      gap: 40px;
+      margin-bottom: 28px;
+    }
+
+    .m-wave-side-btn {
+      width: 56px;
+      height: 56px;
+    }
+
+    .m-wave-play-btn {
+      width: 78px;
+      height: 78px;
+    }
+
+    .m-section-head h2,
+    .m-section-title {
+      font-size: 26px;
+    }
+
+    .m-hscroll {
+      display: grid !important;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) !important;
+      gap: 20px !important;
+      overflow-x: visible !important;
+    }
+
+    .m-chart-circle-card {
+      width: 100% !important;
+      align-items: center;
+    }
+
+    .m-chart-circle {
+      width: 132px !important;
+      height: 132px !important;
+    }
+
+    .m-track-row {
+      padding: 12px 14px;
+      border-radius: 14px;
+    }
+
+    .m-track-row:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .mobile-bottom-nav {
+      justify-content: center;
+      gap: 48px;
+      height: 68px;
+      min-height: 68px;
+      max-height: 68px;
+      padding-bottom: 0;
+    }
+  }
+}
