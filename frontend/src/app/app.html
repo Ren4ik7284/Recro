@@ -1,15 +1,57 @@
-<div class="app-layout" [class.glass-tint-mode]="bgService.isGlassTinted() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" (click)="activePlaylistPickerTrackId.set(null)">
-  @if (bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
-    @defer (when bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
+<div class="app-layout" [class.mobile-redesign]="isMobileViewport()" [class.glass-tint-mode]="!isMobileViewport() && bgService.isGlassTinted() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" (click)="activePlaylistPickerTrackId.set(null)">
+  @if (!isMobileViewport() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
+    @defer (when !isMobileViewport() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
       <app-live-background></app-live-background>
     }
   }
-  @if (ambientService.isEnabled() && !bgService.hasCustomWallpaper() && (!bgService.applyGlobally() || bgService.activePreset() === 'default' || bgService.activePreset() === 'off')) {
+  @if (!isMobileViewport() && ambientService.isEnabled() && !bgService.hasCustomWallpaper() && (!bgService.applyGlobally() || bgService.activePreset() === 'default' || bgService.activePreset() === 'off')) {
     <div 
       class="ambient-glow-backdrop" 
       [style.--glow-p]="ambientService.palette().primary" 
       [style.--glow-s]="ambientService.palette().secondary"
     ></div>
+  }
+
+  <!-- Mobile Redesign Top Bar (matches Figma iPhone 17 frames 1-4, 7-8) -->
+  @if (isMobileViewport()) {
+    <header class="m-topbar mobile-only">
+      <button type="button" class="m-topbar-brand" (click)="setMobileHomeSegment('all')">Recro</button>
+
+      @if (activeTab() === 'all' && !selectedChart()) {
+        <div class="m-topbar-segments" role="tablist">
+          <button
+            type="button"
+            class="m-seg-pill"
+            [class.active]="mobileHomeSegment() === 'music'"
+            (click)="setMobileHomeSegment('music')"
+          >{{ i18n.currentLang() === 'ru' ? 'Музыка' : 'Music' }}</button>
+          <button
+            type="button"
+            class="m-seg-pill"
+            [class.active]="mobileHomeSegment() === 'all'"
+            (click)="setMobileHomeSegment('all')"
+          >{{ i18n.currentLang() === 'ru' ? 'Всё' : 'All' }}</button>
+          <button
+            type="button"
+            class="m-seg-pill"
+            [class.active]="mobileHomeSegment() === 'radio'"
+            (click)="setMobileHomeSegment('radio')"
+          >{{ i18n.currentLang() === 'ru' ? 'Радио' : 'Radio' }}</button>
+        </div>
+      } @else {
+        <div class="m-topbar-title">{{ mobileTopbarTitle() }}</div>
+      }
+
+      <button type="button" class="m-topbar-avatar" (click)="onMobileAvatarClick()" [title]="i18n.t('nav.profile')">
+        @if (authService.isAuthenticated() && authService.currentUser()?.avatar_url; as avatar) {
+          <img [src]="avatar" alt="" referrerpolicy="no-referrer" />
+        } @else if (authService.isAuthenticated()) {
+          <span>{{ authService.currentUser()?.username?.slice(0, 1)?.toUpperCase() || 'R' }}</span>
+        } @else {
+          <span>R</span>
+        }
+      </button>
+    </header>
   }
   
   <app-header-bar
@@ -187,7 +229,7 @@
 
           <!-- Smart Wave Hero Card (Моя Волна) -->
           <!-- Smart Wave Centered Player Card (Моя Волна) -->
-          @if (activeTab() === 'all') {
+          @if (activeTab() === 'all' && !isMobileViewport()) {
             <div class="smart-wave-card" [class.wave-active]="recService.isMixActive()">
               <!-- Top bar with status and burger settings -->
               <div class="wave-card-topbar">
@@ -490,6 +532,14 @@
                   }
                 </button>
               </div>
+              @if (isMobileViewport()) {
+                <div class="m-search-rec-row">
+                  <span class="m-rec-label">{{ i18n.currentLang() === 'ru' ? 'Рекомендуем:' : 'Recommended:' }}</span>
+                  @for (tag of mobileRecommendedTags; track tag) {
+                    <button type="button" class="m-rec-chip" (click)="searchRecommendedTag(tag)">{{ tag }}</button>
+                  }
+                </div>
+              }
             </div>
 
             @if (libraryService.isSearchingOnline()) {
@@ -853,7 +903,209 @@
           </div>
         }
 
-        @if (activeTab() === 'all') {
+        @if (activeTab() === 'all' && isMobileViewport() && !selectedChart()) {
+          <div class="m-home-shell mobile-only">
+            <!-- Segment: ВСЁ (Frame 1) -->
+            @if (mobileHomeSegment() === 'all') {
+              <section class="m-wave-hero">
+                <h1 class="m-wave-title">{{ i18n.t('wave.title') }}</h1>
+
+                <div class="m-wave-controls">
+                  <button type="button" class="m-wave-side-btn" (click)="audioService.prev()" [title]="i18n.t('player.prev')">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="19 20 9 12 19 4 19 20"/>
+                      <rect x="5" y="5" width="2.5" height="14" rx="1"/>
+                    </svg>
+                  </button>
+
+                  <button type="button" class="m-wave-play-btn" (click)="recService.isMixActive() ? audioService.togglePlay() : toggleSmartMix(recService.currentMood())" [title]="i18n.t('wave.start')">
+                    @if (recService.isMixActive() && audioService.isPlaying()) {
+                      <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                        <rect width="4.5" height="16" x="6" y="4" rx="1.2"/>
+                        <rect width="4.5" height="16" x="13.5" y="4" rx="1.2"/>
+                      </svg>
+                    } @else {
+                      <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 3px;">
+                        <polygon points="6 4 20 12 6 20 6 4"/>
+                      </svg>
+                    }
+                  </button>
+
+                  <button type="button" class="m-wave-side-btn" (click)="audioService.next()" [title]="i18n.t('player.next')">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="5 4 15 12 5 20 5 4"/>
+                      <rect x="16.5" y="5" width="2.5" height="14" rx="1"/>
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="m-wave-track-pill" (click)="audioService.currentTrack() ? expandMobilePlayer() : toggleSmartMix(recService.currentMood())">
+                  <button type="button" class="m-pill-icon" (click)="$event.stopPropagation(); dislikeCurrentTrack()" [title]="i18n.t('player.dislike')">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="9"/>
+                      <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                  </button>
+                  <span class="m-pill-text notranslate" translate="no">
+                    @if (audioService.currentTrack(); as cur) {
+                      {{ cur.artist }} - {{ cur.title }}
+                    } @else {
+                      {{ i18n.currentLang() === 'ru' ? 'Нажмите, чтобы включить волну' : 'Tap to start your wave' }}
+                    }
+                  </span>
+                  @if (audioService.currentTrack(); as cur) {
+                    <button type="button" class="m-pill-icon" [class.active]="libraryService.isTrackFavorite(cur)" (click)="$event.stopPropagation(); toggleFavorite(cur, $event)" [title]="i18n.t('player.like')">
+                      <svg width="16" height="16" viewBox="0 0 24 24" [attr.fill]="libraryService.isTrackFavorite(cur) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2">
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                      </svg>
+                    </button>
+                  }
+                </div>
+
+                <p class="m-wave-tagline">
+                  {{ i18n.currentLang() === 'ru' ? 'Один из лучших музыкальных плееров • Recro Media' : 'Smart streaming & discovery • Recro Media' }}
+                </p>
+              </section>
+
+              <section class="m-quick-grid">
+                @for (tile of mobileQuickTiles(); track tile.id) {
+                  <button type="button" class="m-quick-tile" (click)="onMobileQuickTileClick(tile)">
+                    <div class="m-quick-thumb">
+                      @if (tile.coverUrl) {
+                        <img [src]="formatCover(tile.coverUrl, tile.title, undefined, 120)" alt="" loading="lazy" decoding="async" />
+                      } @else if (tile.type === 'favorites') {
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                        </svg>
+                      } @else {
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <path d="M9 18V5l12-2v13"/>
+                          <circle cx="6" cy="18" r="3"/>
+                          <circle cx="18" cy="16" r="3"/>
+                        </svg>
+                      }
+                    </div>
+                    <span class="m-quick-label notranslate" translate="no">{{ tile.title }}</span>
+                  </button>
+                }
+              </section>
+
+              @if (mobileTopCharts().length > 0) {
+                <section class="m-charts-section">
+                  <h2 class="m-section-center-title">{{ i18n.t('home.charts') }}</h2>
+                  <div class="m-charts-circles">
+                    @for (c of mobileTopCharts(); track c.id) {
+                      <button type="button" class="m-chart-circle-btn" (click)="openChart(c.id)">
+                        <div class="m-chart-circle">
+                          @if (c.cover_url) {
+                            <img [src]="formatCover(c.cover_url, c.title, undefined, 240)" (error)="onCoverError($event, { title: c.title })" alt="" loading="lazy" decoding="async" />
+                          } @else {
+                            <span>TOP</span>
+                          }
+                        </div>
+                        <span class="m-chart-circle-label">{{ c.title }}</span>
+                      </button>
+                    }
+                  </div>
+                </section>
+              }
+            }
+
+            <!-- Segment: МУЗЫКА (Frame 7) -->
+            @if (mobileHomeSegment() === 'music') {
+              @if (isLoadingHome() && !homeData()) {
+                <div class="home-loading-box font-mono">
+                  <div class="chart-spinner"></div>
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Загрузка каталога...' : 'Loading catalog...' }}</span>
+                </div>
+              } @else {
+                <section class="m-music-block">
+                  <h2 class="m-section-center-title">{{ i18n.currentLang() === 'ru' ? 'Новинки' : 'New Releases' }}</h2>
+                  <div class="m-grid-3">
+                    @for (track of mobileNewTracks().slice(0, 3); track track.id; let i = $index) {
+                      <button type="button" class="m-square-card" (click)="playPopularTrack(track, i)">
+                        <div class="m-square-cover">
+                          @if (track.coverUrl) {
+                            <img [src]="formatCover(track.coverUrl, track.title, track.artist, 240)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
+                          }
+                        </div>
+                        <span class="m-card-title notranslate" translate="no">{{ track.title }}</span>
+                        <span class="m-card-sub notranslate" translate="no">{{ track.artist }}</span>
+                      </button>
+                    }
+                  </div>
+                </section>
+
+                @if (mobileSimilarAlbums().length > 0) {
+                  <section class="m-music-block">
+                    <div class="m-section-kicker">{{ i18n.currentLang() === 'ru' ? 'Похоже на:' : 'Similar to:' }}</div>
+                    <h2 class="m-section-center-title notranslate" translate="no">{{ mobileSimilarTitle() }}</h2>
+                    <div class="m-grid-3">
+                      @for (album of mobileSimilarAlbums().slice(0, 3); track album.id) {
+                        <button type="button" class="m-square-card" (click)="selectAlbum(album)">
+                          <div class="m-square-cover">
+                            @if (album.cover_url) {
+                              <img [src]="formatCover(album.cover_url, album.title, album.artist, 240)" (error)="onCoverError($event, { title: album.title, artist: album.artist })" alt="" loading="lazy" decoding="async" />
+                            }
+                          </div>
+                          <span class="m-card-title notranslate" translate="no">{{ album.title }}</span>
+                          <span class="m-card-sub notranslate" translate="no">{{ album.artist }}</span>
+                        </button>
+                      }
+                    </div>
+                  </section>
+                }
+
+                @if (mobileRecentTracks().length > 0) {
+                  <section class="m-music-block">
+                    <div class="m-section-row-head">
+                      <h2 class="m-section-left-title">{{ i18n.currentLang() === 'ru' ? 'Недавно' : 'Recent' }}</h2>
+                      <button type="button" class="m-see-all" (click)="openHistoryModal()">{{ i18n.currentLang() === 'ru' ? 'Показать все' : 'Show all' }}</button>
+                    </div>
+                    <div class="m-horizontal-row">
+                      @for (track of mobileRecentTracks(); track track.id; let i = $index) {
+                        <button type="button" class="m-mini-card" (click)="playPopularTrack(track, i)">
+                          <div class="m-mini-cover">
+                            @if (track.coverUrl) {
+                              <img [src]="formatCover(track.coverUrl, track.title, track.artist, 120)" (error)="onCoverError($event, track)" alt="" loading="lazy" decoding="async" />
+                            }
+                          </div>
+                          <span class="m-card-title notranslate" translate="no">{{ track.title }}</span>
+                          <span class="m-card-sub notranslate" translate="no">{{ track.artist }}</span>
+                        </button>
+                      }
+                    </div>
+                  </section>
+                }
+              }
+            }
+
+            <!-- Segment: РАДИО (Frame 8) -->
+            @if (mobileHomeSegment() === 'radio') {
+              <section class="m-radio-list">
+                @for (st of libraryService.radioStations(); track st.id) {
+                  <button type="button" class="m-radio-row" [class.playing]="audioService.currentTrack()?.audioUrl === st.streamUrl" (click)="playRadioStation(st)">
+                    <div class="m-radio-cover">
+                      @if (audioService.currentTrack()?.audioUrl === st.streamUrl && audioService.isPlaying()) {
+                        <div class="audio-bar-anim"><span></span><span></span><span></span></div>
+                      } @else if (st.favicon) {
+                        <img [src]="st.favicon" alt="" loading="lazy" />
+                      } @else {
+                        <span>FM</span>
+                      }
+                    </div>
+                    <div class="m-radio-info">
+                      <span class="m-radio-name">{{ st.name }}</span>
+                      <span class="m-radio-sub">{{ st.genre || (st.country || 'Live') }} • {{ st.bitrate || 'Live Stream' }}</span>
+                    </div>
+                  </button>
+                }
+              </section>
+            }
+          </div>
+        }
+
+        @if (activeTab() === 'all' && (!isMobileViewport() || selectedChart())) {
           <div class="home-explore-view">
             @if (selectedChart(); as chart) {
               <!-- Chart Detail View inside Home -->
@@ -1193,7 +1445,92 @@
         }
 
         
-        @if (activeTab() !== 'streams' && activeTab() !== 'search' && activeTab() !== 'charts' && activeTab() !== 'all' && libraryService.filteredTracks().length > 0) {
+        <!-- Mobile Library View (Figma Frame 3: Плейлисты | Скачано) -->
+        @if (activeTab() === 'library' && isMobileViewport()) {
+          <div class="m-library-shell mobile-only">
+            <div class="m-library-bar">
+              <div class="m-library-pills">
+                <button
+                  type="button"
+                  class="m-lib-pill"
+                  [class.active]="mobileLibraryFilter() === 'playlists'"
+                  (click)="mobileLibraryFilter.set('playlists')"
+                >{{ i18n.currentLang() === 'ru' ? 'Плейлисты' : 'Playlists' }}</button>
+                <button
+                  type="button"
+                  class="m-lib-pill"
+                  [class.active]="mobileLibraryFilter() === 'offline'"
+                  (click)="mobileLibraryFilter.set('offline')"
+                >{{ i18n.currentLang() === 'ru' ? 'Скачано' : 'Downloads' }}</button>
+              </div>
+              <div class="m-library-actions">
+                <button type="button" class="m-lib-icon-btn" (click)="setView('search')" [title]="i18n.t('nav.search')">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+                  </svg>
+                </button>
+                <button type="button" class="m-lib-icon-btn" (click)="openCreatePlaylistModal()" [title]="i18n.t('nav.createPlaylist')">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            @if (mobileLibraryFilter() === 'playlists') {
+              <div class="m-library-list">
+                <button type="button" class="m-lib-row" (click)="setView('favorites')">
+                  <div class="m-lib-cover m-lib-cover-fav">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                    </svg>
+                  </div>
+                  <div class="m-lib-meta">
+                    <span class="m-lib-title">{{ i18n.currentLang() === 'ru' ? 'Любимые треки' : 'Liked Songs' }}</span>
+                    <span class="m-lib-sub">{{ i18n.currentLang() === 'ru' ? 'Плейлист • Recro media' : 'Playlist • Recro media' }}</span>
+                  </div>
+                </button>
+                @for (pl of libraryService.playlists(); track pl.id) {
+                  <button type="button" class="m-lib-row" (click)="setView('playlist', pl.id)">
+                    <div class="m-lib-cover">
+                      @if (pl.coverUrl) {
+                        <img [src]="pl.coverUrl" alt="" loading="lazy" />
+                      } @else {
+                        <span>{{ pl.coverText || '♪' }}</span>
+                      }
+                    </div>
+                    <div class="m-lib-meta">
+                      <span class="m-lib-title notranslate" translate="no">{{ pl.title }}</span>
+                      <span class="m-lib-sub">{{ i18n.currentLang() === 'ru' ? ('Плейлист • ' + pl.trackIds.length + ' тр.') : ('Playlist • ' + pl.trackIds.length + ' tr.') }}</span>
+                    </div>
+                  </button>
+                }
+              </div>
+            } @else {
+              <div class="m-library-list">
+                @for (track of mobileOfflineTracks(); track track.id) {
+                  <button type="button" class="m-lib-row" (click)="playTrack(track)">
+                    <div class="m-lib-cover">
+                      @if (track.coverUrl) {
+                        <img [src]="formatCover(track.coverUrl, track.title, track.artist, 120)" (error)="onCoverError($event, track)" alt="" loading="lazy" />
+                      } @else {
+                        <span>♪</span>
+                      }
+                    </div>
+                    <div class="m-lib-meta">
+                      <span class="m-lib-title notranslate" translate="no">{{ track.title }}</span>
+                      <span class="m-lib-sub notranslate" translate="no">{{ track.artist }}</span>
+                    </div>
+                  </button>
+                } @empty {
+                  <div class="m-lib-empty">{{ i18n.currentLang() === 'ru' ? 'Скачанных треков пока нет' : 'No downloaded tracks yet' }}</div>
+                }
+              </div>
+            }
+          </div>
+        }
+
+        @if (activeTab() !== 'streams' && activeTab() !== 'search' && activeTab() !== 'charts' && activeTab() !== 'all' && !(activeTab() === 'library' && isMobileViewport()) && libraryService.filteredTracks().length > 0) {
           @let trackWindow = trackListWindow();
           @if (!isMobileViewport()) {
           <div class="tracks-table-wrapper desktop-only" #trackListContainer>
@@ -1546,45 +1883,33 @@
 
   
   <nav class="mobile-bottom-nav mobile-only">
-    <button class="m-nav-item" [class.active]="activeTab() === 'all' && !recService.isMixActive()" (click)="setView('all')">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <button class="m-nav-item" [class.active]="activeTab() === 'all' && !isProfileModalOpen()" (click)="setView('all')">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
         <polyline points="9 22 9 12 15 12 15 22"/>
       </svg>
       <span>{{ i18n.t('nav.home') }}</span>
     </button>
 
-    <button class="m-nav-item" [class.active]="activeTab() === 'library'" (click)="setView('library')">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M9 18V5l12-2v13"/>
-        <circle cx="6" cy="18" r="3"/>
-        <circle cx="18" cy="16" r="3"/>
-      </svg>
-      <span>{{ i18n.t('nav.myMusic') }}</span>
-    </button>
-
-    <button class="m-nav-item m-nav-wave" [class.active]="recService.isMixActive()" (click)="toggleSmartMix()">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M2 10v4"/>
-        <path d="M6 7v10"/>
-        <path d="M10 4v16"/>
-        <path d="M14 8v8"/>
-        <path d="M18 5v14"/>
-        <path d="M22 10v4"/>
-      </svg>
-      <span>{{ i18n.t('nav.waveMobile') }}</span>
-    </button>
-
-    <button class="m-nav-item" [class.active]="activeTab() === 'search'" (click)="setView('search')">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <button class="m-nav-item" [class.active]="activeTab() === 'search' && !isProfileModalOpen()" (click)="setView('search')">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <circle cx="11" cy="11" r="8"/>
         <path d="m21 21-4.3-4.3"/>
       </svg>
       <span>{{ i18n.t('nav.search') }}</span>
     </button>
 
-    <button class="m-nav-item" [class.active]="isProfileModalOpen()" (click)="openProfileModal()">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <button class="m-nav-item" [class.active]="(activeTab() === 'library' || activeTab() === 'favorites' || activeTab() === 'offline' || activeTab() === 'playlist') && !isProfileModalOpen()" (click)="setView('library')">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="4" y1="7" x2="20" y2="7"/>
+        <line x1="4" y1="12" x2="20" y2="12"/>
+        <line x1="4" y1="17" x2="14" y2="17"/>
+      </svg>
+      <span>{{ i18n.currentLang() === 'ru' ? 'Моя медиатека' : 'Library' }}</span>
+    </button>
+
+    <button class="m-nav-item" [class.active]="isProfileModalOpen() || activeTab() === 'profile'" (click)="onMobileAvatarClick()">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
         <circle cx="12" cy="7" r="4"/>
       </svg>
@@ -1594,38 +1919,46 @@
 
   
   @if (isMobilePlayerExpanded() && audioService.currentTrack(); as cur) {
-    <div class="mobile-player-sheet" (touchstart)="onSheetTouchStart($event)" (touchmove)="onSheetTouchMove($event)" (touchend)="onSheetTouchEnd()">
+    <div class="mobile-player-sheet" (touchstart)="onSheetTouchStart($event)" (touchmove)="onSheetTouchMove($event)" (touchend)="onSheetTouchEnd()" (click)="isMobilePlayerMenuOpen.set(false)">
       <div class="sheet-top-bar">
-        <button class="btn-sheet-close" (click)="collapseMobilePlayer()">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button class="btn-sheet-close sheet-round-btn" (click)="collapseMobilePlayer()">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="6 9 12 15 18 9"/>
           </svg>
         </button>
-        <span class="sheet-title-center font-mono">{{ i18n.currentLang() === 'ru' ? 'СЕЙЧАС ИГРАЕТ' : 'NOW PLAYING' }}</span>
-        <div style="display: flex; align-items: center; gap: 4px;">
-          <button class="btn-sheet-close" (click)="lyricsService.openLyrics()" [title]="i18n.t('player.lyricsKaraoke')">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-              <line x1="8" y1="9" x2="16" y2="9"/>
-              <line x1="8" y1="13" x2="14" y2="13"/>
+        <span class="sheet-brand-pill">Recro</span>
+        <div class="sheet-more-wrap" (click)="$event.stopPropagation()">
+          <button class="btn-sheet-close sheet-round-btn" (click)="isMobilePlayerMenuOpen.set(!isMobilePlayerMenuOpen())" aria-label="More">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="5" cy="12" r="2"/>
+              <circle cx="12" cy="12" r="2"/>
+              <circle cx="19" cy="12" r="2"/>
             </svg>
           </button>
-          <button class="btn-sheet-close" (click)="audioService.toggleVisualizer()" [title]="i18n.t('player.visualizer')">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 20V10M18 20V4M6 20v-4"/>
-            </svg>
-          </button>
-          <button class="btn-sheet-close" (click)="openQueueDrawer()" [title]="i18n.t('player.queueDrawer')">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
-            </svg>
-          </button>
+          @if (isMobilePlayerMenuOpen()) {
+            <div class="sheet-more-menu">
+              <button type="button" (click)="openAddToPlaylistModal(cur); isMobilePlayerMenuOpen.set(false)">
+                {{ i18n.currentLang() === 'ru' ? 'В плейлист' : 'Add to playlist' }}
+              </button>
+              @if (!cur.isLiveStream) {
+                <button type="button" (click)="toggleOfflineTrack(cur, $event); isMobilePlayerMenuOpen.set(false)">
+                  {{ offlineService.isTrackOffline(cur.id) ? (i18n.currentLang() === 'ru' ? 'Удалить из скачанных' : 'Remove download') : (i18n.currentLang() === 'ru' ? 'Скачать оффлайн' : 'Download offline') }}
+                </button>
+              }
+              <button type="button" (click)="audioService.cycleAudioQuality()">
+                {{ i18n.currentLang() === 'ru' ? 'Качество: ' : 'Quality: ' }}{{ audioService.audioQuality() === 'lossless' ? 'FLAC' : (audioService.audioQuality() === 'high' ? '320K' : (audioService.audioQuality() === 'data_saver' ? '128K' : 'AUTO')) }}
+              </button>
+              <button type="button" (click)="audioService.cycleLosslessScaling()">
+                {{ audioService.losslessScalingLabel() }}
+              </button>
+            </div>
+          }
         </div>
       </div>
 
       <div class="sheet-art-wrap">
         <img 
-          [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 240)" 
+          [src]="libraryService.formatCoverUrl(cur.coverUrl, cur.title, cur.artist, 480)" 
           alt="" 
           class="sheet-art-img" 
           loading="eager"
@@ -1634,101 +1967,9 @@
         />
       </div>
 
-      <div class="sheet-meta-wrap">
-        <div class="sheet-track-info">
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <h2 class="sheet-track-title notranslate" translate="no">{{ cur.title }}</h2>
-            @if (audioService.isLosslessPlayback()) {
-              <span class="player-badge-lossless font-mono" style="font-size: 8px; vertical-align: middle;">LOSSLESS</span>
-            }
-          </div>
-          <p class="sheet-track-artist notranslate" translate="no">{{ cur.artist }}</p>
-        </div>
-        <button 
-          class="sheet-fav-btn" 
-          [class.favorited]="libraryService.isTrackFavorite(cur)"
-          (click)="toggleFavorite(cur, $event)"
-          [title]="i18n.t('player.like')"
-        >
-          <svg width="24" height="24" viewBox="0 0 24 24" [attr.fill]="libraryService.isTrackFavorite(cur) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2">
-            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
-          </svg>
-        </button>
-      </div>
-
-      <div class="sheet-utility-row">
-        <button 
-          class="sheet-util-btn" 
-          (click)="openAddToPlaylistModal(cur)"
-          [title]="i18n.t('player.addToPlaylist')"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
-            <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
-          </svg>
-          <span>{{ i18n.currentLang() === 'ru' ? 'В плейлист' : 'Playlist' }}</span>
-        </button>
-
-        <button 
-          class="sheet-util-btn sheet-dislike-btn" 
-          (click)="dislikeCurrentTrack()"
-          [title]="i18n.t('player.dislike')"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"/>
-            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
-          </svg>
-          <span>{{ i18n.currentLang() === 'ru' ? 'Не моё' : 'Dislike' }}</span>
-        </button>
-
-        @if (!cur.isLiveStream) {
-          <button 
-            class="sheet-util-btn" 
-            [class.favorited]="offlineService.isTrackOffline(cur.id)"
-            (click)="toggleOfflineTrack(cur, $event)"
-            [title]="offlineService.isTrackOffline(cur.id) ? (i18n.currentLang() === 'ru' ? 'Удалить из памяти' : 'Remove download') : (i18n.currentLang() === 'ru' ? 'Скачать для оффлайн' : 'Download offline')"
-          >
-            @if (offlineService.isDownloading(cur.id)) {
-              <svg class="spin-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
-              </svg>
-              <span>{{ i18n.currentLang() === 'ru' ? 'Загрузка...' : 'Loading...' }}</span>
-            } @else if (offlineService.isTrackOffline(cur.id)) {
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fafafa" stroke-width="2.5">
-                <path d="M20 6 9 17l-5-5"/>
-              </svg>
-              <span style="color: #fafafa;">{{ i18n.currentLang() === 'ru' ? 'Оффлайн' : 'Offline' }}</span>
-            } @else {
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="7 10 12 15 17 10"/>
-                <line x1="12" y1="15" x2="12" y2="3"/>
-              </svg>
-              <span>{{ i18n.currentLang() === 'ru' ? 'Скачать' : 'Download' }}</span>
-            }
-          </button>
-        }
-
-        <button 
-          class="sheet-util-btn ls-sheet-btn" 
-          [class.active]="audioService.isLosslessScalingActive()"
-          (click)="audioService.cycleLosslessScaling()"
-          [title]="audioService.getLosslessScalingTooltip()"
-        >
-          <span style="font-weight: 700;">{{ audioService.losslessScalingLabel() }}</span>
-        </button>
-
-        <button 
-          class="sheet-util-btn" 
-          [class.favorited]="audioService.isLosslessPlayback()"
-          (click)="audioService.cycleAudioQuality()"
-          [title]="'Качество: ' + audioService.audioQuality()"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/>
-          </svg>
-          <span [style.color]="audioService.isLosslessPlayback() ? '#38bdf8' : ''">{{ audioService.isLosslessPlayback() ? 'FLAC' : (audioService.audioQuality() === 'high' ? '320K' : (audioService.audioQuality() === 'data_saver' ? '128K' : 'AUTO')) }}</span>
-        </button>
+      <div class="sheet-meta-wrap sheet-meta-centered">
+        <h2 class="sheet-track-title notranslate" translate="no">{{ cur.title }}</h2>
+        <p class="sheet-track-artist notranslate" translate="no">{{ cur.artist }}</p>
       </div>
 
       <div class="sheet-scrubber-wrap">
@@ -1758,41 +1999,59 @@
       </div>
 
       <div class="sheet-controls-row">
-        <button class="sheet-ctrl-btn" [class.active]="audioService.isShuffle()" (click)="audioService.toggleShuffle()" [title]="audioService.isShuffle() ? i18n.t('player.shuffleOn') : i18n.t('player.shuffleOff')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>
+        <button class="sheet-ctrl-btn" (click)="dislikeCurrentTrack()" [title]="i18n.t('player.dislike')">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
           </svg>
         </button>
 
         <button class="sheet-ctrl-btn" (click)="audioService.prev()" [title]="i18n.t('player.prev')">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="19 20 9 12 19 4 19 20"/>
+            <rect x="5" y="5" width="2.5" height="14" rx="1"/>
           </svg>
         </button>
 
         <button class="sheet-play-btn" (click)="audioService.togglePlay()">
           @if (audioService.isPlaying()) {
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-              <rect width="4" height="16" x="6" y="4" rx="1"/><rect width="4" height="16" x="14" y="4" rx="1"/>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+              <rect width="4.5" height="16" x="6" y="4" rx="1.2"/>
+              <rect width="4.5" height="16" x="13.5" y="4" rx="1.2"/>
             </svg>
           } @else {
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-              <polygon points="6 3 20 12 6 21 6 3"/>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 3px;">
+              <polygon points="6 4 20 12 6 20 6 4"/>
             </svg>
           }
         </button>
 
         <button class="sheet-ctrl-btn" (click)="audioService.next()" [title]="i18n.t('player.next')">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="5 4 15 12 5 20 5 4"/>
+            <rect x="16.5" y="5" width="2.5" height="14" rx="1"/>
           </svg>
         </button>
 
         <button 
           class="sheet-ctrl-btn" 
+          [class.active]="libraryService.isTrackFavorite(cur)"
+          (click)="toggleFavorite(cur, $event)"
+          [title]="i18n.t('player.like')"
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" [attr.fill]="libraryService.isTrackFavorite(cur) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2">
+            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Bottom Pill Action Dock (Frame 5: Repeat, Share, T Lyrics, Queue, Shuffle) -->
+      <div class="sheet-bottom-dock">
+        <button 
+          class="sheet-dock-btn" 
           [class.active]="audioService.repeatMode() !== 'off'" 
           (click)="audioService.cycleRepeat()"
-          [title]="audioService.repeatMode() === 'one' ? i18n.t('player.repeatOne') : (audioService.repeatMode() === 'all' ? i18n.t('player.repeatAll') : i18n.t('player.repeatOff'))"
+          [title]="i18n.t('player.repeatAll')"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>
@@ -1801,66 +2060,32 @@
             <span class="repeat-one-badge font-mono">1</span>
           }
         </button>
-      </div>
 
-      <div class="sheet-vol-row">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-        </svg>
-        <input 
-          type="range"
-          min="0"
-          max="1"
-          step="0.02"
-          [value]="audioService.isMuted() ? 0 : audioService.volume()"
-          [style.--slider-progress.%]="audioService.isMuted() ? 0 : audioService.volume() * 100"
-          (input)="audioService.setVolume(+($any($event.target).value))"
-          class="mono-slider"
-        />
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
-        </svg>
-      </div>
+        <button class="sheet-dock-btn" (click)="shareCurrentTrack()" [title]="i18n.currentLang() === 'ru' ? 'Поделиться' : 'Share'">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+            <polyline points="16 6 12 2 8 6"/>
+            <line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+        </button>
 
-      <!-- Spotify-style Live Lyrics Card in Mobile Sheet -->
-      <div class="sheet-lyrics-card" (click)="lyricsService.openLyrics()">
-        <div class="sheet-lyrics-card-header">
-          <span class="sheet-lyrics-title font-mono">{{ i18n.currentLang() === 'ru' ? 'ТЕКСТ ПЕСНИ' : 'LYRICS' }}</span>
-          <button type="button" class="sheet-lyrics-expand-btn font-mono">
-            {{ i18n.currentLang() === 'ru' ? 'НА ВЕСЬ ЭКРАН' : 'FULLSCREEN' }}
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="15 3 21 3 21 9"/>
-              <polyline points="9 21 3 21 3 15"/>
-              <line x1="21" y1="3" x2="14" y2="10"/>
-              <line x1="3" y1="21" x2="10" y2="14"/>
-            </svg>
-          </button>
-        </div>
+        <button class="sheet-dock-btn sheet-lyrics-t-btn" (click)="lyricsService.openLyrics()" [title]="i18n.t('player.lyricsKaraoke')">
+          T
+        </button>
 
-        <div class="sheet-lyrics-preview">
-          @if (lyricsService.isLoading()) {
-            <p class="sheet-lyrics-loading font-mono">{{ i18n.currentLang() === 'ru' ? 'Поиск текста песни...' : 'Searching lyrics...' }}</p>
-          } @else if (lyricsService.currentLyrics(); as lyrics) {
-            @if (lyrics.lines.length > 0) {
-              @for (line of lyrics.lines; track $index; let i = $index) {
-                @if (i >= lyricsService.activeLineIndex() - 1 && i <= lyricsService.activeLineIndex() + 2) {
-                  <p 
-                    class="sheet-lyrics-line"
-                    [class.active]="i === lyricsService.activeLineIndex()"
-                    [class.past]="i < lyricsService.activeLineIndex()"
-                  >
-                    {{ line.text }}
-                  </p>
-                }
-              }
-            } @else {
-              <p class="sheet-lyrics-line active">{{ lyrics.plainText || (i18n.currentLang() === 'ru' ? 'Текст доступен' : 'Lyrics available') }}</p>
-            }
-          } @else {
-            <p class="sheet-lyrics-line past">{{ i18n.currentLang() === 'ru' ? 'Нажмите, чтобы открыть или загрузить текст песни' : 'Tap to open or load lyrics' }}</p>
-          }
-        </div>
+        <button class="sheet-dock-btn" (click)="openQueueDrawer()" [title]="i18n.t('player.queueDrawer')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="4" y1="7" x2="20" y2="7"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="17" x2="20" y2="17"/>
+          </svg>
+        </button>
+
+        <button class="sheet-dock-btn" [class.active]="audioService.isShuffle()" (click)="audioService.toggleShuffle()" [title]="i18n.t('player.shuffleOn')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>
+          </svg>
+        </button>
       </div>
     </div>
   }
@@ -3864,8 +4089,8 @@
     </div>
   }
 
-  @if (timerService.isTimerModalOpen() || timerService.isFinishModalOpen()) {
-    @defer (when timerService.isTimerModalOpen() || timerService.isFinishModalOpen()) {
+  @if (!isMobileViewport() && (timerService.isTimerModalOpen() || timerService.isFinishModalOpen())) {
+    @defer (when !isMobileViewport() && (timerService.isTimerModalOpen() || timerService.isFinishModalOpen())) {
       <app-sleep-timer-modal></app-sleep-timer-modal>
     }
   }
@@ -3888,8 +4113,8 @@
     }
   }
 
-  @if (bgService.isSettingsOpen()) {
-    @defer (when bgService.isSettingsOpen()) {
+  @if (!isMobileViewport() && bgService.isSettingsOpen()) {
+    @defer (when !isMobileViewport() && bgService.isSettingsOpen()) {
       <app-live-background-settings></app-live-background-settings>
     }
   }

@@ -271,6 +271,100 @@ export class App implements OnInit, OnDestroy {
 
   readonly isMobilePlayerExpanded = signal<boolean>(false);
   readonly isMobilePlaylistsOpen = signal<boolean>(false);
+  readonly isMobilePlayerMenuOpen = signal<boolean>(false);
+  readonly mobileHomeSegment = signal<'music' | 'all' | 'radio'>('all');
+  readonly mobileLibraryFilter = signal<'playlists' | 'offline'>('playlists');
+  readonly mobileRecommendedTags = [
+    'FRIENDLY THUG 52 NGG',
+    'ALBLAK 52',
+    'Whole Lotta Swag',
+    'Скриптонит',
+    'Lo-Fi',
+    'Phonk',
+  ];
+
+  readonly mobileOfflineTracks = computed(() =>
+    this.libraryService.tracks().filter((t) => Boolean(t.isOffline || this.offlineService.isTrackOffline(t.id)))
+  );
+
+  readonly mobileQuickTiles = computed(() => {
+    const items: Array<{ type: 'favorites' | 'playlist' | 'track'; id: string; title: string; coverUrl?: string; track?: Track }> = [
+      {
+        type: 'favorites',
+        id: 'fav',
+        title: this.i18n.currentLang() === 'ru' ? 'Любимые треки' : 'Liked Songs',
+      },
+    ];
+    for (const pl of this.libraryService.playlists().slice(0, 5)) {
+      if (items.length >= 6) break;
+      items.push({ type: 'playlist', id: pl.id, title: pl.title, coverUrl: pl.coverUrl });
+    }
+    const popTracks = this.homeData()?.popular_tracks || this.libraryService.tracks();
+    for (const t of popTracks) {
+      if (items.length >= 6) break;
+      items.push({ type: 'track', id: t.id, title: t.title, coverUrl: t.coverUrl, track: t });
+    }
+    return items;
+  });
+
+  readonly mobileNewTracks = computed(() => {
+    const pop = this.homeData()?.popular_tracks || [];
+    return (pop.length > 0 ? pop : this.libraryService.tracks()).slice(0, 6);
+  });
+
+  readonly mobileSimilarAlbums = computed(() => {
+    const albums = this.homeData()?.popular_albums || [];
+    return albums.slice(0, 6);
+  });
+
+  readonly mobileSimilarTitle = computed(() => {
+    const cur = this.audioService.currentTrack();
+    if (cur?.title) return cur.title;
+    const firstAlbum = this.homeData()?.popular_albums?.[0];
+    return firstAlbum?.title || 'Recro Mix';
+  });
+
+  readonly mobileRecentTracks = computed<Track[]>(() => {
+    const hist = this.historyList();
+    if (hist.length > 0) {
+      return hist.slice(0, 10).map((h) => ({
+        id: h.track_id,
+        title: h.track_title,
+        artist: h.track_artist,
+        album: '',
+        duration: h.duration || 0,
+        audioUrl: '',
+        coverUrl: h.cover_url,
+        genre: h.track_genre || '',
+        format: 'mp3',
+        bitrate: '',
+        plays: 0,
+        isFavorite: false,
+        addedAt: '',
+      }));
+    }
+    const lib = this.libraryService.tracks();
+    if (lib.length > 0) return lib.slice(0, 10);
+    return (this.homeData()?.popular_tracks || []).slice(0, 10);
+  });
+
+  readonly mobileTopCharts = computed(() => {
+    const list = this.homeData()?.charts || this.charts();
+    return list.slice(0, 3);
+  });
+
+  readonly mobileTopbarTitle = computed(() => {
+    const tab = this.activeTab();
+    if (tab === 'search') return this.i18n.currentLang() === 'ru' ? 'Поиск' : 'Search';
+    if (tab === 'library') return this.i18n.currentLang() === 'ru' ? 'Медиатека' : 'Library';
+    if (tab === 'profile') return this.i18n.currentLang() === 'ru' ? 'Профиль' : 'Profile';
+    if (tab === 'favorites') return this.i18n.currentLang() === 'ru' ? 'Любимые' : 'Favorites';
+    if (tab === 'offline') return this.i18n.currentLang() === 'ru' ? 'Скачано' : 'Downloads';
+    if (tab === 'streams') return this.i18n.currentLang() === 'ru' ? 'Радио' : 'Radio';
+    if (tab === 'charts') return this.i18n.currentLang() === 'ru' ? 'Чарты' : 'Charts';
+    if (tab === 'playlist') return this.currentPlaylist()?.title || (this.i18n.currentLang() === 'ru' ? 'Плейлист' : 'Playlist');
+    return 'Recro';
+  });
 
   readonly pwaService = inject(PwaService);
   readonly isMobileDevice = this.pwaService.isMobile;
@@ -1443,13 +1537,69 @@ export class App implements OnInit, OnDestroy {
   }
 
   expandMobilePlayer() {
+    this.isMobilePlayerMenuOpen.set(false);
     this.isMobilePlayerExpanded.set(true);
     this.navService.pushOverlay('player');
   }
 
   collapseMobilePlayer() {
+    this.isMobilePlayerMenuOpen.set(false);
     this.isMobilePlayerExpanded.set(false);
     this.navService.closeOverlay('player');
+  }
+
+  setMobileHomeSegment(segment: 'music' | 'all' | 'radio') {
+    this.mobileHomeSegment.set(segment);
+    if (this.activeTab() !== 'all') {
+      this.setView('all');
+    } else {
+      this.selectedChart.set(null);
+      if (segment !== 'radio' && !this.homeData()) {
+        this.loadHomeData();
+      }
+      const mainEl = this.mainScrollContainerRef()?.nativeElement;
+      if (mainEl) mainEl.scrollTop = 0;
+    }
+  }
+
+  onMobileAvatarClick() {
+    if (this.authService.isAuthenticated()) {
+      this.openProfileModal();
+    } else {
+      this.openAuthModal();
+    }
+  }
+
+  onMobileQuickTileClick(tile: { type: 'favorites' | 'playlist' | 'track'; id: string; track?: Track }) {
+    if (tile.type === 'favorites') {
+      this.setView('favorites');
+    } else if (tile.type === 'playlist') {
+      this.setView('playlist', tile.id);
+    } else if (tile.track) {
+      this.playPopularTrack(tile.track, 0);
+    }
+  }
+
+  searchRecommendedTag(tag: string) {
+    this.libraryService.searchQuery.set(tag);
+    this.triggerOnlineSearch();
+  }
+
+  async shareCurrentTrack() {
+    const cur = this.audioService.currentTrack();
+    if (!cur) return;
+    const text = `${cur.artist} — ${cur.title}`;
+    const url = typeof window !== 'undefined' ? window.location.origin : 'https://recro-player.vercel.app';
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({ title: 'Recro', text, url });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(`${text} • ${url}`);
+        this.showToast(this.i18n.currentLang() === 'ru' ? 'Ссылка скопирована' : 'Link copied');
+      }
+    } catch {}
   }
 
   openQueueDrawer() {

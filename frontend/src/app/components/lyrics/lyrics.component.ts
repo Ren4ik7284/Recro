@@ -193,4 +193,24 @@ export class LyricsComponent {
   onCoverError(event: Event, track?: any) {
     this.libraryService.handleCoverError(event, track);
   }
+
+  dislikeCurrentTrack() {
+    this.audioService.dislikeCurrentTrack();
+  }
+
+  async shareCurrentTrack() {
+    const cur = this.audioService.currentTrack();
+    if (!cur) return;
+    const text = `${cur.artist} — ${cur.title}`;
+    const url = typeof window !== 'undefined' ? window.location.origin : 'https://recro-player.vercel.app';
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({ title: 'Recro', text, url });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(`${text} • ${url}`);
+      }
+    } catch {}
+  }
 }

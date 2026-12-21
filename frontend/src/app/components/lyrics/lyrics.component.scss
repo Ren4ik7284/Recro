@@ -1838,3 +1838,133 @@
     }
   }
 }
+
+/* Mobile Redesign: Frame 6 Clean Lyrics Overlay */
+.m-lyrics-topbar,
+.m-lyrics-footer {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .lyrics-overlay {
+    background: #0d0d0f !important;
+    display: flex;
+    flex-direction: column;
+    padding: calc(10px + max(env(safe-area-inset-top, 0px), 6px)) 16px calc(14px + max(env(safe-area-inset-bottom, 0px), 8px));
+    box-sizing: border-box;
+  }
+
+  .lyrics-overlay .lyrics-backdrop,
+  .lyrics-overlay .lyrics-topbar,
+  .lyrics-overlay .lyrics-player-sidebar {
+    display: none !important;
+  }
+
+  .m-lyrics-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0 12px;
+    flex-shrink: 0;
+  }
+
+  .m-lyrics-icon-btn {
+    background: none;
+    border: none;
+    color: #ffffff;
+    width: 38px;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .m-lyrics-meta {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    padding: 0 8px;
+  }
+
+  .m-lyrics-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .m-lyrics-artist {
+    font-size: 11px;
+    color: #a1a1aa;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lyrics-main-content {
+    height: auto !important;
+    flex: 1 1 auto !important;
+    min-height: 0;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 4px;
+    background: #141416;
+    overflow: hidden;
+  }
+
+  .lyrics-scroll-viewport {
+    padding: 18px 16px !important;
+  }
+
+  .m-lyrics-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 14px;
+    flex-shrink: 0;
+  }
+
+  .m-lyrics-progress-label {
+    font-size: 12px;
+    color: #a1a1aa;
+  }
+
+  .m-lyrics-time-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #8e8e93;
+    margin-top: 4px;
+  }
+
+  .m-lyrics-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px 0;
+  }
+
+  .m-lyrics-ctrl {
+    background: none;
+    border: none;
+    color: #d4d4d8;
+    padding: 8px;
+    cursor: pointer;
+    &.active { color: #ffffff; }
+  }
+
+  .m-lyrics-play-btn {
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    background: #ffffff;
+    color: #09090b;
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+}

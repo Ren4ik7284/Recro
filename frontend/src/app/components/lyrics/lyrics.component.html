@@ -1,6 +1,6 @@
 <div class="lyrics-overlay" [class.open]="lyricsService.isLyricsOpen()">
-  <!-- Dynamic blurred ambient backdrop from album art or live procedural/GIF background -->
-  <div class="lyrics-backdrop">
+  <!-- Dynamic blurred ambient backdrop (desktop only; monochrome clean bg on mobile) -->
+  <div class="lyrics-backdrop desktop-only">
     @if (lyricsService.isLyricsOpen() && bgService.activePreset() !== 'off') {
       <app-live-background></app-live-background>
       @if (bgService.activePreset() === 'default') {
@@ -20,8 +20,28 @@
     }
   </div>
 
+  <!-- Mobile Frame 6 Top Bar -->
+  <header class="m-lyrics-topbar mobile-only">
+    <button type="button" class="m-lyrics-icon-btn" (click)="lyricsService.closeLyrics()" aria-label="Close">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="6 9 12 15 18 9"/>
+      </svg>
+    </button>
+    <div class="m-lyrics-meta">
+      <div class="m-lyrics-title notranslate" translate="no">{{ audioService.currentTrack()?.title || '' }}</div>
+      <div class="m-lyrics-artist notranslate" translate="no">{{ audioService.currentTrack()?.artist || '' }}</div>
+    </div>
+    <button type="button" class="m-lyrics-icon-btn" (click)="shareCurrentTrack()" aria-label="Share">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+        <polyline points="16 6 12 2 8 6"/>
+        <line x1="12" y1="2" x2="12" y2="15"/>
+      </svg>
+    </button>
+  </header>
+
   <!-- Top Action Bar -->
-  <header class="lyrics-topbar">
+  <header class="lyrics-topbar desktop-only">
     <div class="lyrics-track-summary">
       <span class="lyrics-badge font-mono">{{ i18n.currentLang() === 'ru' ? 'ТЕКСТ ПЕСНИ' : 'LYRICS' }}</span>
     </div>
@@ -331,5 +351,57 @@
       }
     </section>
   </main>
+
+  <!-- Mobile Frame 6 Bottom Transport Bar -->
+  <footer class="m-lyrics-footer mobile-only">
+    <div class="m-lyrics-progress-label">{{ i18n.currentLang() === 'ru' ? 'Текст' : 'Lyrics' }}</div>
+    <div class="m-lyrics-scrubber">
+      <app-wavy-slider
+        [value]="isScrubbing() ? scrubTime() : audioService.currentTime()"
+        [max]="audioService.duration() || 100"
+        [isPlaying]="audioService.isPlaying()"
+        (scrubStart)="onScrubStart()"
+        (scrub)="onScrubberInput($event)"
+        (seek)="onScrubberChange($event)"
+      ></app-wavy-slider>
+      <div class="m-lyrics-time-row font-mono">
+        <span>{{ formatTime(isScrubbing() ? scrubTime() : audioService.currentTime()) }}</span>
+        <span>{{ formatTime(audioService.duration()) }}</span>
+      </div>
+    </div>
+    <div class="m-lyrics-controls">
+      <button type="button" class="m-lyrics-ctrl" (click)="dislikeCurrentTrack()" aria-label="Dislike">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+      <button type="button" class="m-lyrics-ctrl" (click)="audioService.prev()" aria-label="Previous">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+          <polygon points="19 20 9 12 19 4 19 20"/><rect x="5" y="5" width="2.5" height="14" rx="1"/>
+        </svg>
+      </button>
+      <button type="button" class="m-lyrics-play-btn" (click)="audioService.togglePlay()" aria-label="Play/Pause">
+        @if (audioService.isPlaying()) {
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+            <rect width="4.5" height="16" x="6" y="4" rx="1.2"/><rect width="4.5" height="16" x="13.5" y="4" rx="1.2"/>
+          </svg>
+        } @else {
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 3px;">
+            <polygon points="6 4 20 12 6 20 6 4"/>
+          </svg>
+        }
+      </button>
+      <button type="button" class="m-lyrics-ctrl" (click)="audioService.next()" aria-label="Next">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+          <polygon points="5 4 15 12 5 20 5 4"/><rect x="16.5" y="5" width="2.5" height="14" rx="1"/>
+        </svg>
+      </button>
+      <button type="button" class="m-lyrics-ctrl" [class.active]="isCurrentFavorite()" (click)="toggleFavorite()" aria-label="Like">
+        <svg width="21" height="21" viewBox="0 0 24 24" [attr.fill]="isCurrentFavorite() ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2">
+          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+        </svg>
+      </button>
+    </div>
+  </footer>
 </div>
 
