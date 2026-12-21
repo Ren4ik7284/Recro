@@ -35,6 +35,26 @@ import { PlayerService } from '../../services/player.service';
             <div class="toggle-knob"></div>
           </div>
         </div>
+        <div class="setting-item">
+          <div>
+            <div class="setting-title">Качество звука</div>
+            <div class="setting-desc">Высокое • 320 kbps</div>
+          </div>
+          <span class="badge">HQ</span>
+        </div>
+      </div>
+
+      <div class="recent-section">
+        <div class="recent-title">Недавно прослушано</div>
+        @for (track of player.tracks().slice(0, 3); track track.id) {
+          <div class="recent-row" (click)="player.playTrack(track)">
+            <div class="recent-thumb" [style.background]="track.coverColor">{{ track.coverText }}</div>
+            <div class="recent-info">
+              <div class="recent-name">{{ track.title }}</div>
+              <div class="recent-artist">{{ track.artist }}</div>
+            </div>
+          </div>
+        }
       </div>
     </div>
   `,
@@ -152,6 +172,55 @@ import { PlayerService } from '../../services/player.service';
 
     .toggle.on .toggle-knob {
       transform: translateX(20px);
+    }
+
+    .badge {
+      background: rgba(75, 123, 236, 0.2);
+      color: #4b7bec;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 8px;
+    }
+
+    .recent-section {
+      margin-top: 20px;
+    }
+
+    .recent-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .recent-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 0;
+      cursor: pointer;
+    }
+
+    .recent-thumb {
+      width: 42px;
+      height: 42px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .recent-name {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .recent-artist {
+      font-size: 12px;
+      color: #8e8e93;
     }
   `],
 })

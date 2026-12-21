@@ -77,6 +77,28 @@ import { PlayerService } from '../../services/player.service';
             }
           </div>
         </section>
+
+        <section class="moods-section">
+          <h2 class="section-title">Подборки и настроения</h2>
+          <div class="moods-grid">
+            <div class="mood-card" style="background: linear-gradient(135deg, #2d3436, #4b7bec);" (click)="player.playTrack(player.tracks()[0])">
+              <div class="mood-title">Ночной город</div>
+              <div class="mood-sub">32 трека</div>
+            </div>
+            <div class="mood-card" style="background: linear-gradient(135deg, #2c2c54, #6c5ce7);" (click)="player.playTrack(player.tracks()[1])">
+              <div class="mood-title">В дорогу</div>
+              <div class="mood-sub">24 трека</div>
+            </div>
+            <div class="mood-card" style="background: linear-gradient(135deg, #3d2c2e, #e056fd);" (click)="player.playTrack(player.tracks()[2])">
+              <div class="mood-title">Хип-хоп 52</div>
+              <div class="mood-sub">18 треков</div>
+            </div>
+            <div class="mood-card" style="background: linear-gradient(135deg, #1e272e, #00b894);" (click)="player.playTrack(player.tracks()[3])">
+              <div class="mood-title">Чиллаут</div>
+              <div class="mood-sub">40 треков</div>
+            </div>
+          </div>
+        </section>
       }
 
       <!-- Segment: МУЗЫКА (Новинки, Похоже на..., Недавно) -->
@@ -346,6 +368,43 @@ import { PlayerService } from '../../services/player.service';
       color: #d1d1d6;
       text-align: center;
       width: 100%;
+    }
+
+    .moods-section {
+      margin-top: 24px;
+    }
+
+    .moods-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .mood-card {
+      border-radius: 14px;
+      padding: 16px 14px;
+      min-height: 76px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+      transition: transform 0.15s ease;
+    }
+
+    .mood-card:active {
+      transform: scale(0.97);
+    }
+
+    .mood-title {
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .mood-sub {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.75);
+      margin-top: 2px;
     }
 
     .music-section {
