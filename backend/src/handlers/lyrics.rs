@@ -1219,6 +1219,8 @@ fn insert_lyrics_cache(state: &AppState, key: String, resp: LyricsResponse) {
 
 pub async fn get_lyrics(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params): Query<LyricsQuery>,
 ) -> Result<Json<LyricsResponse>, StatusCode> {
     let mut raw_title = params.title.trim().to_string();
@@ -1246,6 +1248,14 @@ pub async fn get_lyrics(
             return Ok(Json(resp.clone()));
         }
     }
+
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("lyrics_miss:{}", client_ip),
+        120,
+        60,
+    )?;
 
     let client = state.http_client.clone();
 

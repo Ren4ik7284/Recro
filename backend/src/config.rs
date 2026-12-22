@@ -44,7 +44,22 @@ pub fn init_cookies_from_env() {
             } else {
                 "cookies.txt"
             };
-            let _ = std::fs::write(target, trimmed.as_bytes());
+            use std::io::Write;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            if let Ok(mut file) = opts.open(target) {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(target, std::fs::Permissions::from_mode(0o600));
+                }
+                let _ = file.write_all(trimmed.as_bytes());
+            }
         }
     }
 }
@@ -60,9 +75,6 @@ pub fn get_cookies_path() -> Option<String> {
     }
     if Path::new("/app/cookies.txt").exists() {
         return Some("/app/cookies.txt".to_string());
-    }
-    if Path::new("/tmp/cookies.txt").exists() {
-        return Some("/tmp/cookies.txt".to_string());
     }
     if Path::new("cookies.txt").exists() {
         return Some("cookies.txt".to_string());

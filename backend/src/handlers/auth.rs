@@ -428,6 +428,13 @@ pub async fn update_profile(
     })?;
 
     let user_id = &claims.sub;
+    crate::security::check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("profile_update:{}", user_id),
+        20,
+        60,
+    )
+    .map_err(|code| (code, Json(json!({ "error": "Слишком частые обновления профиля" }))))?;
 
     if let Some(ref new_name) = payload.username {
         let clean = new_name.trim();

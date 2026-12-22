@@ -273,7 +273,8 @@ pub fn prune_rate_limit_map(
     window: Duration,
     max_entries: usize,
 ) {
-    if map.len() > 3000 {
+    let sweep_threshold = (max_entries / 2).max(1);
+    if map.len() >= sweep_threshold {
         map.retain(|_, (_, start)| now.duration_since(*start) <= window);
     }
     if map.len() >= max_entries {
@@ -281,10 +282,13 @@ pub fn prune_rate_limit_map(
             .iter()
             .map(|(k, (_, start))| (k.clone(), *start))
             .collect();
-        oldest.sort_by_key(|(_, start)| *start);
-        let remove_count = (map.len() - max_entries) + (max_entries / 10).max(1);
-        for (k, _) in oldest.into_iter().take(remove_count) {
-            map.remove(&k);
+        let remove_count = ((map.len() - max_entries) + (max_entries / 5).max(1)).min(oldest.len());
+        if remove_count > 0 {
+            let nth = remove_count - 1;
+            oldest.select_nth_unstable_by_key(nth, |(_, start)| *start);
+            for (k, _) in oldest.into_iter().take(remove_count) {
+                map.remove(&k);
+            }
         }
     }
 }

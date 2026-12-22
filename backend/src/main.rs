@@ -67,11 +67,17 @@ async fn main() {
     tokio::spawn(async {
         handlers::stream::cleanup_orphaned_tmp_cache_files();
         handlers::stream::run_cache_lru_maintenance();
+        handlers::background::cleanup_orphaned_bg_temp_files();
+        handlers::background::enforce_backgrounds_lru_limit();
+        handlers::cover::enforce_covers_lru_limit();
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
         loop {
             interval.tick().await;
             handlers::stream::cleanup_orphaned_tmp_cache_files();
             handlers::stream::run_cache_lru_maintenance();
+            handlers::background::cleanup_orphaned_bg_temp_files();
+            handlers::background::enforce_backgrounds_lru_limit();
+            handlers::cover::enforce_covers_lru_limit();
         }
     });
 
@@ -313,6 +319,17 @@ async fn security_headers_middleware(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
+    let is_https = request
+        .headers()
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| {
+            v.split(',')
+                .next()
+                .map(|p| p.trim().eq_ignore_ascii_case("https"))
+                .unwrap_or(false)
+        })
+        .unwrap_or_else(|| crate::config::is_cloud_env());
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(
@@ -327,5 +344,19 @@ async fn security_headers_middleware(
         axum::http::header::HeaderName::from_static("referrer-policy"),
         axum::http::HeaderValue::from_static("strict-origin-when-cross-origin"),
     );
+    headers.insert(
+        axum::http::header::HeaderName::from_static("permissions-policy"),
+        axum::http::HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    );
+    headers.insert(
+        axum::http::header::HeaderName::from_static("x-permitted-cross-domain-policies"),
+        axum::http::HeaderValue::from_static("none"),
+    );
+    if is_https {
+        headers.insert(
+            axum::http::header::STRICT_TRANSPORT_SECURITY,
+            axum::http::HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        );
+    }
     response
 }

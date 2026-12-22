@@ -1,6 +1,9 @@
+use std::collections::HashMap;
 use std::convert::Infallible;
-use std::time::Duration;
-use axum::extract::{Query, State};
+use std::net::SocketAddr;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::Json;
@@ -12,8 +15,75 @@ use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::auth::authenticate_request;
-use crate::security::check_rate_limit;
+use crate::security::{check_rate_limit, get_client_ip};
 use crate::AppState;
+
+const TURSO_SYNC_COOLDOWN: Duration = Duration::from_secs(10);
+const MAX_SSE_GLOBAL_CONNECTIONS: usize = 500;
+const MAX_SSE_PER_USER_CONNECTIONS: usize = 8;
+
+static LAST_TURSO_SYNC_DOWN: LazyLock<Mutex<HashMap<String, Instant>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+static ACTIVE_SSE_CONNECTIONS: LazyLock<Mutex<(usize, HashMap<String, usize>)>> =
+    LazyLock::new(|| Mutex::new((0, HashMap::new())));
+
+fn should_sync_down_user(user_id: &str) -> bool {
+    let mut map = LAST_TURSO_SYNC_DOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    if map.len() > 2000 {
+        map.retain(|_, at| now.duration_since(*at) < Duration::from_secs(300));
+    }
+    if let Some(last) = map.get(user_id) {
+        if now.duration_since(*last) < TURSO_SYNC_COOLDOWN {
+            return false;
+        }
+    }
+    map.insert(user_id.to_string(), now);
+    true
+}
+
+fn clear_sync_down_cooldown(user_id: &str) {
+    if let Ok(mut map) = LAST_TURSO_SYNC_DOWN.lock() {
+        map.remove(user_id);
+    }
+}
+
+struct SseConnectionGuard {
+    user_id: String,
+}
+
+impl SseConnectionGuard {
+    fn try_acquire(user_id: &str) -> Option<Self> {
+        let mut state = ACTIVE_SSE_CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 >= MAX_SSE_GLOBAL_CONNECTIONS {
+            return None;
+        }
+        let user_count = state.1.get(user_id).copied().unwrap_or(0);
+        if user_count >= MAX_SSE_PER_USER_CONNECTIONS {
+            return None;
+        }
+        state.0 += 1;
+        state.1.insert(user_id.to_string(), user_count + 1);
+        Some(Self {
+            user_id: user_id.to_string(),
+        })
+    }
+}
+
+impl Drop for SseConnectionGuard {
+    fn drop(&mut self) {
+        let mut state = ACTIVE_SSE_CONNECTIONS.lock().unwrap_or_else(|e| e.into_inner());
+        state.0 = state.0.saturating_sub(1);
+        if let Some(count) = state.1.get_mut(&self.user_id) {
+            if *count <= 1 {
+                state.1.remove(&self.user_id);
+            } else {
+                *count -= 1;
+            }
+        }
+    }
+}
 
 #[derive(Debug, Deserialize, Default)]
 pub struct SyncQuery {
@@ -22,6 +92,7 @@ pub struct SyncQuery {
 
 pub async fn get_library(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(query): Query<SyncQuery>,
 ) -> Result<Json<Value>, StatusCode> {
@@ -30,7 +101,17 @@ pub async fn get_library(
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
     let user_id = claims.sub;
 
-    crate::turso::sync_down_user(&state.pool, &user_id).await;
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("sync_get:{}:{}", user_id, client_ip),
+        40,
+        60,
+    )?;
+
+    if should_sync_down_user(&user_id) {
+        crate::turso::sync_down_user(&state.pool, &user_id).await;
+    }
 
     let meta_row = sqlx::query("SELECT updated_at, mix_settings, disliked_tracks FROM user_sync_meta WHERE user_id = ?")
         .bind(&user_id)
@@ -617,6 +698,7 @@ pub async fn save_library(
         crate::turso::execute_batch_writes(stmts);
     }
 
+    clear_sync_down_cooldown(&user_id);
     let _ = state.sync_channel.send(format!("{}:library_updated", user_id));
 
     Ok(StatusCode::OK)
@@ -624,6 +706,7 @@ pub async fn save_library(
 
 pub async fn sync_events(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, StatusCode> {
     let user_id = authenticate_request(&state.pool, &headers)
@@ -631,12 +714,25 @@ pub async fn sync_events(
         .map(|claims| claims.sub)
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("sync_sse:{}:{}", user_id, client_ip),
+        30,
+        60,
+    )?;
+
+    let sse_guard = std::sync::Arc::new(
+        SseConnectionGuard::try_acquire(&user_id).ok_or(StatusCode::TOO_MANY_REQUESTS)?,
+    );
+
     let rx = state.sync_channel.subscribe();
     let initial = futures_util::stream::once(async {
         Ok(Event::default().event("connected").data("ok"))
     });
 
     let updates = BroadcastStream::new(rx).filter_map(move |result| {
+        let _keep_alive_guard = &sse_guard;
         let user_id = user_id.clone();
         match result {
             Ok(msg) => {

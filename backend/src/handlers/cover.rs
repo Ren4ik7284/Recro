@@ -1,16 +1,39 @@
 use axum::{
     body::Bytes,
-    extract::{Query, State},
+    extract::{ConnectInfo, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
 use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use crate::models::CoverParams;
-use crate::security::check_url_ssrf;
+use crate::security::{check_rate_limit, check_url_ssrf, get_client_ip};
 use crate::AppState as BackendState;
+
+const MAX_EXTERNAL_URL_LEN: usize = 2048;
+const DEFAULT_COVER_DISK_CACHE_MAX_BYTES: u64 = 200 * 1024 * 1024;
+
+static RESOLVE_HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+    crate::security::build_ssrf_safe_client(
+        Duration::from_secs(12),
+        10,
+        Some("facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"),
+    )
+});
+
+static RESOLVE_NO_REDIRECT_CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+    crate::security::build_ssrf_safe_client(Duration::from_secs(8), 0, None)
+});
+
+fn is_http_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://"))
+        && url.len() <= MAX_EXTERNAL_URL_LEN
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
 
 #[derive(Deserialize)]
 pub struct ResolveMediaParams {
@@ -27,11 +50,23 @@ pub struct ResolveMediaResponse {
 }
 
 pub async fn resolve_media(
+    State(state): State<BackendState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params): Query<ResolveMediaParams>,
 ) -> Result<Json<ResolveMediaResponse>, (StatusCode, String)> {
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("resolve_media:{}", client_ip),
+        20,
+        60,
+    )
+    .map_err(|code| (code, "Too many resolve requests".to_string()))?;
+
     let raw_target = params.url.trim();
-    if raw_target.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "URL is empty".to_string()));
+    if raw_target.is_empty() || raw_target.len() > MAX_EXTERNAL_URL_LEN {
+        return Err((StatusCode::BAD_REQUEST, "Invalid URL".to_string()));
     }
 
     if check_url_ssrf(raw_target).await.is_err() {
@@ -64,17 +99,13 @@ pub async fn resolve_media(
 
     // 3. Pinterest (pin.it или pinterest.com)
     let is_pinterest = lower.contains("pin.it") || lower.contains("pinterest.");
-    let client = crate::security::build_ssrf_safe_client(
-        Duration::from_secs(12),
-        10,
-        Some("facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"),
-    );
+    let client = &*RESOLVE_HTTP_CLIENT;
 
     let mut target_url = raw_target.to_string();
 
     // Если это короткая ссылка pin.it, следуем за редиректом
     if crate::security::is_allowed_host(raw_target, &["pin.it"]) {
-        let no_redirect_client = crate::security::build_ssrf_safe_client(Duration::from_secs(8), 0, None);
+        let no_redirect_client = &*RESOLVE_NO_REDIRECT_CLIENT;
 
         if let Ok(resp) = no_redirect_client.get(raw_target).send().await {
             if let Some(loc) = resp.headers().get(reqwest::header::LOCATION) {
@@ -116,7 +147,7 @@ pub async fn resolve_media(
     }
 
     let mut page_resp = client.get(&fetch_url).send().await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("Failed to fetch target URL: {}", e)))?;
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "Failed to fetch target URL".to_string()))?;
 
     const MAX_PAGE_BYTES: usize = 2 * 1024 * 1024;
     if page_resp.content_length().is_some_and(|l| l > MAX_PAGE_BYTES as u64) {
@@ -178,7 +209,7 @@ pub async fn resolve_media(
             let after = &snippet[c_pos + 9..];
             if let Some(end) = after.find('"') {
                 let video_url = &after[..end];
-                if video_url.starts_with("http") {
+                if is_http_url(video_url) {
                     return Ok(Json(ResolveMediaResponse {
                         success: true,
                         media_url: video_url.to_string(),
@@ -215,7 +246,7 @@ pub async fn resolve_media(
             let after = &snippet[c_pos + 9..];
             if let Some(end) = after.find('"') {
                 let img_url = &after[..end];
-                if img_url.starts_with("http") {
+                if is_http_url(img_url) {
                     return Ok(Json(ResolveMediaResponse {
                         success: true,
                         media_url: img_url.to_string(),
@@ -443,6 +474,49 @@ fn get_cover_disk_cache_path(key: &str) -> Option<std::path::PathBuf> {
     Some(covers_dir.join(format!("{}.webp", cover_cache_hash(key))))
 }
 
+pub fn enforce_covers_lru_limit() {
+    let base_dir = std::env::var("CACHE_DIR").unwrap_or_else(|_| "/var/www/recro/cache".to_string());
+    let covers_dir = std::path::Path::new(&base_dir).join("covers");
+    if !covers_dir.exists() || !covers_dir.is_dir() {
+        return;
+    }
+    let max_bytes: u64 = std::env::var("COVER_CACHE_MAX_BYTES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(DEFAULT_COVER_DISK_CACHE_MAX_BYTES);
+
+    let Ok(entries) = std::fs::read_dir(&covers_dir) else {
+        return;
+    };
+    let mut files: Vec<(std::path::PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_file() {
+                let len = meta.len();
+                let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                total_bytes = total_bytes.saturating_add(len);
+                files.push((path, len, mtime));
+            }
+        }
+    }
+    if total_bytes <= max_bytes {
+        return;
+    }
+    files.sort_by_key(|(_, _, mtime)| *mtime);
+    for (path, len, _) in files {
+        if total_bytes <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total_bytes = total_bytes.saturating_sub(len);
+        }
+    }
+}
+
 async fn resize_cover_webp(raw: &[u8], width: u32) -> Option<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
     let _permit = COVER_RESIZE_SEM.acquire().await.ok()?;
@@ -458,6 +532,10 @@ async fn resize_cover_webp(raw: &[u8], width: u32) -> Option<Vec<u8>> {
         .args([
             "-loglevel",
             "error",
+            "-protocol_whitelist",
+            "pipe",
+            "-threads",
+            "1",
             "-i",
             "pipe:0",
             "-vf",
@@ -491,9 +569,14 @@ async fn resize_cover_webp(raw: &[u8], width: u32) -> Option<Vec<u8>> {
 
 pub async fn proxy_cover(
     State(state): State<BackendState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params): Query<CoverParams>,
 ) -> Result<Response, StatusCode> {
     let raw_target = params.url.as_deref().unwrap_or("").trim();
+    if raw_target.len() > MAX_EXTERNAL_URL_LEN {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let title = params.title.as_deref().unwrap_or("").trim();
     let artist = params.artist.as_deref().unwrap_or("").trim();
     let target_w = normalize_cover_width(params.w);
@@ -563,6 +646,13 @@ pub async fn proxy_cover(
 
     // 2. If valid HTTP target is supplied, attempt fetch with intelligent fallback
     if !raw_target.is_empty() && (raw_target.starts_with("http://") || raw_target.starts_with("https://")) {
+        let client_ip = get_client_ip(&headers, Some(addr));
+        check_rate_limit(
+            &state.endpoint_rate_limits,
+            &format!("cover_fetch:{}", client_ip),
+            120,
+            60,
+        )?;
         if check_url_ssrf(raw_target).await.is_ok() {
             let mut candidate_urls = Vec::new();
 
