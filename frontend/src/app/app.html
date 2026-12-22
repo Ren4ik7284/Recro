@@ -1268,7 +1268,7 @@
                       <button type="button" class="m-see-all" (click)="setMobileHomeSegment('radio')">{{ i18n.currentLang() === 'ru' ? 'Все станции' : 'All stations' }}</button>
                     </div>
                     <div class="m-radio-grid">
-                      @for (st of libraryService.radioStations().slice(0, 6); track st.id) {
+                      @for (st of libraryService.radioStations().slice(0, 12); track st.id) {
                         <button type="button" class="m-radio-card" [class.playing]="audioService.currentTrack()?.audioUrl === st.streamUrl" (click)="playRadioStation(st)">
                           <div class="m-radio-cover">
                             @if (audioService.currentTrack()?.audioUrl === st.streamUrl && audioService.isPlaying()) {
@@ -3930,7 +3930,7 @@
   }
 
   <!-- Quick-Start Smart Mix Modal (Cold Start) -->
-  @if (isQuickStartMixModalOpen()) {
+  @if (isQuickStartMixModalOpen() && !isPhoneScreen()) {
     <div class="modal-backdrop" (click)="isQuickStartMixModalOpen.set(false)">
       <div class="modal-dialog quick-start-dialog" (click)="$event.stopPropagation()">
         <div class="modal-header">
@@ -4079,7 +4079,7 @@
   }
 
   <!-- Mix Settings Modal (Smart Wave Customization) -->
-  @if (isMixSettingsModalOpen()) {
+  @if (isMixSettingsModalOpen() && !isPhoneScreen()) {
     <div class="modal-backdrop mix-backdrop" (click)="closeMixSettings()">
       <div class="modal-dialog mix-settings-dialog" (click)="$event.stopPropagation()">
         <!-- Mobile drag handle indicator -->

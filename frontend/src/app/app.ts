@@ -1836,6 +1836,10 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
+  isPhoneScreen(): boolean {
+    return typeof window !== 'undefined' && window.innerWidth <= 768;
+  }
+
   async toggleSmartMix(mood: MixMood = this.recService.currentMood()) {
     const isCurrentlyActive = this.recService.isMixActive();
     const currentMood = this.recService.currentMood();
@@ -1860,7 +1864,11 @@ export class App implements OnInit, OnDestroy {
     this.showToast('Запуск Моей Волны...');
     const ok = await this.audioService.startSmartMix(mood);
     if (!ok) {
-      this.isQuickStartMixModalOpen.set(true);
+      if (this.isPhoneScreen()) {
+        this.showToast(this.i18n.currentLang() === 'ru' ? 'Не удалось запустить Мою Волну' : 'Could not start My Wave');
+      } else {
+        this.isQuickStartMixModalOpen.set(true);
+      }
     }
   }
 
@@ -1875,6 +1883,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   openMixSettings(pushHistory = true) {
+    if (this.isPhoneScreen()) return;
     if (!this.requireAuth('настраивать персональную Мою Волну')) return;
     this.isMixSettingsModalOpen.set(true);
     if (pushHistory) {

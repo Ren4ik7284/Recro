@@ -3096,6 +3096,21 @@ export class AudioService implements OnDestroy {
       return true;
     }
 
+    // Last-resort fallback: relax mood/language/library filters so My Wave always starts playing
+    const anyStarters = this.recService.getStarterCandidates('all', 5, 'all');
+    const lastResortPool = anyStarters.length > 0
+      ? anyStarters
+      : (candidates.length > 0 ? candidates : offlineTracks);
+    if (lastResortPool.length > 0) {
+      const first = lastResortPool[Math.floor(Math.random() * lastResortPool.length)];
+      this.recService.recordStarterUsed(first);
+      const rest = lastResortPool.filter((t) => t.id !== first.id).slice(0, 5);
+      this.playTrack(first, [first, ...rest], true, 0);
+      this.preloadNextTrack();
+      this.ensureSmartQueue().catch(() => {});
+      return true;
+    }
+
     this.recService.isMixActive.set(false);
     return false;
   }

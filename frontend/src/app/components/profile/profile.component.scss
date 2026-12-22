@@ -35,7 +35,6 @@
     height: 8px;
     border-radius: 50%;
     background: #fafafa;
-    box-shadow: 0 0 10px rgba(255, 255, 255, 0.7);
   }
 }
 
@@ -103,7 +102,6 @@
         color: #ffffff;
         border-color: rgba(255, 255, 255, 0.7);
         transform: translateY(-1px);
-        box-shadow: 0 4px 14px rgba(255, 255, 255, 0.3);
       }
     }
 
@@ -159,7 +157,6 @@
         background: rgba(255, 255, 255, 0.18);
         border-color: rgba(255, 255, 255, 0.5);
         transform: translateY(-1px);
-        box-shadow: 0 4px 14px rgba(255, 255, 255, 0.15);
       }
     }
 
@@ -551,7 +548,6 @@
       background: linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, rgba(39, 39, 42, 0.98) 100%);
       border-color: rgba(255, 255, 255, 0.65);
       transform: translateY(-2px);
-      box-shadow: 0 8px 24px rgba(255, 255, 255, 0.2);
     }
 
     .install-banner-icon {
@@ -697,7 +693,6 @@
       height: 8px;
       border-radius: 50%;
       background-color: #fafafa;
-      box-shadow: 0 0 10px rgba(255, 255, 255, 0.7);
       animation: pulse-glow 1.5s infinite ease-in-out;
     }
   }
@@ -1821,7 +1816,6 @@
 
       &:hover {
         background: #ffffff;
-        box-shadow: 0 0 12px rgba(255, 255, 255, 0.3);
       }
     }
   }
@@ -1952,11 +1946,11 @@
       padding: 10px 14px;
       font-size: 13px;
       outline: none;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      transition: border-color 0.2s ease;
 
       &:focus {
         border-color: #ffffff;
-        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+        box-shadow: none;
       }
     }
 
@@ -1986,8 +1980,8 @@
 
         &.active {
           border-color: #ffffff;
-          box-shadow: 0 0 10px rgba(255, 255, 255, 0.4);
-          transform: scale(1.15);
+          box-shadow: none;
+          transform: scale(1.1);
         }
       }
     }
@@ -2111,20 +2105,19 @@
         gap: 6px;
         background: #e4e4e7;
         border: 1px solid #d4d4d8;
-        color: #ffffff;
+        color: #09090b;
         padding: 11px 16px;
         border-radius: 10px;
         font-size: 13px;
         font-weight: 700;
         cursor: pointer;
-        box-shadow: 0 4px 14px rgba(255, 255, 255, 0.4);
-        transition: all 0.2s ease;
+        box-shadow: none;
+        transition: background 0.15s ease, border-color 0.15s ease;
 
         &:hover {
           background: #fafafa;
           border-color: #fafafa;
-          transform: translateY(-1px);
-          box-shadow: 0 6px 20px rgba(255, 255, 255, 0.55);
+          box-shadow: none;
         }
 
         &:active {
@@ -2242,8 +2235,8 @@
 
         &.active {
           border-color: #ffffff;
-          box-shadow: 0 0 14px rgba(255, 255, 255, 0.6);
-          transform: scale(1.08);
+          box-shadow: none;
+          transform: scale(1.06);
         }
 
         .preset-avatar-tooltip {
@@ -2304,7 +2297,7 @@
           background: rgba(255, 255, 255, 0.16);
           border-color: #ffffff;
           color: #ffffff;
-          box-shadow: 0 0 12px rgba(255, 255, 255, 0.3);
+          box-shadow: none;
         }
       }
     }
@@ -2457,7 +2450,7 @@
 
         &.active {
           border-color: #ffffff;
-          box-shadow: 0 0 16px rgba(255, 255, 255, 0.5);
+          box-shadow: none;
         }
       }
     }
@@ -2563,13 +2556,12 @@
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
-      transition: all 0.15s ease;
-      box-shadow: 0 4px 12px rgba(255, 255, 255, 0.2);
+      transition: background 0.15s ease, opacity 0.15s ease;
+      box-shadow: none;
 
       &:hover {
-        background: #ffffff;
-        transform: translateY(-1px);
-        box-shadow: 0 6px 16px rgba(255, 255, 255, 0.35);
+        background: #e4e4e7;
+        box-shadow: none;
       }
 
       &:active {
@@ -2994,12 +2986,10 @@
       height: 7px;
       border-radius: 50%;
       background: #ffffff;
-      box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
       flex-shrink: 0;
 
       &.online {
         background: #fafafa;
-        box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
       }
     }
 
@@ -3143,7 +3133,7 @@
 
             &:hover {
               background: rgba(255, 255, 255, 0.3);
-              box-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
+              box-shadow: none;
             }
           }
 
