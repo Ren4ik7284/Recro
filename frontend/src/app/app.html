@@ -905,13 +905,13 @@
           <div class="m-home-shell">
             <!-- Segment: ВСЁ (Frame 1) -->
             @if (mobileHomeSegment() === 'all') {
-              <section class="m-wave-hero" [class.is-playing]="recService.isMixActive() && audioService.isPlaying()">
+              <section class="m-wave-hero" [class.is-playing]="audioService.isPlaying()">
                 <h1 class="m-wave-title">{{ i18n.t('wave.title') }}</h1>
 
                 <!-- Dedicated isolated stage: nothing touches the 3D sphere except center controls -->
                 <div class="m-wave-sphere-stage">
                   <app-wave-sphere
-                    [isPlaying]="recService.isMixActive() && audioService.isPlaying()"
+                    [isPlaying]="audioService.isPlaying()"
                     [burstToken]="waveBurstToken()"
                   ></app-wave-sphere>
 
@@ -923,8 +923,8 @@
                       </svg>
                     </button>
 
-                    <button type="button" class="m-wave-play-btn" (click)="waveBurstToken.set(waveBurstToken() + 1); recService.isMixActive() ? audioService.togglePlay() : toggleSmartMix(recService.currentMood())" [title]="i18n.t('wave.start')">
-                      @if (recService.isMixActive() && audioService.isPlaying()) {
+                    <button type="button" class="m-wave-play-btn" (click)="waveBurstToken.set(waveBurstToken() + 1); (recService.isMixActive() || audioService.isPlaying()) ? audioService.togglePlay() : toggleSmartMix(recService.currentMood())" [title]="audioService.isPlaying() ? i18n.t('player.pause') : i18n.t('wave.start')">
+                      @if (audioService.isPlaying()) {
                         <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
                           <rect width="4.5" height="16" x="6" y="4" rx="1.2"/>
                           <rect width="4.5" height="16" x="13.5" y="4" rx="1.2"/>

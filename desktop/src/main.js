@@ -137,7 +137,7 @@ function createWindow() {
   registerMediaShortcuts(mainWindow);
 
   // Determine URL to load
-  const targetUrl = process.env.RECRO_URL || process.env.APP_URL || 'https://recro-player.ru';
+  const targetUrl = process.env.RECRO_URL || process.env.APP_URL || 'https://recro-player.vercel.app';
   const localDist = path.join(__dirname, '../../dist_frontend/index.html');
 
   if (process.env.RECRO_LOCAL === '1' && fs.existsSync(localDist)) {

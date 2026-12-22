@@ -2,7 +2,7 @@ import { Injectable, signal, computed, inject, effect, OnDestroy } from '@angula
 import { Track, Playlist, RadioStation, MixConfig, DEFAULT_MIX_CONFIG, ChartArtist, ChartSummary, ChartDetail, ReleaseItem, HomeExploreData } from '../models/track.model';
 import { OfflineService } from './offline.service';
 import { AuthService, HistoryItem, WrappedStats } from './auth.service';
-import { CLUSTER_BACKENDS, resolveDefaultBackend, getClusterCandidates, MONOBLOCK_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE, STREAM_DIRECT_NODE, getNodeDisplayName, isCloudColdStartNode } from '../models/cluster.config';
+import { CLUSTER_BACKENDS, resolveDefaultBackend, getClusterCandidates, MONOBLOCK_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE, STREAM_DIRECT_NODE, VERCEL_NODE, getNodeDisplayName, isCloudColdStartNode } from '../models/cluster.config';
 
 export interface ExtractedResult {
   playlistTitle: string | null;
@@ -370,10 +370,9 @@ export class LibraryService implements OnDestroy {
   constructor() {
     if (typeof localStorage !== 'undefined') {
       try {
-        const host = typeof window !== 'undefined' ? (window.location.hostname || '') : '';
         const saved = localStorage.getItem('recro_fastest_backend');
-        const isStaleOnVercel = host.includes('vercel.app') && Boolean(saved?.includes('recro-player.ru'));
-        if (saved && (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || saved.includes('onrender.com') || isStaleOnVercel)) {
+        const isStaleRu = Boolean(saved?.includes('recro-player.ru') && !saved?.includes('vercel.app'));
+        if (saved && (saved.includes('177.3.217.64') || saved.includes('80.87.202.157') || saved.includes('onrender.com') || isStaleRu)) {
           localStorage.removeItem('recro_fastest_backend');
         }
       } catch {}
@@ -872,15 +871,16 @@ export class LibraryService implements OnDestroy {
 
   getDirectStreamNode(): string {
     const cur = this.activeBackendUrl;
-    if (cur && !cur.includes('vercel.app') && !cur.includes('node-home') && cur.startsWith('http') && !this.isNodeUnreachable(cur)) {
-      return cur;
-    }
+    const isOfficialVercel = (u: string) => u === VERCEL_NODE || u.startsWith(`${VERCEL_NODE}/`);
     const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
     const allowSameOriginVercel = currentHost.includes('vercel.app');
+    if (cur && (allowSameOriginVercel || isOfficialVercel(cur) || !cur.includes('vercel.app')) && !cur.includes('node-home') && cur.startsWith('http') && !this.isNodeUnreachable(cur)) {
+      return cur;
+    }
     if (typeof localStorage !== 'undefined') {
       try {
         const saved = localStorage.getItem('recro_fastest_backend');
-        if (saved && (allowSameOriginVercel || !saved.includes('vercel.app')) && !saved.includes('node-home') && saved.startsWith('http') && !this.isNodeUnreachable(saved)) {
+        if (saved && (allowSameOriginVercel || isOfficialVercel(saved) || !saved.includes('vercel.app')) && !saved.includes('node-home') && saved.startsWith('http') && !this.isNodeUnreachable(saved)) {
           return saved;
         }
       } catch {}
@@ -889,7 +889,7 @@ export class LibraryService implements OnDestroy {
     if (!this.isNodeUnreachable(def)) {
       return def;
     }
-    const healthyFallback = getClusterCandidates().find((c) => (allowSameOriginVercel || !c.includes('vercel.app')) && !this.isNodeUnreachable(c));
+    const healthyFallback = getClusterCandidates().find((c) => (allowSameOriginVercel || isOfficialVercel(c) || !c.includes('vercel.app')) && !this.isNodeUnreachable(c));
     return healthyFallback || def;
   }
 
@@ -990,7 +990,7 @@ export class LibraryService implements OnDestroy {
         // 2. Проверяем доступные узлы кластера (пропускаем недавно отвалившиеся узлы, если есть живые кандидаты)
         const currentHostForCluster = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
         const rawCandidates = getClusterCandidates().filter((u) => {
-          if (u.includes('vercel.app') && !currentHostForCluster.includes('vercel.app')) return false;
+          if (u.includes('vercel.app') && u !== VERCEL_NODE && !currentHostForCluster.includes('vercel.app')) return false;
           if (u.includes('177.3.217.64')) return false;
           if (u.includes('80.87.202.157')) return false;
           if (u.includes('node-home') && !this.isMonoblockOnline()) return false;
@@ -1072,11 +1072,16 @@ export class LibraryService implements OnDestroy {
         this.lastClusterDownAt = 0;
         let winner = successful[0].url;
 
-        // Если разница в задержке минимальна (<= 25мс) и среди ответивших есть узел того же источника (same-origin):
+        // Prefer official Vercel proxy over recro-player.ru because /api/health (27B) cannot detect 16KB stream stalls on recro-player.ru.
         const currentOrigin = (typeof window !== 'undefined' && window.location.origin) ? window.location.origin.replace(/\/+$/, '') : '';
-        const sameOriginNode = successful.find((s) => s.url === currentOrigin || (currentOrigin.includes('recro-player.ru') && s.url === MOSCOW_NODE));
-        if (sameOriginNode && Math.abs(sameOriginNode.rtt - successful[0].rtt) <= 25) {
-          winner = sameOriginNode.url;
+        const preferredNode = successful.find((s) => s.url === VERCEL_NODE || (currentOrigin.includes('vercel.app') && s.url === currentOrigin));
+        if (preferredNode) {
+          winner = preferredNode.url;
+        } else {
+          const sameOriginNode = successful.find((s) => s.url === currentOrigin);
+          if (sameOriginNode && Math.abs(sameOriginNode.rtt - successful[0].rtt) <= 25) {
+            winner = sameOriginNode.url;
+          }
         }
 
         console.log(`[Cluster] Fast race winner selected: ${winner} (${getNodeDisplayName(winner)})`);
@@ -1111,7 +1116,7 @@ export class LibraryService implements OnDestroy {
       throw new Error(`All cluster nodes unreachable (cooldown) for ${path}`);
     }
     const currentHostForFailover = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
-    const cluster = getClusterCandidates().filter((u) => currentHostForFailover.includes('vercel.app') || !u.includes('vercel.app'));
+    const cluster = getClusterCandidates().filter((u) => currentHostForFailover.includes('vercel.app') || u === VERCEL_NODE || !u.includes('vercel.app'));
     const current = this.getBackendUrl();
     const rawOrdered = [current, ...cluster.filter((c) => c !== current)];
     const reachableOrdered = rawOrdered.filter((u) => !this.isNodeUnreachable(u));
@@ -1189,10 +1194,15 @@ export class LibraryService implements OnDestroy {
     return this.executeClusterRequest<T>(path, init, timeoutMs, true);
   }
 
-  async failoverBackend(): Promise<string> {
+  async failoverBackend(markCurrentUnreachable = false): Promise<string> {
     const current = this.getBackendUrl();
+    if (markCurrentUnreachable && current) {
+      this.markNodeUnreachable(current);
+    }
+    const currentOrigin = (typeof window !== 'undefined' && window.location?.origin) ? window.location.origin.replace(/\/+$/, '') : '';
+    const allowVercelFallback = !currentOrigin.includes('vercel.app');
     const candidates = getClusterCandidates().filter(
-      (u) => !u.includes('vercel.app') && !this.isNodeUnreachable(u)
+      (u) => (allowVercelFallback || !u.includes('vercel.app')) && !this.isNodeUnreachable(u)
     );
     const idx = candidates.indexOf(current);
     const alt = idx >= 0 && candidates.length > 1

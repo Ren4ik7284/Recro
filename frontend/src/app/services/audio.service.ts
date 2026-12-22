@@ -1275,10 +1275,11 @@ export class AudioService implements OnDestroy {
     this.notifyUser(message);
   }
 
-  private retryTrackWithFailover(cur: Track, attempt: 1 | 2, fromMix: boolean) {
+  private retryTrackWithFailover(cur: Track, attempt: 1 | 2, fromMix: boolean, source?: string) {
     const reqId = this.currentPlayRequestId;
     const pos = this.currentTime();
     const isBackendStream = (cur.audioUrl || '').includes('/api/stream') || !(cur.audioUrl || '').startsWith('blob:');
+    const isStall = source === 'startup_stall' || source === 'playback_stall';
 
     const proceed = async () => {
       if (isBackendStream && this.libraryService.isClusterInOfflineCooldown()) {
@@ -1292,20 +1293,24 @@ export class AudioService implements OnDestroy {
       let activeBase = prevBase;
 
       if (attempt === 1) {
-        const probedWinner = await this.libraryService.checkBackendHealth(true).catch(() => '');
-        if (reqId !== this.currentPlayRequestId) return;
-        if (isBackendStream && !this.libraryService.isBackendOnline()) {
-          console.warn('[AudioService] All cluster nodes unreachable during playback failure; stopping retries.');
-          this.stopGracefullyOnError('Сервер недоступен или нет подключения к сети.');
-          return;
-        }
-        if (probedWinner && probedWinner !== prevBase) {
-          activeBase = probedWinner;
+        if (isStall && isBackendStream) {
+          activeBase = await this.libraryService.failoverBackend(true);
         } else {
-          activeBase = await this.libraryService.failoverBackend();
+          const probedWinner = await this.libraryService.checkBackendHealth(true).catch(() => '');
+          if (reqId !== this.currentPlayRequestId) return;
+          if (isBackendStream && !this.libraryService.isBackendOnline()) {
+            console.warn('[AudioService] All cluster nodes unreachable during playback failure; stopping retries.');
+            this.stopGracefullyOnError('Сервер недоступен или нет подключения к сети.');
+            return;
+          }
+          if (probedWinner && probedWinner !== prevBase) {
+            activeBase = probedWinner;
+          } else {
+            activeBase = await this.libraryService.failoverBackend(false);
+          }
         }
       } else {
-        activeBase = await this.libraryService.failoverBackend();
+        activeBase = await this.libraryService.failoverBackend(isStall);
       }
       if (reqId !== this.currentPlayRequestId) return;
 
@@ -1388,7 +1393,7 @@ export class AudioService implements OnDestroy {
       const cur = this.currentTrack();
       if (cur) {
         console.warn(`[AudioService] Transient failure or stall${fromMix ? ' in mix' : ''}, failing over cluster node (attempt 1)...`);
-        this.retryTrackWithFailover(cur, 1, fromMix);
+        this.retryTrackWithFailover(cur, 1, fromMix, source);
         return;
       }
     }
@@ -1397,7 +1402,7 @@ export class AudioService implements OnDestroy {
       const cur = this.currentTrack();
       if (cur && (!fromMix || cur.title)) {
         console.warn(`[AudioService] Attempt 2${fromMix ? ' in mix' : ''}: failover to alternative node with search query...`);
-        this.retryTrackWithFailover(cur, 2, fromMix);
+        this.retryTrackWithFailover(cur, 2, fromMix, source);
         return;
       }
     }
@@ -2503,7 +2508,14 @@ export class AudioService implements OnDestroy {
       track.id.startsWith('radio-') ||
       track.id.startsWith('default-')
     ) {
-      playUrl = `${activeBase}/api/stream?url=${encodeURIComponent(playUrl)}&is_live=true`;
+      const isDirectCorsRadio =
+        playUrl.startsWith('https://') &&
+        (playUrl.includes('hostingradio.ru') ||
+          playUrl.includes('streamr.ru') ||
+          playUrl.includes('somafm.com'));
+      if (!isDirectCorsRadio) {
+        playUrl = `${activeBase}/api/stream?url=${encodeURIComponent(playUrl)}&is_live=true`;
+      }
     } else if (playUrl.startsWith('/')) {
       playUrl = `${activeBase}${playUrl}`;
     } else if (!playUrl.startsWith('http://') && !playUrl.startsWith('https://')) {
