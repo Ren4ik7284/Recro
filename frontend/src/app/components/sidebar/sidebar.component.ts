@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output, inject, ViewEncapsulation } from '@angular/core';
+import { Component, ChangeDetectionStrategy, EventEmitter, Input, Output, inject, ViewEncapsulation } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { LibraryService } from '../../services/library.service';
 import { AuthService } from '../../services/auth.service';
@@ -16,6 +16,7 @@ import { LiveBackgroundService } from '../../services/live-background.service';
   templateUrl: './sidebar.component.html',
   styleUrl: './sidebar.component.scss',
   encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SidebarComponent {
   readonly libraryService = inject(LibraryService);

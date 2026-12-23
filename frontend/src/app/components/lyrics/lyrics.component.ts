@@ -1,5 +1,6 @@
 import {
   Component,
+  ChangeDetectionStrategy,
   inject,
   ElementRef,
   ViewChild,
@@ -25,6 +26,7 @@ import { WavySliderComponent } from '../wavy-slider/wavy-slider.component';
   templateUrl: './lyrics.component.html',
   styleUrl: './lyrics.component.scss',
   encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LyricsComponent {
   readonly lyricsService = inject(LyricsService);

@@ -1,4 +1,4 @@
-import { Component, inject, ViewEncapsulation } from '@angular/core';
+import { Component, ChangeDetectionStrategy, inject, ViewEncapsulation } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TimerService } from '../../services/timer.service';
 import { LibraryService } from '../../services/library.service';
@@ -12,6 +12,7 @@ import { I18nService } from '../../services/i18n.service';
   templateUrl: './sleep-timer-modal.component.html',
   styleUrl: './sleep-timer-modal.component.scss',
   encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SleepTimerModalComponent {
   readonly timerService = inject(TimerService);

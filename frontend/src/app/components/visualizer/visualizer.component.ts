@@ -1,5 +1,6 @@
 import {
   Component,
+  ChangeDetectionStrategy,
   ElementRef,
   ViewChild,
   OnInit,
@@ -31,6 +32,7 @@ export type VisualizerTheme = 'mono' | 'blue' | 'album' | 'green';
   templateUrl: './visualizer.component.html',
   styleUrl: './visualizer.component.scss',
   encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly audioService = inject(AudioService);
@@ -80,10 +82,12 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     effect(() => {
       const isPlaying = this.audioService.isPlaying();
       const curTrack = this.audioService.currentTrack();
+      const isOpen = this.audioService.isVisualizerOpen();
+      const mode = this.mode();
       if (curTrack && curTrack.id !== this.lastTrackId) {
         this.updateTrackColor(curTrack);
       }
-      if (isPlaying || curTrack) {
+      if ((mode === 'mini' || isOpen) && (isPlaying || curTrack)) {
         this.startRenderLoop();
       }
     });

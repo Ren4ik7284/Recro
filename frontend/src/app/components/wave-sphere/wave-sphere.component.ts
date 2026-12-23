@@ -1,5 +1,6 @@
 import {
   Component,
+  ChangeDetectionStrategy,
   ElementRef,
   Input,
   OnChanges,
@@ -30,6 +31,7 @@ interface DustPoint {
 @Component({
   selector: 'app-wave-sphere',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<canvas #canvas class="wave-sphere-canvas" width="600" height="600" aria-hidden="true"></canvas>`,
   styles: [`
     :host {
@@ -74,9 +76,19 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
   private scatter = 0;
   private smoothSpeed = 0.0022;
   private reducedMotion = false;
+  private lastDrawMs = 0;
 
   private readonly geo80: GeoFace[];
   private readonly dust: DustPoint[];
+
+  private readonly onVisibilityChange = (): void => {
+    if (typeof document === 'undefined') return;
+    if (document.hidden) {
+      this.stopLoop();
+    } else {
+      this.startLoop();
+    }
+  };
 
   constructor() {
     this.geo80 = this.buildGeo();
@@ -100,13 +112,39 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
     this.reducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
     this.renderFrame();
-    if (!this.reducedMotion) {
-      const tick = () => {
+    this.startLoop();
+  }
+
+  private startLoop(): void {
+    if (this.reducedMotion || this.rafId !== null || typeof window === 'undefined') return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    const tick = (now: number) => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.rafId = null;
+        return;
+      }
+      // Idle paused sphere gently rotates at ~20fps instead of burning 60fps
+      const targetScatter = this.isPlaying ? 1 : 0;
+      const isSettledIdle = !this.isPlaying && Math.abs(this.scatter - targetScatter) < 0.004 && this.burst < 0.005;
+      const minInterval = isSettledIdle ? 50 : 0;
+      if (minInterval === 0 || now - this.lastDrawMs >= minInterval) {
+        this.lastDrawMs = now;
         this.renderFrame();
-        this.rafId = requestAnimationFrame(tick);
-      };
+      }
       this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     }
   }
 
@@ -117,9 +155,9 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   ngOnDestroy(): void {
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
+    this.stopLoop();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
     }
   }
 
@@ -249,7 +287,7 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
     // Outer 80-facet shell: almost whole sphere on pause -> scattered shards orbiting on play
     const sorted = this.geo80
       .map((f) => {
-        const rc = rotHelper(this.rot.bind(this), f.c, this.rx, this.ry);
+        const rc = this.rot(f.c, this.rx, this.ry);
         const drift = Math.sin(this.t * 1.4 + f.phase) * 0.06 * this.scatter;
         const spread = 0.02 + this.scatter * (0.16 + f.seed * 0.26) + drift + this.burst * (0.18 + f.seed * 0.22);
         const rpts = f.pts
@@ -274,8 +312,4 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
       ctx.stroke();
     }
   }
-}
-
-function rotHelper(rot: (v: number[], ax: number, ay: number) => number[], v: number[], ax: number, ay: number): number[] {
-  return rot(v, ax, ay);
 }

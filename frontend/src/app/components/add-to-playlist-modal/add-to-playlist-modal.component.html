@@ -1,0 +1,58 @@
+@if (isOpen() && targetTrack()) {
+  <div class="modal-backdrop" (click)="closeModal.emit()">
+    <div class="modal-dialog add-to-pl-dialog" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">{{ i18n.t('playlist.addToPl') }}</h3>
+          <p class="modal-subtitle notranslate" translate="no">{{ targetTrack()?.title }} — {{ targetTrack()?.artist }}</p>
+        </div>
+        <button class="btn-close-sm" (click)="closeModal.emit()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body pl-selection-body">
+        @if (libraryService.playlists().length === 0) {
+          <p class="empty-pl-note">{{ i18n.t('playlist.emptyList') }}</p>
+        } @else {
+          <div class="pl-selection-list">
+            @for (pl of libraryService.playlists(); track pl.id) {
+              <button
+                class="pl-selection-item"
+                [class.included]="pl.trackIds.includes(targetTrack()!.id)"
+                (click)="toggleTrack.emit(pl)"
+              >
+                <div class="pl-item-info">
+                  <span class="pl-item-name">{{ pl.title }}</span>
+                  <span class="pl-item-count">{{ pl.trackIds.length }} {{ i18n.t('playlist.tracksUnit') }}</span>
+                </div>
+                <div class="pl-check-box">
+                  @if (pl.trackIds.includes(targetTrack()!.id)) {
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fafafa" stroke-width="2.5">
+                      <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                  } @else {
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                  }
+                </div>
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-new-pl" (click)="closeModal.emit(); createNewPlaylist.emit()">
+          + {{ i18n.t('playlist.createNew') }}
+        </button>
+        <button class="btn-confirm-action" (click)="closeModal.emit()">
+          {{ i18n.t('common.done') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

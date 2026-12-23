@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, ChangeDetectionStrategy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AudioService } from '../../services/audio.service';
 import { LyricsService } from '../../services/lyrics.service';
@@ -13,6 +13,7 @@ import { Track } from '../../models/track.model';
   imports: [CommonModule],
   templateUrl: './floating-mini-player.component.html',
   styleUrl: './floating-mini-player.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class FloatingMiniPlayerComponent {
   readonly audioService = inject(AudioService);

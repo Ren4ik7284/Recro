@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Output, inject, signal, computed, ViewEncapsulation } from '@angular/core';
+import { Component, ChangeDetectionStrategy, EventEmitter, Output, inject, signal, computed, ViewEncapsulation } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AudioService } from '../../services/audio.service';
@@ -22,6 +22,7 @@ import { PwaService } from '../../services/pwa.service';
   templateUrl: './player-bar.component.html',
   styleUrl: './player-bar.component.scss',
   encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PlayerBarComponent {
   readonly audioService = inject(AudioService);

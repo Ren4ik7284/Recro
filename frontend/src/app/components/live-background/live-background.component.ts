@@ -1,5 +1,6 @@
 import {
   Component,
+  ChangeDetectionStrategy,
   ElementRef,
   ViewChild,
   inject,
@@ -17,6 +18,7 @@ import { LiveBackgroundService } from '../../services/live-background.service';
   imports: [CommonModule],
   templateUrl: './live-background.component.html',
   styleUrl: './live-background.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
   readonly bgService = inject(LiveBackgroundService);
@@ -27,6 +29,7 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
   private _canvasElement: HTMLCanvasElement | null = null;
   private currentRunningPreset: string | null = null;
   private lastTrackedUrl: string | null = null;
+  private pendingPresetRafId: number | null = null;
 
   @ViewChild('proceduralCanvas') set proceduralCanvas(ref: ElementRef<HTMLCanvasElement> | undefined) {
     const el = ref?.nativeElement || null;
@@ -120,7 +123,13 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
       if (typeof window !== 'undefined') {
         if (preset !== this.currentRunningPreset) {
           this.currentRunningPreset = preset;
-          requestAnimationFrame(() => this.setupAnimation(preset));
+          if (this.pendingPresetRafId !== null) {
+            cancelAnimationFrame(this.pendingPresetRafId);
+          }
+          this.pendingPresetRafId = requestAnimationFrame(() => {
+            this.pendingPresetRafId = null;
+            this.setupAnimation(preset);
+          });
         }
       }
     });
@@ -137,6 +146,10 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    if (this.pendingPresetRafId !== null) {
+      cancelAnimationFrame(this.pendingPresetRafId);
+      this.pendingPresetRafId = null;
+    }
     this.stopAnimation();
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
@@ -219,7 +232,8 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
 
   // 1. Минималистичная кибер-сетка (Grid)
   private startGridAnimation() {
-    const canvas = this.canvasRef!.nativeElement;
+    const canvas = this._canvasElement;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -255,7 +269,8 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
 
   // 2. Минималистичные волны (Waves)
   private startWavesAnimation() {
-    const canvas = this.canvasRef!.nativeElement;
+    const canvas = this._canvasElement;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -291,7 +306,8 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
 
   // 3. Минималистичный ночной дождь (Rain)
   private startRainAnimation() {
-    const canvas = this.canvasRef!.nativeElement;
+    const canvas = this._canvasElement;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -330,7 +346,8 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
 
   // 4. Минималистичный дрейф частиц (Stars)
   private startStarsAnimation() {
-    const canvas = this.canvasRef!.nativeElement;
+    const canvas = this._canvasElement;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 

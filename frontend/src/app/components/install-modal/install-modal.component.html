@@ -1,0 +1,233 @@
+@if (isOpen()) {
+  <div class="modal-backdrop" (click)="closeModal.emit()">
+    <div class="modal-dialog dotify-dialog" (click)="$event.stopPropagation()">
+      @if (pwaService.isInAppBrowser()) {
+        <div class="inapp-warning-banner">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+          <span>{{ i18n.currentLang() === 'ru' ? 'Встроенный браузер (Telegram/VK) ограничивает фоновую музыку и PWA. Нажмите ⋯ вверху и откройте в Safari или Chrome.' : 'In-app browser detected. For background music and full PWA, open in Safari or Chrome via ⋯ menu.' }}</span>
+        </div>
+      }
+
+      <!-- Top Pill OS Tabs: Windows, macOS, Linux, Android, iOS -->
+      <div class="dotify-os-tabs">
+        <button type="button" class="dotify-os-btn" [class.active]="installPlatformTab() === 'windows'" (click)="installPlatformTab.set('windows')">Windows</button>
+        <button type="button" class="dotify-os-btn" [class.active]="installPlatformTab() === 'macos'" (click)="installPlatformTab.set('macos')">macOS</button>
+        <button type="button" class="dotify-os-btn" [class.active]="installPlatformTab() === 'linux'" (click)="installPlatformTab.set('linux')">Linux</button>
+        <button type="button" class="dotify-os-btn" [class.active]="installPlatformTab() === 'android'" (click)="installPlatformTab.set('android')">Android</button>
+        <button type="button" class="dotify-os-btn" [class.active]="installPlatformTab() === 'ios'" (click)="installPlatformTab.set('ios')">iOS</button>
+      </div>
+
+      <!-- List Content Area -->
+      <div class="dotify-list">
+        @if (installPlatformTab() === 'linux') {
+          <div class="dotify-row" [class.selected]="selectedLinuxDistro() === 'pwa'" (click)="selectedLinuxDistro.set('pwa')">
+            <div class="dotify-info">
+              <span class="dotify-title">{{ i18n.currentLang() === 'ru' ? 'В 1 клик через браузер (PWA / NixOS)' : '1-Click via Browser (PWA / NixOS)' }}</span>
+              <span class="dotify-sub">{{ i18n.currentLang() === 'ru' ? 'Добавляет плеер в систему без скачивания файлов' : 'Adds player to app menu without manual files' }}</span>
+            </div>
+            @if (selectedLinuxDistro() === 'pwa') {
+              <div class="dotify-check">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            }
+          </div>
+
+          <div class="dotify-row" [class.selected]="selectedLinuxDistro() === 'deb'" (click)="selectedLinuxDistro.set('deb')">
+            <div class="dotify-info">
+              <span class="dotify-title">Debian / Ubuntu</span>
+              <span class="dotify-sub">deb, x64</span>
+            </div>
+            @if (selectedLinuxDistro() === 'deb') {
+              <div class="dotify-check">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            }
+          </div>
+
+          <div class="dotify-row" [class.selected]="selectedLinuxDistro() === 'rpm'" (click)="selectedLinuxDistro.set('rpm')">
+            <div class="dotify-info">
+              <span class="dotify-title">Red Hat / Fedora</span>
+              <span class="dotify-sub">rpm, x64</span>
+            </div>
+            @if (selectedLinuxDistro() === 'rpm') {
+              <div class="dotify-check">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            }
+          </div>
+
+          <div class="dotify-row" [class.selected]="selectedLinuxDistro() === 'appimage'" (click)="selectedLinuxDistro.set('appimage')">
+            <div class="dotify-info">
+              <span class="dotify-title">AppImage</span>
+              <span class="dotify-sub">AppImage, x64 (универсальный)</span>
+            </div>
+            @if (selectedLinuxDistro() === 'appimage') {
+              <div class="dotify-check">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            }
+          </div>
+
+          <div class="dotify-row" [class.selected]="selectedLinuxDistro() === 'aur'" (click)="selectedLinuxDistro.set('aur')">
+            <div class="dotify-info">
+              <span class="dotify-title">Arch Linux / AUR</span>
+              <span class="dotify-sub">v2.3.7.3</span>
+            </div>
+            @if (selectedLinuxDistro() === 'aur') {
+              <div class="dotify-check">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            }
+          </div>
+        } @else if (installPlatformTab() === 'android') {
+          <div class="dotify-row" [class.selected]="selectedAndroidDistro() === 'pwa'" (click)="selectedAndroidDistro.set('pwa')">
+            <div class="dotify-info">
+              <span class="dotify-title">{{ i18n.currentLang() === 'ru' ? 'В 1 клик на телефон (PWA)' : '1-Click Install to Phone (PWA)' }}</span>
+              <span class="dotify-sub">{{ i18n.currentLang() === 'ru' ? 'Рекомендуется • Без загрузки файлов, автообновления' : 'Recommended • Instant launch, auto updates' }}</span>
+            </div>
+            @if (selectedAndroidDistro() === 'pwa') {
+              <div class="dotify-check">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            }
+          </div>
+
+          <div class="dotify-row" [class.selected]="selectedAndroidDistro() === 'apk'" (click)="selectedAndroidDistro.set('apk')">
+            <div class="dotify-info">
+              <span class="dotify-title">Recro APK</span>
+              <span class="dotify-sub">{{ i18n.currentLang() === 'ru' ? 'Установочный файл .apk (прямая установка)' : 'Direct .apk install file' }}</span>
+            </div>
+            @if (selectedAndroidDistro() === 'apk') {
+              <div class="dotify-check">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            }
+          </div>
+
+          @if (selectedAndroidDistro() === 'pwa' && !canInstallPwa() && !pwaService.isStandalone()) {
+            <div class="pwa-browser-tip">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fafafa" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+              </svg>
+              <span>{{ i18n.currentLang() === 'ru' ? 'В Chrome / Edge: нажмите меню ⋮ в правом верхнем углу → «Установить приложение» или «Добавить на главный экран».' : 'In Chrome / Edge: tap menu ⋮ top right → "Install app" or "Add to Home screen".' }}</span>
+            </div>
+          }
+        } @else if (installPlatformTab() === 'ios') {
+          <div class="dotify-row" [class.selected]="selectedIosDistro() === 'pwa'" (click)="selectedIosDistro.set('pwa')">
+            <div class="dotify-info">
+              <span class="dotify-title">{{ i18n.currentLang() === 'ru' ? 'На экран «Домой» (PWA Safari)' : 'Add to Home Screen (Safari PWA)' }}</span>
+              <span class="dotify-sub">{{ i18n.currentLang() === 'ru' ? 'Рекомендуется • Полноэкранный плеер без браузера' : 'Recommended • Fullscreen app without browser bars' }}</span>
+            </div>
+            @if (selectedIosDistro() === 'pwa') {
+              <div class="dotify-check">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            }
+          </div>
+
+          @if (selectedIosDistro() === 'pwa') {
+            <div class="ios-install-steps">
+              <div class="ios-step-item">
+                <div class="ios-step-num font-mono">1</div>
+                <div class="ios-step-content">
+                  <span class="ios-step-title">{{ i18n.currentLang() === 'ru' ? 'Нажмите значок «Поделиться»' : 'Tap the Share icon' }}</span>
+                  <span class="ios-step-subtext">
+                    {{ i18n.currentLang() === 'ru' ? 'В нижней панели Safari иконка со стрелочкой вверх' : 'In bottom toolbar of Safari (box with arrow up)' }}
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block; vertical-align:middle; margin-left:2px;">
+                      <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+                      <polyline points="16 6 12 2 8 6"/>
+                      <line x1="12" y1="2" x2="12" y2="15"/>
+                    </svg>
+                  </span>
+                </div>
+              </div>
+
+              <div class="ios-step-item">
+                <div class="ios-step-num font-mono">2</div>
+                <div class="ios-step-content">
+                  <span class="ios-step-title">{{ i18n.currentLang() === 'ru' ? 'Прокрутите и нажмите' : 'Scroll down and tap' }}</span>
+                  <span class="ios-step-highlight">«{{ i18n.currentLang() === 'ru' ? 'На экран «Домой»' : 'Add to Home Screen' }}»</span>
+                </div>
+              </div>
+
+              <div class="ios-step-item">
+                <div class="ios-step-num font-mono">3</div>
+                <div class="ios-step-content">
+                  <span class="ios-step-title">{{ i18n.currentLang() === 'ru' ? 'Нажмите «Добавить»' : 'Tap "Add"' }}</span>
+                  <span class="ios-step-subtext">{{ i18n.currentLang() === 'ru' ? 'В правом верхнем углу. Иконка Recro появится на домашнем экране.' : 'In the top right corner. The Recro icon will appear on your home screen.' }}</span>
+                </div>
+              </div>
+            </div>
+          }
+
+          <div class="dotify-row" [class.selected]="selectedIosDistro() === 'ipa'" (click)="selectedIosDistro.set('ipa')">
+            <div class="dotify-info">
+              <span class="dotify-title">Recro IPA</span>
+              <span class="dotify-sub">{{ i18n.currentLang() === 'ru' ? 'Для AltStore / Sideloadly / TrollStore' : 'For AltStore / Sideloadly / TrollStore' }}</span>
+            </div>
+            @if (selectedIosDistro() === 'ipa') {
+              <div class="dotify-check">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </div>
+            }
+          </div>
+
+          @if (selectedIosDistro() === 'ipa') {
+            <div class="pwa-browser-tip" style="margin-top: 10px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fafafa" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+              </svg>
+              <span>
+                {{ i18n.currentLang() === 'ru'
+                  ? 'При установке по сертификату: 1) Включите «Режим разработчика» (Настройки → Конфиденциальность и безопасность → Режим разработчика внизу). 2) Подтвердите доверие (Настройки → Основные → VPN и управление устройством → Доверять).'
+                  : 'When installing via certificate: 1) Enable "Developer Mode" (Settings → Privacy & Security → Developer Mode). 2) Trust the certificate (Settings → General → VPN & Device Management → Trust).'
+                }}
+              </span>
+            </div>
+          }
+        } @else if (installPlatformTab() === 'windows') {
+          <div class="dotify-row selected">
+            <div class="dotify-info">
+              <span class="dotify-title">Recro Desktop App</span>
+              <span class="dotify-sub">Windows 10 / 11 (PWA)</span>
+            </div>
+            <div class="dotify-check">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            </div>
+          </div>
+        } @else if (installPlatformTab() === 'macos') {
+          <div class="dotify-row selected">
+            <div class="dotify-info">
+              <span class="dotify-title">Recro Desktop App</span>
+              <span class="dotify-sub">macOS Sonoma / Sequoia (PWA)</span>
+            </div>
+            <div class="dotify-check">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            </div>
+          </div>
+        }
+      </div>
+
+      <button type="button" class="dotify-download-btn" (click)="downloadSelectedPackage()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        <span>{{ getDownloadButtonLabel() }}</span>
+      </button>
+
+      @if (installPlatformTab() === 'linux') {
+        <div class="dotify-terminal-hint" (click)="copyInstallCommand(getLinuxInstallCommand())" title="{{ i18n.currentLang() === 'ru' ? 'Нажмите, чтобы скопировать команду' : 'Click to copy command' }}">
+          <span class="dotify-terminal-label">{{ i18n.currentLang() === 'ru' ? 'Команда для терминала:' : 'Terminal command:' }}</span>
+          <code class="dotify-terminal-cmd font-mono">{{ getLinuxInstallCommand() }}</code>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+        </div>
+      }
+    </div>
+  </div>
+}

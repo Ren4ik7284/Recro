@@ -1,5 +1,6 @@
 import {
   Component,
+  ChangeDetectionStrategy,
   OnInit,
   OnDestroy,
   inject,
@@ -42,6 +43,11 @@ import { LiveBackgroundService } from './services/live-background.service';
 import { LiveBackgroundComponent } from './components/live-background/live-background.component';
 import { LiveBackgroundSettingsComponent } from './components/live-background-settings/live-background-settings.component';
 import { WaveSphereComponent } from './components/wave-sphere/wave-sphere.component';
+import { QueueDrawerComponent } from './components/queue-drawer/queue-drawer.component';
+import { HistoryModalComponent } from './components/history-modal/history-modal.component';
+import { AddStationModalComponent } from './components/add-station-modal/add-station-modal.component';
+import { AddToPlaylistModalComponent } from './components/add-to-playlist-modal/add-to-playlist-modal.component';
+import { InstallModalComponent } from './components/install-modal/install-modal.component';
 
 declare global {
   interface Window {
@@ -67,10 +73,16 @@ declare global {
     WaveSphereComponent,
     LiveBackgroundSettingsComponent,
     SleepTimerModalComponent,
+    QueueDrawerComponent,
+    HistoryModalComponent,
+    AddStationModalComponent,
+    AddToPlaylistModalComponent,
+    InstallModalComponent,
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',
   encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class App implements OnInit, OnDestroy {
   private readonly cdr = inject(ChangeDetectorRef);
@@ -534,8 +546,9 @@ export class App implements OnInit, OnDestroy {
 
     this.authService.fetchAuthConfig(this.libraryService.getBackendUrl());
 
-    // Background auto-refresh of charts and popular music catalog every 20 minutes
+    // Background auto-refresh of charts and popular music catalog every 20 minutes (only when tab is visible)
     this.homeRefreshIntervalId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       this.refreshHomeDataSilently();
     }, 20 * 60 * 1000);
 
@@ -2139,10 +2152,10 @@ export class App implements OnInit, OnDestroy {
     this.showToast('Список радиостанций сброшен по умолчанию');
   }
 
-  saveCustomStation() {
+  saveCustomStationFromModal(payload: { name: string; url: string }) {
     if (!this.requireAuth('управлять радиостанциями')) return;
-    const name = this.newStationName().trim();
-    const url = this.newStationUrl().trim();
+    const name = payload.name.trim();
+    const url = payload.url.trim();
     if (!url) return;
 
     this.libraryService.addRadioStation({
@@ -2155,6 +2168,13 @@ export class App implements OnInit, OnDestroy {
     this.newStationName.set('');
     this.newStationUrl.set('');
     this.showToast(`Станция "${name || 'Мое радио'}" добавлена`);
+  }
+
+  saveCustomStation() {
+    this.saveCustomStationFromModal({
+      name: this.newStationName(),
+      url: this.newStationUrl(),
+    });
   }
 
   openCreatePlaylistModal(pushHistory = true) {

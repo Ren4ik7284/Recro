@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Output, inject, signal, ViewEncapsulation, HostListener } from '@angular/core';
+import { Component, ChangeDetectionStrategy, EventEmitter, Output, inject, signal, ViewEncapsulation, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LibraryService } from '../../services/library.service';
@@ -15,6 +15,7 @@ import { I18nService } from '../../services/i18n.service';
   templateUrl: './header.component.html',
   styleUrl: './header.component.scss',
   encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class HeaderComponent {
   readonly libraryService = inject(LibraryService);

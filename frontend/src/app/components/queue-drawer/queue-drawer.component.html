@@ -1,0 +1,83 @@
+@if (isOpen()) {
+  <div class="drawer-backdrop" (click)="closeDrawer.emit()">
+    <div class="drawer-panel" (click)="$event.stopPropagation()">
+      <div class="drawer-header">
+        <div>
+          <h3 class="drawer-title">{{ i18n.currentLang() === 'ru' ? 'Очередь воспроизведения' : 'Playback Queue' }}</h3>
+          <span class="drawer-subtitle font-mono text-muted">{{ audioService.queue().length }} {{ i18n.currentLang() === 'ru' ? 'треков в очереди' : 'tracks in queue' }}</span>
+        </div>
+        <div class="drawer-actions">
+          <button class="btn-text-sm" (click)="audioService.clearQueue()">{{ i18n.currentLang() === 'ru' ? 'Очистить' : 'Clear' }}</button>
+          <button class="btn-close-sm" (click)="closeDrawer.emit()" [title]="i18n.t('common.close')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="drawer-body">
+        @for (track of audioService.queue(); track track.id; let i = $index) {
+          <div
+            class="queue-item"
+            [attr.data-index]="i"
+            [class.active]="i === audioService.queueIndex()"
+            [class.is-dragging]="draggedQueueIndex() === i"
+            [class.is-drag-over]="dragOverQueueIndex() === i"
+            draggable="true"
+            (dragstart)="onQueueDragStart($event, i)"
+            (dragover)="onQueueDragOver($event, i)"
+            (dragleave)="onQueueDragLeave($event, i)"
+            (drop)="onQueueDrop($event, i)"
+            (dragend)="onQueueDragEnd()"
+            (click)="audioService.playTrack(track)"
+          >
+            <div
+              class="queue-drag-handle"
+              (touchstart)="onQueueTouchStart($event, i)"
+              (touchmove)="onQueueTouchMove($event)"
+              (touchend)="onQueueTouchEnd()"
+              (click)="$event.stopPropagation()"
+              [title]="i18n.currentLang() === 'ru' ? 'Перетащите для изменения порядка треков' : 'Drag to reorder tracks'"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="9" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>
+                <circle cx="15" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="15" cy="18" r="2"/>
+              </svg>
+            </div>
+            <span class="queue-idx font-mono">{{ i + 1 }}</span>
+            <div class="queue-item-meta">
+              <span class="q-title notranslate" translate="no">{{ track.title }}</span>
+              <span class="q-artist notranslate" translate="no">{{ track.artist }}</span>
+            </div>
+            <span class="q-duration font-mono text-muted">
+              @if (track.isLiveStream) { LIVE } @else { {{ formatTime(track.duration) }} }
+            </span>
+            <button
+              class="q-remove-btn"
+              (click)="$event.stopPropagation(); dislike.emit({ track, event: $event })"
+              [title]="i18n.t('player.dislike')"
+              style="margin-right: 4px;"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
+              </svg>
+            </button>
+            <button
+              class="q-remove-btn"
+              (click)="$event.stopPropagation(); audioService.removeFromQueue(i)"
+              [title]="i18n.currentLang() === 'ru' ? 'Удалить из очереди' : 'Remove from queue'"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+        } @empty {
+          <div class="empty-queue">{{ i18n.currentLang() === 'ru' ? 'Очередь воспроизведения пуста' : 'Playback queue is empty' }}</div>
+        }
+      </div>
+    </div>
+  </div>
+}

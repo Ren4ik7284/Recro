@@ -1,4 +1,4 @@
-import { Component, inject, ViewEncapsulation, HostListener } from '@angular/core';
+import { Component, ChangeDetectionStrategy, inject, ViewEncapsulation, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { LiveBackgroundService } from '../../services/live-background.service';
 import { I18nService } from '../../services/i18n.service';
@@ -10,6 +10,7 @@ import { I18nService } from '../../services/i18n.service';
   templateUrl: './live-background-settings.component.html',
   styleUrl: './live-background-settings.component.scss',
   encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LiveBackgroundSettingsComponent {
   readonly bgService = inject(LiveBackgroundService);

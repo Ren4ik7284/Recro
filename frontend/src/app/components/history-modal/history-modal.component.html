@@ -1,0 +1,69 @@
+@if (isOpen()) {
+  <div class="modal-backdrop" (click)="closeModal.emit()">
+    <div class="modal-dialog history-dialog" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">{{ i18n.t('history.title') }}</h3>
+          <p class="modal-subtitle">{{ i18n.currentLang() === 'ru' ? 'Последние воспроизведённые композиции' : 'Recently played tracks' }}</p>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          @if (items().length > 0) {
+            <button class="btn-text-sm btn-danger-soft" (click)="clearHistory.emit()">{{ i18n.t('history.clear') }}</button>
+          }
+          <button class="btn-close-sm" (click)="closeModal.emit()" [title]="i18n.t('common.close')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-body history-modal-body">
+        @if (isLoading()) {
+          <div class="history-loading font-mono">
+            <span class="loading-pulse"></span> {{ i18n.t('history.loading') }}
+          </div>
+        } @else if (items().length > 0) {
+          <div class="history-list">
+            @for (item of items(); track item.id) {
+              <div class="history-row" (click)="playItem.emit(item)">
+                <div class="h-cover-wrap">
+                  @if (item.cover_url) {
+                    <img [src]="formatCover(item.cover_url, item.track_title, item.track_artist, 120)" alt="" class="h-cover-img" loading="lazy" decoding="async" />
+                  } @else {
+                    <div class="h-cover-placeholder">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="6 3 20 12 6 21 6 3"/>
+                      </svg>
+                    </div>
+                  }
+                </div>
+                <div class="h-meta">
+                  <span class="h-title notranslate" translate="no">{{ item.track_title }}</span>
+                  <span class="h-artist notranslate" translate="no">{{ item.track_artist }}</span>
+                </div>
+                <span class="h-date font-mono text-muted">{{ formatHistoryDate(item.played_at) }}</span>
+                <button class="btn-h-play" (click)="$event.stopPropagation(); playItem.emit(item)" [title]="i18n.t('player.play')">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="6 3 20 12 6 21 6 3"/>
+                  </svg>
+                </button>
+              </div>
+            }
+          </div>
+        } @else {
+          <div class="empty-history-box">
+            <p>{{ i18n.t('history.empty') }}. {{ i18n.t('history.emptySub') }}.</p>
+          </div>
+        }
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-cancel" style="width: 100%; text-align: center;" (click)="closeModal.emit()">
+          {{ i18n.t('common.close') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
