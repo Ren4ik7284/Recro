@@ -529,6 +529,68 @@
         </div>
       </div>
     </section>
+
+    <!-- Приложение для ПК и выход из аккаунта -->
+    <section class="profile-section profile-account-section">
+      <div class="section-header-compact">
+        <div class="section-title-wrap">
+          <h2 class="profile-section-title font-mono">{{ i18n.currentLang() === 'ru' ? 'АККАУНТ И ПРИЛОЖЕНИЕ' : 'ACCOUNT & APP' }}</h2>
+          <span class="section-subtitle-tag font-mono">{{ i18n.currentLang() === 'ru' ? 'Сессия и клиент' : 'Session & client' }}</span>
+        </div>
+      </div>
+
+      <div class="profile-account-box">
+        <div class="account-action-row">
+          <div class="account-action-meta">
+            <span class="account-action-title font-mono">
+              {{ i18n.currentLang() === 'ru' ? 'Скачать Recro на ПК' : 'Download Recro for PC' }}
+            </span>
+            <span class="account-action-desc font-mono">
+              {{ i18n.currentLang() === 'ru' ? 'Десктопный клиент (Linux AppImage / DEB / RPM)' : 'Desktop client (Linux AppImage / DEB / RPM)' }}
+            </span>
+          </div>
+          <button
+            type="button"
+            class="btn-account-action btn-account-download font-mono"
+            (click)="openDesktopDownload()"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>{{ i18n.currentLang() === 'ru' ? 'Скачать на ПК' : 'Download PC' }}</span>
+          </button>
+        </div>
+
+        @if (authService.currentUser()) {
+          <div class="account-action-divider"></div>
+
+          <div class="account-action-row">
+            <div class="account-action-meta">
+              <span class="account-action-title font-mono">
+                {{ i18n.currentLang() === 'ru' ? 'Выйти из аккаунта' : 'Log out' }}
+              </span>
+              <span class="account-action-desc font-mono">
+                {{ i18n.currentLang() === 'ru' ? 'Аккаунт, плейлисты и треки останутся в базе данных' : 'Your account, playlists & tracks stay saved in the database' }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn-account-action btn-account-logout font-mono"
+              (click)="handleLogout()"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+              </svg>
+              <span>{{ i18n.t('header.logout') }}</span>
+            </button>
+          </div>
+        }
+      </div>
+    </section>
   </div>
 
   @if (isAddTagOpen()) {

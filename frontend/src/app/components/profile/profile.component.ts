@@ -950,4 +950,21 @@ export class ProfileComponent {
     this.libraryService.updatePlaylistCover(pl.id, cover);
     this.closeEditPlaylistCover();
   }
+
+  openDesktopDownload() {
+    if (this.pwaService.isMobile()) {
+      this.pwaService.openInstallModal();
+    } else {
+      this.pwaService.openInstallModal('linux');
+    }
+  }
+
+  handleLogout() {
+    this.audioService.resetSessionAudio();
+    this.authService.logout();
+    this.libraryService.onUserLoggedOut();
+    if (this.showCloseButton()) {
+      this.close.emit();
+    }
+  }
 }
