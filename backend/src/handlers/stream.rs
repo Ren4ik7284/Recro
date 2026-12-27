@@ -279,6 +279,83 @@ async fn serve_cached_audio_file(
     Some((StatusCode::OK, res_headers, body).into_response())
 }
 
+const MAX_CACHE_FILE_BYTES: u64 = 35 * 1024 * 1024;
+
+struct ActiveTranscodeGuard {
+    set: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    key: String,
+}
+
+impl Drop for ActiveTranscodeGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.set.lock() {
+            guard.remove(&self.key);
+        }
+    }
+}
+
+async fn remux_aac_hls_to_faststart(
+    direct_url: &str,
+    referer: &str,
+    cache_file_path: &str,
+    timeout: Duration,
+) -> bool {
+    let tmp_file_path = format!("{}.tmp.{}", cache_file_path, fastrand::u64(..));
+    let mut conv_cmd = Command::new("ffmpeg");
+    conv_cmd.kill_on_drop(true);
+    conv_cmd.args([
+        "-y",
+        "-probesize", "65536",
+        "-analyzeduration", "500000",
+        "-protocol_whitelist", "http,https,tcp,tls,crypto,hls,applehttp",
+        "-user_agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+        "-referer", referer,
+        "-reconnect", "1",
+        "-reconnect_streamed", "1",
+        "-reconnect_on_network_error", "1",
+        "-reconnect_delay_max", "5",
+        "-rw_timeout", "10000000",
+        "-i", direct_url,
+        "-vn",
+        "-t", "1200",
+        "-c:a", "copy",
+        "-bsf:a", "aac_adtstoasc",
+        "-movflags", "+faststart",
+        "-f", "mp4",
+        &tmp_file_path,
+    ]);
+    conv_cmd.stdout(Stdio::null());
+    conv_cmd.stderr(Stdio::null());
+
+    let exit_status = if let Ok(mut child) = conv_cmd.spawn() {
+        match tokio::time::timeout(timeout, child.wait()).await {
+            Ok(Ok(status)) => Some(status),
+            _ => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    if let Some(status) = exit_status {
+        if status.success() {
+            if let Ok(meta) = std::fs::metadata(&tmp_file_path) {
+                let len = meta.len();
+                if len > 100_000 && len <= MAX_CACHE_FILE_BYTES {
+                    if std::fs::rename(&tmp_file_path, cache_file_path).is_ok() {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&tmp_file_path);
+    false
+}
+
 fn deterministic_hash_64(s: &str) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for b in s.as_bytes() {
@@ -808,14 +885,21 @@ pub async fn stream_audio(
 
     if target.contains("emgsound.ru")
         || target.contains("14_dacha_64")
+        || target.contains("microit.n340.com")
+        || target.contains("stream2.n340.com")
         || target.contains(":8052")
         || target.contains("ep256.hostingradio.ru")
         || target.contains("europaplus256.mp3")
         || target.contains("3B5A19735277E7D7B37FACC403CC5AE7")
         || target.contains("DA5C043538839B160A74AC94A3C2DCA9")
     {
-        if target.contains("14_dacha_64") || target.contains("3B5A19735277E7D7B37FACC403CC5AE7") || target.contains("DA5C043538839B160A74AC94A3C2DCA9") {
-            target = "http://microit.n340.com:9000/VgMv0WV17ZVx1uuo_12_dacha_128_reg_1093".to_string();
+        if target.contains("14_dacha_64")
+            || target.contains("microit.n340.com")
+            || target.contains("stream2.n340.com")
+            || target.contains("3B5A19735277E7D7B37FACC403CC5AE7")
+            || target.contains("DA5C043538839B160A74AC94A3C2DCA9")
+        {
+            target = "https://listen2.vdfm.ru:8000/dacha".to_string();
         } else if target.contains("top") || target.contains("default-2") {
             target = "https://europaplus.hostingradio.ru:8014/ep-top256.mp3".to_string();
         } else {
@@ -834,7 +918,7 @@ pub async fn stream_audio(
     );
     let is_known_radio_host = crate::security::is_allowed_host(
         &target,
-        &["hostingradio.ru", "somafm.com", "streamr.ru", "101.ru", "n340.com"],
+        &["hostingradio.ru", "somafm.com", "streamr.ru", "101.ru", "n340.com", "vdfm.ru"],
     );
     let is_direct_candidate = (target.starts_with("http://") || target.starts_with("https://"))
         && !is_youtube_or_sc_cdn
@@ -1286,10 +1370,24 @@ pub async fn stream_audio(
 
                 tokio::spawn(async move {
                     let _permit = permit;
+                    let _guard = ActiveTranscodeGuard {
+                        set: active_transcodes,
+                        key: cfn,
+                    };
+
+                    if use_aac_copy {
+                        let _ = remux_aac_hls_to_faststart(
+                            &d_url,
+                            &ref_hdr,
+                            &cfp,
+                            Duration::from_secs(180),
+                        )
+                        .await;
+                        return;
+                    }
+
                     let (codec_args, fmt_arg) = if is_lossless_requested {
                         (vec!["-c:a", "flac", "-compression_level", "5", "-threads", "1"], "flac")
-                    } else if use_aac_copy {
-                        (vec!["-c:a", "copy", "-movflags", "+faststart"], "mp4")
                     } else if q_tier == "low" {
                         (vec!["-c:a", "libmp3lame", "-b:a", "128k", "-compression_level", "7", "-threads", "1"], "mp3")
                     } else if is_direct_mp3_url(&d_url) {
@@ -1315,6 +1413,7 @@ pub async fn stream_audio(
                         "-reconnect_delay_max", "5",
                         "-i", &d_url,
                         "-vn",
+                        "-t", "1200",
                     ]);
                     conv_cmd.args(&codec_args);
                     conv_cmd.args(["-f", fmt_arg, &tmp_file_path]);
@@ -1336,20 +1435,14 @@ pub async fn stream_audio(
                     if let Some(status) = exit_status {
                         if status.success() {
                             if let Ok(meta) = std::fs::metadata(&tmp_file_path) {
-                                if meta.len() > 100_000 {
+                                if meta.len() > 100_000 && meta.len() <= MAX_CACHE_FILE_BYTES {
                                     let _ = std::fs::rename(&tmp_file_path, &cfp);
-                                    if let Ok(mut guard) = active_transcodes.lock() {
-                                        guard.remove(&cfn);
-                                    }
                                     return;
                                 }
                             }
                         }
                     }
                     let _ = std::fs::remove_file(&tmp_file_path);
-                    if let Ok(mut guard) = active_transcodes.lock() {
-                        guard.remove(&cfn);
-                    }
                 });
             }
         }
@@ -1357,7 +1450,50 @@ pub async fn stream_audio(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
 
+    // For SoundCloud AAC HLS cold-start plays, fast-remux into a valid +faststart MP4 (~0.6-1.0s)
+    // instead of live-piping fragmented MP4 (which produced corrupt AAC frames and broke seeking).
+    if is_aac_hls_direct && !is_cloud_env() && params.ss.unwrap_or(0) == 0 && !is_live {
+        let should_remux = {
+            let mut guard = state.active_transcodes.lock().unwrap_or_else(|p| p.into_inner());
+            if guard.contains(&aac_cache_filename) {
+                false
+            } else {
+                guard.insert(aac_cache_filename.clone());
+                true
+            }
+        };
+
+        if should_remux {
+            let _guard = ActiveTranscodeGuard {
+                set: state.active_transcodes.clone(),
+                key: aac_cache_filename.clone(),
+            };
+            if remux_aac_hls_to_faststart(&direct_url, referer, &aac_cache_file_path, Duration::from_secs(12)).await {
+                if let Some(resp) = serve_cached_audio_file(&aac_cache_file_path, "audio/mp4", quality_tier, &headers, false, true).await {
+                    return Ok(resp);
+                }
+            }
+        } else {
+            for _ in 0..40 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let busy = state
+                    .active_transcodes
+                    .lock()
+                    .map(|g| g.contains(&aac_cache_filename))
+                    .unwrap_or(false);
+                if !busy {
+                    break;
+                }
+            }
+            if let Some(resp) = serve_cached_audio_file(&aac_cache_file_path, "audio/mp4", quality_tier, &headers, false, true).await {
+                return Ok(resp);
+            }
+        }
+    }
+
     // Direct immediate live streaming with ultra-fast startup (<50ms probe time)
+    // Note: if an AAC HLS stream fell through from fast-remux above, transcode cleanly to MP3 pipe (never fMP4).
+    let active_mime = if is_aac_hls_direct { "audio/mpeg" } else { active_mime };
     let mut ffmpeg_args = vec![
         "-probesize".to_string(),
         "65536".to_string(),
@@ -1418,20 +1554,6 @@ pub async fn stream_audio(
                 "pipe:1".to_string(),
             ]);
         }
-    } else if is_aac_hls_direct && params.ss.unwrap_or(0) == 0 {
-        // Zero-transcode fragmented MP4 stream copy: ~6.8x faster and ~2.7x less CPU than libmp3lame
-        ffmpeg_args.extend([
-            "-vn".to_string(),
-            "-c:a".to_string(),
-            "copy".to_string(),
-            "-movflags".to_string(),
-            "+frag_keyframe+empty_moov+default_base_moof".to_string(),
-            "-f".to_string(),
-            "mp4".to_string(),
-            "-flush_packets".to_string(),
-            "1".to_string(),
-            "pipe:1".to_string(),
-        ]);
     } else if is_mp3_direct && quality_tier != "low" && params.ss.unwrap_or(0) == 0 {
         ffmpeg_args.extend([
             "-vn".to_string(),
@@ -1515,7 +1637,8 @@ pub async fn stream_audio(
     };
     let first_chunk = axum::body::Bytes::copy_from_slice(&first_buf[..first_n]);
 
-    let tmp_file_path = format!("{}.tmp.{}", active_cache_file_path, fastrand::u64(..));
+    let live_cache_file_path = if is_aac_hls_direct { &cache_file_path } else { active_cache_file_path };
+    let tmp_file_path = format!("{}.tmp.{}", live_cache_file_path, fastrand::u64(..));
     let file_opt = if !is_cloud_env() && params.ss.unwrap_or(0) == 0 && !is_live {
         tokio::fs::File::create(&tmp_file_path).await.ok()
     } else {
@@ -1523,7 +1646,7 @@ pub async fn stream_audio(
     };
 
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(16);
-    let cfp = active_cache_file_path.clone();
+    let cfp = live_cache_file_path.clone();
     let tmp_fp = tmp_file_path.clone();
 
     tokio::spawn(async move {
@@ -1608,7 +1731,7 @@ pub async fn stream_audio(
         if let Some(mut f) = file {
             let _ = f.flush().await;
             drop(f);
-            if clean_exit && !client_disconnected && !timed_out && !write_error && total_bytes > 200_000 {
+            if clean_exit && !client_disconnected && !timed_out && !write_error && total_bytes > 200_000 && total_bytes <= MAX_CACHE_FILE_BYTES {
                 let _ = tokio::fs::rename(&tmp_fp, &cfp).await;
                 eprintln!("[STREAM] Track fully streamed and safely cached to disk: {} ({} bytes)", cfp, total_bytes);
             } else {
@@ -1623,11 +1746,7 @@ pub async fn stream_audio(
     res_headers.insert(header::CONTENT_TYPE, active_mime.parse().unwrap());
     res_headers.insert(header::CACHE_CONTROL, "no-cache, no-store, must-revalidate".parse().unwrap());
     res_headers.insert(header::ACCEPT_RANGES, header::HeaderValue::from_static("bytes"));
-    if is_aac_hls_direct {
-        insert_aac_headers(&mut res_headers, detect_aac_bitrate_header(&direct_url), quality_tier);
-    } else {
-        insert_audio_quality_headers(&mut res_headers, quality_tier);
-    }
+    insert_audio_quality_headers(&mut res_headers, quality_tier);
 
     Ok((StatusCode::OK, res_headers, body).into_response())
 }

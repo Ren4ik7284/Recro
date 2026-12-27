@@ -1210,6 +1210,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   private googleInitializedClientId: string | null = null;
+  readonly googleScriptFailed = signal<boolean>(false);
 
   switchAuthTab(tab: 'login' | 'register') {
     if (this.authModalTab() === tab) return;
@@ -1219,17 +1220,32 @@ export class App implements OnInit, OnDestroy {
   }
 
   async renderGoogleButton() {
+    this.googleScriptFailed.set(false);
     const backendUrl = this.libraryService.getBackendUrl();
-    await this.authService.fetchAuthConfig(backendUrl);
+
+    // Refresh auth config in the background so a slow config fetch never hides or delays the Google button
+    this.authService.fetchAuthConfig(backendUrl).then(() => {
+      const updatedId = this.authService.googleClientId();
+      if (updatedId && updatedId !== this.googleInitializedClientId && this.isAuthModalOpen()) {
+        this.initAndRenderGoogleClient(updatedId);
+      }
+    }).catch(() => {});
 
     const clientId = this.authService.googleClientId();
     if (!clientId) return;
 
+    await this.initAndRenderGoogleClient(clientId);
+  }
+
+  private async initAndRenderGoogleClient(clientId: string) {
     const loaded = await this.ensureGoogleScriptLoaded();
     if (!loaded || !window.google?.accounts?.id) {
+      this.googleScriptFailed.set(true);
+      this.cdr.markForCheck();
       return;
     }
 
+    this.googleScriptFailed.set(false);
     try {
       if (this.googleInitializedClientId !== clientId) {
         window.google.accounts.id.initialize({
@@ -1273,14 +1289,20 @@ export class App implements OnInit, OnDestroy {
       this.renderGoogleButtonSlot();
     } catch (err) {
       console.warn('[Recro GSI] Ошибка инициализации кнопки Google:', err);
+      this.googleScriptFailed.set(true);
+      this.cdr.markForCheck();
     }
   }
 
-  private renderGoogleButtonSlot() {
+  private renderGoogleButtonSlot(attempt = 0) {
     setTimeout(() => {
       if (!this.isAuthModalOpen() || this.authModalTab() === 'verify') return;
       const slot = document.getElementById('google-btn-slot');
-      if (slot && window.google?.accounts?.id) {
+      if (!slot) {
+        if (attempt < 15) this.renderGoogleButtonSlot(attempt + 1);
+        return;
+      }
+      if (window.google?.accounts?.id) {
         slot.innerHTML = '';
         const buttonWidth = typeof window !== 'undefined' ? Math.min(320, window.innerWidth - 64) : 280;
         const isRegister = this.authModalTab() === 'register';
@@ -1301,6 +1323,14 @@ export class App implements OnInit, OnDestroy {
     if (typeof window === 'undefined') return Promise.resolve(false);
     if (window.google?.accounts?.id) return Promise.resolve(true);
 
+    if (typeof document !== 'undefined' && !document.querySelector('script[src*="accounts.google.com/gsi/client"]')) {
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    }
+
     return new Promise((resolve) => {
       let attempts = 0;
       const timer = setInterval(() => {
@@ -1308,7 +1338,7 @@ export class App implements OnInit, OnDestroy {
         if (window.google?.accounts?.id) {
           clearInterval(timer);
           resolve(true);
-        } else if (attempts >= 25) {
+        } else if (attempts >= 80) {
           clearInterval(timer);
           resolve(false);
         }

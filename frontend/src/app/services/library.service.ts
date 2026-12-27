@@ -2,7 +2,7 @@ import { Injectable, signal, computed, inject, effect, OnDestroy } from '@angula
 import { Track, Playlist, RadioStation, MixConfig, DEFAULT_MIX_CONFIG, ChartArtist, ChartSummary, ChartDetail, ReleaseItem, HomeExploreData } from '../models/track.model';
 import { OfflineService } from './offline.service';
 import { AuthService, HistoryItem, WrappedStats } from './auth.service';
-import { CLUSTER_BACKENDS, resolveDefaultBackend, getClusterCandidates, MONOBLOCK_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE, STREAM_DIRECT_NODE, VERCEL_NODE, getNodeDisplayName, isCloudColdStartNode } from '../models/cluster.config';
+import { CLUSTER_BACKENDS, resolveDefaultBackend, getClusterCandidates, MONOBLOCK_NODE, MOSCOW_NODE, MOSCOW_DIRECT_NODE, VERCEL_NODE, getNodeDisplayName, isCloudColdStartNode } from '../models/cluster.config';
 
 export interface ExtractedResult {
   playlistTitle: string | null;
@@ -246,7 +246,7 @@ export class LibraryService implements OnDestroy {
     { id: 'default-8', name: 'Record Lo-Fi', streamUrl: 'https://radiorecord.hostingradio.ru/lofi96.aacp', genre: 'Lo-Fi / Beats', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record-lofi.png' },
     { id: 'default-9', name: 'SomaFM: Groove Salad', streamUrl: 'https://ice4.somafm.com/groovesalad-128-mp3', genre: 'Ambient / Downtempo', country: 'US', bitrate: '128k Live', favicon: '/radio/groovesalad.jpg' },
     { id: 'default-10', name: 'Record Russian Hits', streamUrl: 'https://radiorecord.hostingradio.ru/rus96.aacp', genre: 'Pop / Russian', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record.png' },
-    { id: 'default-11', name: 'Радио Дача', streamUrl: 'http://microit.n340.com:9000/VgMv0WV17ZVx1uuo_12_dacha_128_reg_1093', genre: 'Pop / Retro / Hits', country: 'RU', bitrate: '128k AAC', favicon: '/radio/dacha-2.png' },
+    { id: 'default-11', name: 'Радио Дача', streamUrl: 'https://listen2.vdfm.ru:8000/dacha', genre: 'Pop / Retro / Hits', country: 'RU', bitrate: '128k MP3', favicon: '/radio/dacha-2.png' },
     { id: 'default-12', name: 'Record Phonk', streamUrl: 'https://radiorecord.hostingradio.ru/phonk96.aacp', genre: 'Phonk / Drift', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record-main.jpg' },
     { id: 'default-13', name: 'Record Rap Hits', streamUrl: 'https://radiorecord.hostingradio.ru/rap96.aacp', genre: 'Hip-Hop / Rap', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record.png' },
     { id: 'default-14', name: 'Record Rap Classics', streamUrl: 'https://radiorecord.hostingradio.ru/rapclassics96.aacp', genre: 'Old School Rap', country: 'RU', bitrate: '96k AAC', favicon: '/radio/record-main.jpg' },
@@ -871,14 +871,18 @@ export class LibraryService implements OnDestroy {
 
   getDirectStreamNode(): string {
     const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
+    // Route production web audio streams through Vercel Edge (recro-player.vercel.app)
+    // instead of Cloudflare-proxied api.recro-player.ru, which stalls/resets at ~16 KB in RU.
     const isProdWebHost =
       currentHost === 'recro-player.ru' ||
       currentHost === 'www.recro-player.ru' ||
       currentHost === 'recro-player.vercel.app' ||
       (currentHost.startsWith('recro-player-') && currentHost.endsWith('.vercel.app'));
-    // Prefer direct Cloudflare -> Frankfurt tunnel for audio streaming to avoid the extra US Vercel proxy hop (~2.8x lower TTFF).
-    if (isProdWebHost && !this.isNodeUnreachable(STREAM_DIRECT_NODE)) {
-      return STREAM_DIRECT_NODE;
+    if (isProdWebHost && !this.isNodeUnreachable(VERCEL_NODE)) {
+      if (currentHost.includes('vercel.app')) {
+        return window.location.origin.replace(/\/+$/, '');
+      }
+      return VERCEL_NODE;
     }
     const cur = this.activeBackendUrl;
     const isOfficialVercel = (u: string) => u === VERCEL_NODE || u.startsWith(`${VERCEL_NODE}/`);
@@ -2093,18 +2097,18 @@ export class LibraryService implements OnDestroy {
       url.includes('14_dacha_64') ||
       url.includes('ep256.hostingradio.ru') ||
       url.includes('europaplus256.mp3') ||
-      (url.includes('streamr.ru') && !url.includes('streamr.ru:8030/ep128')) ||
+      (url.includes('streamr.ru') && !url.includes('streamr.ru:8030/ep128') && !url.includes('retroserver.streamr.ru:8043/retro256.mp3')) ||
       (url.includes('hostingradio.ru:8014') && !url.includes('ep-top256.mp3')) ||
       url.includes('gkvr.ru');
 
     const sanitized = stations
       .map((st) => {
         const lowerName = (st.name || '').toLowerCase();
-        if (lowerName.includes('dacha') || lowerName.includes('дача') || st.id === 'default-11' || (st.streamUrl && (st.streamUrl.includes('gkvr.ru') || st.streamUrl.includes('14_dacha_64') || st.streamUrl.includes('3B5A19735277E7D7B37FACC403CC5AE7') || st.streamUrl.includes('DA5C043538839B160A74AC94A3C2DCA9') || (st.streamUrl.includes('stream2.n340.com') && !st.streamUrl.includes(':9000'))))) {
+        if (lowerName.includes('dacha') || lowerName.includes('дача') || st.id === 'default-11' || (st.streamUrl && (st.streamUrl.includes('gkvr.ru') || st.streamUrl.includes('14_dacha_64') || st.streamUrl.includes('3B5A19735277E7D7B37FACC403CC5AE7') || st.streamUrl.includes('DA5C043538839B160A74AC94A3C2DCA9') || st.streamUrl.includes('n340.com')))) {
           return {
             ...st,
-            streamUrl: 'http://microit.n340.com:9000/VgMv0WV17ZVx1uuo_12_dacha_128_reg_1093',
-            bitrate: '128k AAC'
+            streamUrl: 'https://listen2.vdfm.ru:8000/dacha',
+            bitrate: '128k MP3'
           };
         }
         if (lowerName.includes('europa plus') || st.id === 'default-2' || st.id === 'default-3' || (st.streamUrl && st.streamUrl.includes('emgsound.ru')) || isBroken(st.streamUrl)) {
@@ -2152,7 +2156,7 @@ export class LibraryService implements OnDestroy {
       url.includes('14_dacha_64') ||
       url.includes('ep256.hostingradio.ru') ||
       url.includes('europaplus256.mp3') ||
-      (url.includes('streamr.ru') && !url.includes('streamr.ru:8030/ep128')) ||
+      (url.includes('streamr.ru') && !url.includes('streamr.ru:8030/ep128') && !url.includes('retroserver.streamr.ru:8043/retro256.mp3')) ||
       (url.includes('hostingradio.ru:8014') && !url.includes('ep-top256.mp3')) ||
       url.includes('gkvr.ru');
 
@@ -2203,12 +2207,12 @@ export class LibraryService implements OnDestroy {
 
       const lowerTitle = (t.title || '').toLowerCase();
       const isRadio = Boolean(t.isLiveStream || t.id.startsWith('radio-') || t.id.startsWith('default-'));
-      if (isRadio && (lowerTitle.includes('дача') || lowerTitle.includes('dacha') || t.id.includes('default-11') || audioUrl.includes('gkvr.ru') || audioUrl.includes('14_dacha_64') || audioUrl.includes('3B5A19735277E7D7B37FACC403CC5AE7') || audioUrl.includes('DA5C043538839B160A74AC94A3C2DCA9') || (audioUrl.includes('stream2.n340.com') && !audioUrl.includes(':9000')))) {
+      if (isRadio && (lowerTitle.includes('дача') || lowerTitle.includes('dacha') || t.id.includes('default-11') || audioUrl.includes('gkvr.ru') || audioUrl.includes('14_dacha_64') || audioUrl.includes('3B5A19735277E7D7B37FACC403CC5AE7') || audioUrl.includes('DA5C043538839B160A74AC94A3C2DCA9') || audioUrl.includes('n340.com'))) {
         return {
           ...t,
-          audioUrl: 'http://microit.n340.com:9000/VgMv0WV17ZVx1uuo_12_dacha_128_reg_1093',
+          audioUrl: 'https://listen2.vdfm.ru:8000/dacha',
           coverUrl,
-          bitrate: '128k AAC',
+          bitrate: '128k MP3',
           isLiveStream: true,
         };
       }

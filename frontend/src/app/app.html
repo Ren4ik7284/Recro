@@ -3426,6 +3426,13 @@
 
             <div class="google-auth-section">
               <div id="google-btn-slot" class="google-btn-wrapper"></div>
+              @if (googleScriptFailed()) {
+                <p style="margin:8px 0 0;font-size:12px;color:#a1a1aa;text-align:center;line-height:1.4;">
+                  {{ i18n.currentLang() === 'ru'
+                    ? 'Кнопка Google не загрузилась (возможен блокировщик или проблема сети). Отключите его или войдите по почте и паролю.'
+                    : 'Google Sign-In could not load (blocker or network issue). Disable it or sign in with email & password.' }}
+                </p>
+              }
             </div>
           }
         </div>

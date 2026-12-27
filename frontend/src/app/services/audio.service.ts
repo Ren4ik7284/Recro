@@ -1083,7 +1083,7 @@ export class AudioService implements OnDestroy {
       // Warm ONLY the single next track on the server disk cache (204 No Content, 0 MB client RAM)
       // slightly after the current track starts playing so it never competes with first-track startup.
       if (!this.isLiveStream() && !this.hasPreloadedNextTrack) {
-        this.scheduleNextTrackPreload(1200);
+        this.scheduleNextTrackPreload(600);
       }
     });
 
@@ -1345,7 +1345,13 @@ export class AudioService implements OnDestroy {
       if (reqId !== this.currentPlayRequestId) return;
 
       let altUrl = '';
-      const useFallbackSearch = attempt === 2 || (activeBase === prevBase && cur.title);
+      const isRadioTrack = Boolean(
+        cur.isLiveStream ||
+        cur.format === 'stream' ||
+        cur.id.startsWith('default-') ||
+        cur.id.startsWith('radio-')
+      );
+      const useFallbackSearch = !isRadioTrack && (attempt === 2 || (activeBase === prevBase && cur.title));
       if (!useFallbackSearch) {
         const rawUrl = (cur.audioUrl || '').trim();
         if (rawUrl.includes('/api/stream')) {
@@ -1805,11 +1811,11 @@ export class AudioService implements OnDestroy {
 
     if (playUrl && isExplicitRadioOrLegacyHost) {
       const lower = (track.title || '').toLowerCase();
-      if (lower.includes('дача') || lower.includes('dacha') || track.id.includes('default-11') || playUrl.includes('14_dacha_64') || playUrl.includes('gkvr.ru')) {
-        playUrl = 'http://microit.n340.com:9000/VgMv0WV17ZVx1uuo_12_dacha_128_reg_1093';
+      if (lower.includes('дача') || lower.includes('dacha') || track.id.includes('default-11') || playUrl.includes('14_dacha_64') || playUrl.includes('gkvr.ru') || playUrl.includes('n340.com')) {
+        playUrl = 'https://listen2.vdfm.ru:8000/dacha';
       } else if (lower.includes('top 40') || track.id.includes('default-2') || playUrl.includes('ep-top')) {
         playUrl = 'https://europaplus.hostingradio.ru:8014/ep-top256.mp3';
-      } else if (lower.includes('europa') || track.id.includes('default-3') || playUrl.includes('ep128') || playUrl.includes('streamr.ru')) {
+      } else if (lower.includes('europa') || track.id.includes('default-3') || playUrl.includes('ep128') || playUrl.includes('ep256')) {
         playUrl = 'https://ep128server.streamr.ru:8030/ep128';
       }
       track = { ...track, audioUrl: playUrl };
@@ -2549,7 +2555,8 @@ export class AudioService implements OnDestroy {
         playUrl.startsWith('https://') &&
         (playUrl.includes('hostingradio.ru') ||
           playUrl.includes('streamr.ru') ||
-          playUrl.includes('somafm.com'));
+          playUrl.includes('somafm.com') ||
+          playUrl.includes('vdfm.ru'));
       if (!isDirectCorsRadio) {
         playUrl = `${activeBase}/api/stream?url=${encodeURIComponent(playUrl)}&is_live=true`;
       }

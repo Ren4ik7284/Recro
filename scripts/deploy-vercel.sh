@@ -69,6 +69,15 @@ cat << 'EOF' > "$DEPLOY_DIR/vercel.json"
   ],
   "headers": [
     {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin-allow-popups"
+        }
+      ]
+    },
+    {
       "source": "/(.*\\.(?:js|css|woff2|svg|png|jpg|webp))",
       "headers": [
         {
