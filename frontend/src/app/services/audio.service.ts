@@ -5,8 +5,15 @@ import { OfflineService } from './offline.service';
 import { RecommendationService, MixMood, isTrackLanguageMatch, normalizeArtist, extractAllArtists } from './recommendation.service';
 import { NavigationService } from './navigation.service';
 import { isCloudColdStartNode } from '../models/cluster.config';
-
-export type LosslessScalingMode = 'studio' | 'spatial' | 'bass' | 'off';
+import {
+  LosslessScalingMode,
+  AudioQuality,
+  shuffleArrayPure,
+  canUseCrossOriginUrl,
+  resolveEffectiveQualityPure,
+  formatStreamUrlPure,
+} from './audio-helpers';
+export type { LosslessScalingMode } from './audio-helpers';
 
 @Injectable({
   providedIn: 'root',
@@ -99,7 +106,14 @@ export class AudioService implements OnDestroy {
   private hasRecordedCompletion = false;
   private hasPreloadedNextTrack = false;
   private lastPreloadedTrackId: string | null = null;
+  private lastPrefetchedSecondTrackId: string | null = null;
+  private preloadAbortController: AbortController | null = null;
+  private preloadedAudioTrackId: string | null = null;
+  private preloadedAudioBlobUrl: string | null = null;
+  private activePreloadedBlobUrl: string | null = null;
   private preloadCoverImg: HTMLImageElement | null = null;
+  private readonly MAX_PRELOAD_BLOB_BYTES = 12 * 1024 * 1024;
+  private readonly MIN_PRELOAD_BLOB_BYTES = 50_000;
   private isReplenishingQueue = false;
   private replenishingPromise: Promise<void> | null = null;
   private consecutiveErrorCount = 0;
@@ -142,9 +156,9 @@ export class AudioService implements OnDestroy {
     const activeBase = typeof this.libraryService?.getDirectStreamNode === 'function'
       ? this.libraryService.getDirectStreamNode()
       : (typeof this.libraryService?.getBackendUrl === 'function' ? this.libraryService.getBackendUrl() : '');
-    // Give cold streams / slow mobile routes enough room to deliver the first audio chunk
-    // instead of aborting ffmpeg mid-flight and triggering 45-60s retry loops.
-    const timeoutMs = isCloudColdStartNode(activeBase) ? 14000 : 10000;
+    // Give cold streams / slow mobile/VPN routes enough room to finish server remux (~12s)
+    // instead of aborting ffmpeg mid-flight and triggering retry loops.
+    const timeoutMs = isCloudColdStartNode(activeBase) ? 18000 : 15000;
     this.startupWatchdogTimer = setTimeout(() => {
       if (requestId !== this.currentPlayRequestId) return;
       const currentPos = this.audio.currentTime || 0;
@@ -252,12 +266,7 @@ export class AudioService implements OnDestroy {
   }
 
   shuffleArray<T>(array: T[]): T[] {
-    const arr = [...array];
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    return arr;
+    return shuffleArrayPure(array);
   }
 
   /**
@@ -500,9 +509,48 @@ export class AudioService implements OnDestroy {
     this.preloadCoverImg = null;
   }
 
+  private clearPreloadedAudioBlob(): void {
+    this.preloadedAudioTrackId = null;
+    if (this.preloadedAudioBlobUrl) {
+      try {
+        URL.revokeObjectURL(this.preloadedAudioBlobUrl);
+      } catch {}
+      this.preloadedAudioBlobUrl = null;
+    }
+  }
+
+  private clearActivePreloadedBlob(): void {
+    if (this.activePreloadedBlobUrl) {
+      try {
+        URL.revokeObjectURL(this.activePreloadedBlobUrl);
+      } catch {}
+      this.activePreloadedBlobUrl = null;
+    }
+  }
+
+  private cancelPreload(): void {
+    this.preloadAbortController?.abort();
+    this.preloadAbortController = null;
+    this.clearPreloadedAudioBlob();
+  }
+
+  private isDataSaverConnection(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const conn = (navigator as any).connection;
+    if (!conn) return false;
+    return Boolean(
+      conn.saveData ||
+      conn.effectiveType === 'slow-2g' ||
+      conn.effectiveType === '2g' ||
+      conn.effectiveType === '3g'
+    );
+  }
+
   ngOnDestroy(): void {
     this.audioListenerAbort?.abort();
     this.globalListenerAbort?.abort();
+    this.cancelPreload();
+    this.clearActivePreloadedBlob();
     this.clearPreloadCoverImg();
     if (this.fadeIntervalId) {
       clearInterval(this.fadeIntervalId);
@@ -945,15 +993,15 @@ export class AudioService implements OnDestroy {
       stallTimer = setTimeout(() => {
         if (this.isPlaying() && !this.audio.ended) {
           const currentPos = this.currentTime();
-          const isReallyStuck = (this.audio.paused || this.audio.readyState < 3) && (Date.now() - lastProgressTime >= 6000);
+          const isReallyStuck = (this.audio.paused || this.audio.readyState < 3) && (Date.now() - lastProgressTime >= 10000);
           if (isReallyStuck) {
-            console.warn(`[AudioService] Audio playback stalled for >6.0s at ${currentPos.toFixed(1)}s (network frozen on current node), triggering instant failover...`);
+            console.warn(`[AudioService] Audio playback stalled for >10.0s at ${currentPos.toFixed(1)}s, attempting recovery...`);
             this.handlePlaybackFailure('playback_stall');
           } else {
             this.audio.play().catch(() => {});
           }
         }
-      }, 6000);
+      }, 10000);
     };
 
     const clearStall = () => {
@@ -1159,27 +1207,31 @@ export class AudioService implements OnDestroy {
         return;
       }
 
-      // 3. Преждевременный обрыв потока в середине трека — бесшовно переподключаем с текущей секунды!
+      // 3. Преждевременный обрыв потока в середине трека — переподключаем с текущей секунды
+      // без блокировки на checkBackendHealth и с проверкой актуальности requestId/trackId!
       if (this.prematureEndedRetryCount < 3) {
         this.prematureEndedRetryCount++;
-        console.warn(`[AudioService] Stream cut off prematurely at ${totalPlayed.toFixed(1)}s / ${dur}s, probing cluster health and reconnecting (attempt ${this.prematureEndedRetryCount}/3)...`);
-        this.libraryService.checkBackendHealth(true).finally(() => {
+        const reqId = this.currentPlayRequestId;
+        const trackId = this.currentTrack()?.id;
+        console.warn(`[AudioService] Stream cut off prematurely at ${totalPlayed.toFixed(1)}s / ${dur}s, reconnecting (attempt ${this.prematureEndedRetryCount}/3)...`);
+        if (this.prematureEndedRetryCount >= 2) {
+          this.libraryService.checkBackendHealth(false).catch(() => {});
+        }
+        setTimeout(() => {
+          if (reqId !== this.currentPlayRequestId || trackId !== this.currentTrack()?.id) return;
           this.seek(totalPlayed, true);
-        });
+        }, this.prematureEndedRetryCount === 1 ? 150 : 600);
         return;
       }
 
       // Если 3 попытки переподключения не удались:
-      // В режиме волны/микса плавно переключаем на следующий трек, не зависая!
-      // В обычной очереди при явном обрыве останавливаем воспроизведение.
+      // пробуем аккуратно перейти к следующему треку (до 3 подряд сбойных треков), иначе останавливаемся.
       this.prematureEndedRetryCount = 0;
-      if (this.recService.isMixActive()) {
-        console.warn('[AudioService] Stream repeatedly cut off in mix, smoothly advancing to next track');
-        this.next();
-      } else {
-        console.warn('[AudioService] Stream repeatedly cut off, pausing cleanly without skipping library queue');
-        this.pause();
-      }
+      this.advanceOrStopAfterFailure(
+        this.recService.isMixActive(),
+        'Трек оборвался — переключаю на следующий.',
+        'Не удалось доиграть трек. Воспроизведение приостановлено.'
+      );
     });
 
     this.audio.addEventListener('error', (e) => {
@@ -1189,6 +1241,12 @@ export class AudioService implements OnDestroy {
       const failedReqId = this.currentPlayRequestId;
       if (cur && this.audio.src.startsWith('blob:')) {
         const failedBlobUrl = this.audio.src;
+        if (this.activePreloadedBlobUrl && failedBlobUrl === this.activePreloadedBlobUrl) {
+          console.warn('[AudioService] Preloaded blob playback failed, falling back to online stream');
+          this.clearActivePreloadedBlob();
+          this.playTrack({ ...cur, isOffline: false });
+          return;
+        }
         this.offlineService.invalidateCachedBlobUrl(cur.id);
         if (!this.retriedBlobReqIds.has(failedReqId)) {
           this.retriedBlobReqIds.add(failedReqId);
@@ -1230,7 +1288,11 @@ export class AudioService implements OnDestroy {
           try {
             this.audio.src = retryUrl;
             this.audio.load();
+            if (cur) {
+              this.startStartupWatchdog(cur, failedReqId);
+            }
             this.audio.play().catch((err) => {
+              this.clearStartupWatchdog();
               if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
                 this.isPlaying.set(false);
                 this.updateMediaSessionPlaybackState('paused');
@@ -1278,10 +1340,11 @@ export class AudioService implements OnDestroy {
       return;
     }
 
-    // Ситуация 2: Поток завис, буферизуется или оборвался из-за смены VPN
-    if (this.isPlaying() && !this.audio.ended) {
+    // Ситуация 2: Не рвём активную буферизацию на фоновой смене узла — переподключаемся только при реальной ошибке/пустом элементе
+    const hasFatalMediaState = Boolean(this.audio.error) || (this.audio.paused && this.audio.readyState === 0 && this.hasAudioStartedPlaying);
+    if (this.isPlaying() && !this.audio.ended && hasFatalMediaState) {
       const pos = this.currentTime();
-      console.warn(`[AudioService] Audio stream stalled or interrupted by VPN toggle. Seamlessly reconnecting at ${pos.toFixed(1)}s on ${nodeName}...`);
+      console.warn(`[AudioService] Audio stream interrupted during failover. Reconnecting at ${pos.toFixed(1)}s on ${nodeName}...`);
       this.seek(pos, true);
     }
   }
@@ -1320,13 +1383,10 @@ export class AudioService implements OnDestroy {
       let activeBase = prevBase;
 
       if (attempt === 1) {
-        if (isStall && isBackendStream) {
-          if (prevBase && typeof this.libraryService.markNodeUnreachable === 'function') {
-            this.libraryService.markNodeUnreachable(prevBase);
-          }
-          activeBase = await this.libraryService.failoverBackend(true);
-        } else {
-          const probedWinner = await this.libraryService.checkBackendHealth(true).catch(() => '');
+        // Do not blacklist the primary node on a single stall (e.g. cold ffmpeg remux or transient VPN jitter).
+        // Retry cleanly on the current healthy node first; only probe/switch if attempt 1 fails too.
+        if (!isStall) {
+          const probedWinner = await this.libraryService.checkBackendHealth(false).catch(() => '');
           if (reqId !== this.currentPlayRequestId) return;
           if (isBackendStream && !this.libraryService.isBackendOnline()) {
             console.warn('[AudioService] All cluster nodes unreachable during playback failure; stopping retries.');
@@ -1335,12 +1395,13 @@ export class AudioService implements OnDestroy {
           }
           if (probedWinner && probedWinner !== prevBase) {
             activeBase = probedWinner;
-          } else {
-            activeBase = await this.libraryService.failoverBackend(false);
           }
         }
       } else {
-        activeBase = await this.libraryService.failoverBackend(isStall);
+        if (isStall && isBackendStream && prevBase && typeof this.libraryService.markNodeUnreachable === 'function') {
+          this.libraryService.markNodeUnreachable(prevBase);
+        }
+        activeBase = await this.libraryService.failoverBackend(false);
       }
       if (reqId !== this.currentPlayRequestId) return;
 
@@ -1388,6 +1449,36 @@ export class AudioService implements OnDestroy {
         this.stopGracefullyOnError('Не удалось воспроизвести трек.');
       }
     });
+  }
+
+  private advanceOrStopAfterFailure(fromMix: boolean, skipMessage: string, stopMessage: string) {
+    const q = this.queue();
+    const idx = this.queueIndex();
+    const hasNextTrack = fromMix || idx < q.length - 1 || (this.repeatMode() === 'all' && q.length > 1);
+
+    if (!hasNextTrack) {
+      this.stopGracefullyOnError(stopMessage);
+      return;
+    }
+
+    this.consecutiveTrackFailures++;
+    if (this.consecutiveTrackFailures >= 3) {
+      console.warn('[AudioService] Playback aborted: 3 tracks failed consecutively, network or backend likely unavailable');
+      this.stopGracefullyOnError('Не удалось загрузить треки с сервера. Воспроизведение приостановлено.');
+      return;
+    }
+
+    const reqId = this.currentPlayRequestId;
+    console.warn(`[AudioService] Advancing past unplayable track (consecutive failure #${this.consecutiveTrackFailures}, mix=${fromMix})`);
+    if (!fromMix) {
+      this.notifyUser(skipMessage);
+    }
+    this.consecutiveErrorCount = 0;
+    this.errorTimeoutId = setTimeout(() => {
+      if (reqId !== this.currentPlayRequestId) return;
+      if (fromMix && !this.recService.isMixActive()) return;
+      this.next(true);
+    }, 450);
   }
 
   private handlePlaybackFailure(source: string) {
@@ -1447,26 +1538,11 @@ export class AudioService implements OnDestroy {
       }
     }
 
-    if (!fromMix) {
-      console.warn('[AudioService] Track playback failed after cluster retries, stopping gracefully without skipping user queue');
-      this.stopGracefullyOnError('Не удалось воспроизвести трек.');
-      return;
-    }
-
-    this.consecutiveTrackFailures++;
-    if (this.consecutiveTrackFailures >= 3) {
-      console.warn('[AudioService] Mix playback aborted: multiple tracks failed consecutively, network or backend likely unavailable');
-      this.stopGracefullyOnError('Не удалось загрузить треки с сервера. Воспроизведение приостановлено.');
-      return;
-    }
-
-    console.warn(`[AudioService] Playback failure in mix after cluster retries, smoothly advancing to next track (consecutive failure #${this.consecutiveTrackFailures})`);
-    this.consecutiveErrorCount = 0;
-    this.errorTimeoutId = setTimeout(() => {
-      if (this.recService.isMixActive()) {
-        this.next();
-      }
-    }, 500);
+    this.advanceOrStopAfterFailure(
+      fromMix,
+      'Трек недоступен — переключаю на следующий.',
+      'Не удалось воспроизвести трек.'
+    );
   }
 
   private setupMediaSession() {
@@ -1652,26 +1728,8 @@ export class AudioService implements OnDestroy {
   }
 
   private canUseCrossOrigin(url: string): boolean {
-    if (!url || typeof window === 'undefined') return false;
-    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    if (isMobile) return false;
-    if (url.startsWith('blob:')) return true;
-
-    if (
-      url.startsWith('/') ||
-      url.startsWith(window.location.origin) ||
-      url.includes('/api/stream') ||
-      url.includes('recro-player.ru') ||
-      url.includes('80.87.202.157') ||
-      url.includes('sslip.io')
-    ) {
-      return true;
-    }
     const backendUrl = this.libraryService?.getBackendUrl?.() || '';
-    if (backendUrl && url.startsWith(backendUrl)) {
-      return true;
-    }
-    return false;
+    return canUseCrossOriginUrl(url, backendUrl);
   }
 
   async playTrack(track: Track, newQueue?: Track[], fromMix: boolean = false, queueIndex?: number) {
@@ -1778,8 +1836,9 @@ export class AudioService implements OnDestroy {
     this.setupMediaSession();
     this.updateMediaSessionMetadata(track);
 
-    // 1. Для оффлайн-треков получаем локальный blob URL ДО старта, исключая сброс и прерывание аудиопотока
+    // 1. Для оффлайн-треков получаем локальный blob URL ДО старта; иначе пробуем предзагруженный слот idx+1 (0 мс старт)
     let playUrl = track.audioUrl;
+    let consumedPreloadedBlob: string | null = null;
     if (track.isOffline !== false && this.offlineService.isTrackOffline(track.id)) {
       const cachedBlobUrl = this.offlineService.getCachedBlobUrlSync(track.id);
       if (cachedBlobUrl) {
@@ -1790,6 +1849,22 @@ export class AudioService implements OnDestroy {
           playUrl = resolvedUrl;
         }
       }
+    } else if (
+      track.isOffline !== false &&
+      this.preloadedAudioTrackId === track.id &&
+      this.preloadedAudioBlobUrl
+    ) {
+      consumedPreloadedBlob = this.preloadedAudioBlobUrl;
+      this.preloadedAudioBlobUrl = null;
+      this.preloadedAudioTrackId = null;
+      playUrl = consumedPreloadedBlob;
+    }
+
+    if (consumedPreloadedBlob) {
+      this.clearActivePreloadedBlob();
+      this.activePreloadedBlobUrl = consumedPreloadedBlob;
+    } else if (this.activePreloadedBlobUrl && playUrl !== this.activePreloadedBlobUrl) {
+      this.clearActivePreloadedBlob();
     }
 
     const isExplicitRadioOrLegacyHost = Boolean(
@@ -2020,8 +2095,11 @@ export class AudioService implements OnDestroy {
       this.audio.load();
     } catch {}
     this.offlineService.revokeAllBlobUrls();
+    this.cancelPreload();
+    this.clearActivePreloadedBlob();
     this.clearPreloadCoverImg();
     this.lastPreloadedTrackId = null;
+    this.lastPrefetchedSecondTrackId = null;
     this.preloadedNextTrack.set(null);
     this.isPlaying.set(false);
     this.currentTrack.set(null);
@@ -2118,6 +2196,7 @@ export class AudioService implements OnDestroy {
 
     const wasPlaying = this.isPlaying();
     const seekReqId = ++this.currentPlayRequestId;
+    this.hasAudioStartedPlaying = false;
     this.isSwitchingTrack = true;
     this.audio.src = newUrl;
     try {
@@ -2125,6 +2204,7 @@ export class AudioService implements OnDestroy {
     } catch {}
 
     if (wasPlaying) {
+      this.startStartupWatchdog(track, seekReqId);
       this.audio
         .play()
         .then(() => {
@@ -2136,6 +2216,7 @@ export class AudioService implements OnDestroy {
         })
         .catch((err) => {
           if (seekReqId !== this.currentPlayRequestId) return;
+          this.clearStartupWatchdog();
           this.isSwitchingTrack = false;
           if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
             this.isPlaying.set(false);
@@ -2145,6 +2226,7 @@ export class AudioService implements OnDestroy {
           this.handlePlaybackFailure('seek_play_error');
         });
     } else {
+      this.clearStartupWatchdog();
       this.isSwitchingTrack = false;
       this.isPlaying.set(false);
       this.updateMediaSessionPlaybackState('paused');
@@ -2509,107 +2591,25 @@ export class AudioService implements OnDestroy {
   }
 
   formatStreamUrl(track: Track): string {
-    let playUrl = (track.audioUrl || '').trim();
-    if (playUrl.startsWith('blob:')) return playUrl;
-    let activeBase = typeof this.libraryService?.getDirectStreamNode === 'function'
+    const activeBase = typeof this.libraryService?.getDirectStreamNode === 'function'
       ? this.libraryService.getDirectStreamNode()
       : (typeof this.libraryService?.getBackendUrl === 'function' ? this.libraryService.getBackendUrl() : '');
-
-    const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-    if (isHttps) {
-      if (activeBase.includes('node-home')) {
-        activeBase = 'https://node-home.80.87.202.157.sslip.io';
-      } else if (activeBase.includes('80.87.202.157')) {
-        activeBase = 'https://recro.80.87.202.157.sslip.io';
-      } else if (activeBase.includes('177.3.217.64')) {
-        activeBase = 'https://recro-player.ru';
-      } else if (activeBase.startsWith('http://') && !activeBase.includes('localhost') && !activeBase.includes('127.0.0.1')) {
-        activeBase = activeBase.replace(/^http:\/\//, 'https://');
-      }
-    }
-
-    if (!playUrl && track.title) {
-      const cleanTitle = encodeURIComponent(track.title.replace(/\(.*?\)|\[.*?]/g, '').trim());
-      const cleanArtist = encodeURIComponent((track.artist || '').replace(/\(.*?\)|\[.*?]/g, '').trim());
-      const idParam = track.id && !track.id.startsWith('default-') && !track.id.startsWith('radio-') ? `&id=${encodeURIComponent(track.id)}` : '';
-      playUrl = `${activeBase}/api/stream?title=${cleanTitle}&artist=${cleanArtist}${idParam}`;
-    }
-    if (!playUrl) return '';
-
-    if (playUrl.includes('/api/stream')) {
-      const streamIdx = playUrl.indexOf('/api/stream');
-      playUrl = `${activeBase}${playUrl.slice(streamIdx)}`;
-    } else if (
-      playUrl.includes('youtube.com') ||
-      playUrl.includes('youtu.be') ||
-      playUrl.includes('soundcloud.com')
-    ) {
-      playUrl = `${activeBase}/api/stream?url=${encodeURIComponent(playUrl)}`;
-    } else if (
-      track.isLiveStream ||
-      track.format === 'stream' ||
-      track.id.startsWith('radio-') ||
-      track.id.startsWith('default-')
-    ) {
-      const isDirectCorsRadio =
-        playUrl.startsWith('https://') &&
-        (playUrl.includes('hostingradio.ru') ||
-          playUrl.includes('streamr.ru') ||
-          playUrl.includes('somafm.com') ||
-          playUrl.includes('vdfm.ru'));
-      if (!isDirectCorsRadio) {
-        playUrl = `${activeBase}/api/stream?url=${encodeURIComponent(playUrl)}&is_live=true`;
-      }
-    } else if (playUrl.startsWith('/')) {
-      playUrl = `${activeBase}${playUrl}`;
-    } else if (!playUrl.startsWith('http://') && !playUrl.startsWith('https://')) {
-      playUrl = `${activeBase}/${playUrl}`;
-    } else if (!playUrl.startsWith(activeBase)) {
-      // External HTTP/HTTPS URLs (Deezer, VK, remote CDN) MUST be proxied through the backend
-      // so browser CORS and hotlink protection never fail!
-      playUrl = `${activeBase}/api/stream?url=${encodeURIComponent(playUrl)}`;
-    }
-
-    if (playUrl.includes('/api/stream')) {
-      if (track.isLiveStream && !playUrl.includes('is_live=')) {
-        const glue = playUrl.includes('?') ? '&' : '?';
-        playUrl = `${playUrl}${glue}is_live=true`;
-      }
-      if (!playUrl.includes('title=') && track.title) {
-        const glue = playUrl.includes('?') ? '&' : '?';
-        playUrl = `${playUrl}${glue}title=${encodeURIComponent(track.title)}`;
-      }
-      if (!playUrl.includes('artist=') && track.artist) {
-        const glue = playUrl.includes('?') ? '&' : '?';
-        playUrl = `${playUrl}${glue}artist=${encodeURIComponent(track.artist)}`;
-      }
-      if (!playUrl.includes('quality=')) {
-        const effectiveQuality = this.resolveEffectiveQuality();
-        if (effectiveQuality) {
-          const glue = playUrl.includes('?') ? '&' : '?';
-          playUrl = `${playUrl}${glue}quality=${effectiveQuality}`;
-        }
-      }
-      if (!playUrl.includes('id=') && track.id && !track.id.startsWith('default-') && !track.id.startsWith('radio-')) {
-        const glue = playUrl.includes('?') ? '&' : '?';
-        playUrl = `${playUrl}${glue}id=${encodeURIComponent(track.id)}`;
-      }
-    }
-    return playUrl;
+    return formatStreamUrlPure(track, activeBase, this.resolveEffectiveQuality());
   }
 
   private resolveEffectiveQuality(): string | null {
-    const q = this.audioQuality();
-    if (q !== 'auto') return q;
-    if (typeof navigator !== 'undefined') {
-      const conn = (navigator as any).connection;
-      if (conn) {
-        if (conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g' || conn.effectiveType === '3g') {
-          return 'low';
-        }
-      }
-    }
-    return null;
+    return resolveEffectiveQualityPure(this.audioQuality() as AudioQuality);
+  }
+
+  private canPrefetchOnlineTrack(track: Track | undefined | null): track is Track {
+    return Boolean(
+      track &&
+      track.audioUrl &&
+      !track.isLiveStream &&
+      !track.isOffline &&
+      !track.audioUrl.startsWith('blob:') &&
+      !this.offlineService.isTrackOffline(track.id)
+    );
   }
 
   preloadNextTrack() {
@@ -2618,35 +2618,104 @@ export class AudioService implements OnDestroy {
     if (idx < 0 || idx >= q.length - 1) return;
     const nextTrack = q[idx + 1];
     if (!nextTrack || !nextTrack.audioUrl || nextTrack.id === this.lastPreloadedTrackId) return;
+
+    this.cancelPreload();
     this.lastPreloadedTrackId = nextTrack.id;
     this.preloadedNextTrack.set(nextTrack);
 
-    // Preload next track's cover image in background memory so when switched, it renders with 0ms delay!
-    if (typeof window !== 'undefined') {
-      this.clearPreloadCoverImg();
-      const coverUrl = this.libraryService.formatCoverUrl(nextTrack.coverUrl, nextTrack.title, nextTrack.artist, 120);
-      if (coverUrl) {
-        const preImg = new Image();
-        preImg.decoding = 'async';
-        this.preloadCoverImg = preImg;
-        preImg.src = coverUrl;
-      }
+    if (typeof window === 'undefined') return;
 
-      // Warm backend disk cache in background for instant track transition
-      const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
-      if (isOnline && !nextTrack.isLiveStream && !nextTrack.isOffline && !nextTrack.audioUrl.startsWith('blob:')) {
-        try {
+    // Preload next track's cover image in background memory so when switched, it renders with 0ms delay!
+    this.clearPreloadCoverImg();
+    const coverUrl = this.libraryService.formatCoverUrl(nextTrack.coverUrl, nextTrack.title, nextTrack.artist, 120);
+    if (coverUrl) {
+      const preImg = new Image();
+      preImg.decoding = 'async';
+      this.preloadCoverImg = preImg;
+      preImg.src = coverUrl;
+    }
+
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (!isOnline || typeof fetch !== 'function') return;
+
+    const controller = new AbortController();
+    this.preloadAbortController = controller;
+    const signal = controller.signal;
+    const afterNextTrack = q[idx + 2];
+
+    void (async () => {
+      try {
+        // Step 1: Warm VPS disk cache for idx+1 and then buffer it into the single client Blob slot (0ms Next!)
+        if (this.canPrefetchOnlineTrack(nextTrack)) {
           const streamUrl = this.formatStreamUrl(nextTrack);
-          if (streamUrl.includes('/api/stream') && typeof fetch === 'function') {
+          if (streamUrl.includes('/api/stream')) {
             const glue = streamUrl.includes('?') ? '&' : '?';
-            const res = fetch(`${streamUrl}${glue}prefetch=1`, { mode: 'cors', credentials: 'omit' });
-            if (res && typeof res.catch === 'function') {
-              res.catch(() => {});
+            await fetch(`${streamUrl}${glue}prefetch=1`, {
+              mode: 'cors',
+              credentials: 'omit',
+              signal,
+            }).catch(() => null);
+
+            if (signal.aborted) return;
+
+            const shouldBufferBlob = !this.isDataSaverConnection() && this.audioQuality() !== 'data_saver';
+            if (shouldBufferBlob) {
+              const res = await fetch(streamUrl, {
+                mode: 'cors',
+                credentials: 'omit',
+                signal,
+              }).catch(() => null);
+
+              if (res && res.ok && !signal.aborted) {
+                const ct = (res.headers.get('content-type') || '').toLowerCase();
+                const cl = Number(res.headers.get('content-length') || '0');
+                const validType = ct.startsWith('audio/') || ct.startsWith('video/mp4') || ct.includes('octet-stream');
+                const withinSize = !cl || cl <= this.MAX_PRELOAD_BLOB_BYTES;
+                if (validType && withinSize) {
+                  const blob = await res.blob().catch(() => null);
+                  const stillNext = this.queue()[this.queueIndex() + 1]?.id === nextTrack.id;
+                  if (
+                    blob &&
+                    !signal.aborted &&
+                    stillNext &&
+                    blob.size > this.MIN_PRELOAD_BLOB_BYTES &&
+                    blob.size <= this.MAX_PRELOAD_BLOB_BYTES &&
+                    typeof URL !== 'undefined' &&
+                    typeof URL.createObjectURL === 'function'
+                  ) {
+                    this.clearPreloadedAudioBlob();
+                    this.preloadedAudioBlobUrl = URL.createObjectURL(blob);
+                    this.preloadedAudioTrackId = nextTrack.id;
+                  }
+                }
+              }
             }
           }
-        } catch {}
+        }
+
+        // Step 2: Sequentially warm idx+2 on the VPS disk cache only (0 MB client RAM, no parallel ffmpeg!)
+        if (
+          !signal.aborted &&
+          this.canPrefetchOnlineTrack(afterNextTrack) &&
+          afterNextTrack.id !== this.lastPrefetchedSecondTrackId
+        ) {
+          this.lastPrefetchedSecondTrackId = afterNextTrack.id;
+          const afterStreamUrl = this.formatStreamUrl(afterNextTrack);
+          if (afterStreamUrl.includes('/api/stream')) {
+            const glue = afterStreamUrl.includes('?') ? '&' : '?';
+            await fetch(`${afterStreamUrl}${glue}prefetch=1`, {
+              mode: 'cors',
+              credentials: 'omit',
+              signal,
+            }).catch(() => null);
+          }
+        }
+      } finally {
+        if (this.preloadAbortController === controller) {
+          this.preloadAbortController = null;
+        }
       }
-    }
+    })();
   }
 
   private bufferIntoPreloadAudio(_targetUrl: string) {

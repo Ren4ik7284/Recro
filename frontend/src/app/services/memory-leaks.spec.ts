@@ -511,4 +511,65 @@ describe('Memory leak regressions', () => {
     expect(fetchSpy).toHaveBeenCalledWith('/api/sync?since=123456', expect.any(Object), 3500);
     expect(lib.isCloudSynced()).toBe(true);
   });
+
+  it('preloads idx+1 into a single revocable Blob slot and warms idx+2 sequentially on server only', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('prefetch=1')) {
+        return new Response(null, { status: 204 });
+      }
+      const bytes = new Uint8Array(64 * 1024);
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/mp4',
+          'Content-Length': String(bytes.byteLength),
+        },
+      });
+    }));
+
+    try {
+      TestBed.configureTestingModule({
+        providers: [provideZonelessChangeDetection(), AudioService, LibraryService],
+      });
+      const audio = TestBed.inject(AudioService);
+      const makeTrack = (id: string) => ({
+        id,
+        title: `Track ${id}`,
+        artist: 'Artist',
+        duration: 180,
+        audioUrl: `/api/stream?id=${id}`,
+        genre: 'Pop',
+        format: 'mp3' as const,
+        plays: 0,
+        isFavorite: false,
+        addedAt: '2026-01-01',
+      });
+      audio.queue.set([makeTrack('t0'), makeTrack('t1'), makeTrack('t2')]);
+      audio.queueIndex.set(0);
+
+      audio.preloadNextTrack();
+      await new Promise((r) => setTimeout(r, 40));
+
+      const streamCalls = calls.filter((u) => u.includes('/api/stream'));
+      expect(streamCalls.length).toBe(3);
+      expect(streamCalls[0]).toContain('id=t1');
+      expect(streamCalls[0]).toContain('prefetch=1');
+      expect(streamCalls[1]).toContain('id=t1');
+      expect(streamCalls[1]).not.toContain('prefetch=1');
+      expect(streamCalls[2]).toContain('id=t2');
+      expect(streamCalls[2]).toContain('prefetch=1');
+      expect(activeBlobUrls.size).toBe(1);
+      expect((audio as any).preloadedAudioTrackId).toBe('t1');
+
+      audio.stopPlayback();
+      expect(activeBlobUrls.size).toBe(0);
+      expect((audio as any).preloadedAudioBlobUrl).toBeNull();
+      expect((audio as any).activePreloadedBlobUrl).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

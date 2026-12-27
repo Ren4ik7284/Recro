@@ -70,9 +70,9 @@ export function getClusterCandidates(): string[] {
   return Array.from(new Set(candidates.map((u) => u.replace(/\/+$/, ''))));
 }
 
-/** Whether the node is backed by Render (directly or via Vercel rewrite) and may need cold-start wake time. */
+/** Whether the node is backed by Render and may need cold-start wake time. */
 export function isCloudColdStartNode(url: string): boolean {
-  return Boolean(url && (url.includes('onrender.com') || url.includes('recro-player.ru')));
+  return Boolean(url && url.includes('onrender.com'));
 }
 
 export function getNodeDisplayName(url: string): string {

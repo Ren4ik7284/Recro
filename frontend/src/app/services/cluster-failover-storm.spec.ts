@@ -95,7 +95,7 @@ describe('Dead-host cluster failover & playback storm prevention', () => {
   it('includes Render node in cluster candidates and formats its display name', () => {
     expect(getNodeDisplayName(RENDER_NODE)).toBe('Render (Франкфурт)');
     expect(getNodeDisplayName(MOSCOW_NODE)).toBe('Основной (recro-player.ru)');
-    expect(isCloudColdStartNode(MOSCOW_NODE)).toBe(true);
+    expect(isCloudColdStartNode(MOSCOW_NODE)).toBe(false);
     expect(isCloudColdStartNode(RENDER_NODE)).toBe(true);
     expect(isCloudColdStartNode('http://localhost:8085')).toBe(false);
     expect(getClusterCandidates().length).toBeGreaterThanOrEqual(1);
@@ -175,6 +175,72 @@ describe('Dead-host cluster failover & playback storm prevention', () => {
       expect(recordedTimeouts.filter((t) => t === 30000).length).toBe(1);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not blacklist a healthy node on a single transient non-5xx request error', async () => {
+    (libraryService as any).lastClusterDownAt = 0;
+    (libraryService as any).activeBackendUrl = MOSCOW_NODE;
+    (libraryService as any).unreachableNodes.clear();
+    (libraryService as any).nodeFailureCounts.clear();
+    let lyricsCalls = 0;
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/health')) {
+        return new Response('ok', { status: 200 });
+      }
+      lyricsCalls++;
+      if (lyricsCalls === 1) {
+        throw new Error('timeout');
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    await expect(libraryService.fetchJsonWithClusterFailover('/api/lyrics', undefined, 3500)).resolves.toEqual({ ok: true });
+    expect(libraryService.isNodeUnreachable(MOSCOW_NODE)).toBe(false);
+  });
+
+  it('advances past a single unplayable library track and stops after 3 consecutive failures', () => {
+    vi.useFakeTimers();
+    try {
+      const nextSpy = vi.spyOn(audioService, 'next').mockResolvedValue();
+      const tracks = [1, 2, 3, 4].map((i) => ({
+        id: `lib-${i}`,
+        title: `Track ${i}`,
+        artist: 'Artist',
+        duration: 180,
+        audioUrl: `${MOSCOW_NODE}/api/stream?id=lib-${i}`,
+        genre: 'Pop',
+        format: 'mp3' as const,
+        plays: 0,
+        isFavorite: false,
+        addedAt: '2026-01-01',
+      }));
+      audioService.queue.set(tracks);
+      audioService.queueIndex.set(0);
+      audioService.currentTrack.set(tracks[0]);
+      audioService.isPlaying.set(true);
+
+      // Simulate exhausted retries on track 1 (library queue, not mix) -> advances to next track
+      (audioService as any).consecutiveErrorCount = 2;
+      (audioService as any).consecutiveTrackFailures = 0;
+      (audioService as any).currentPlayRequestId = 10;
+      (audioService as any).handledFailureRequestId = -1;
+      (audioService as any).handlePlaybackFailure('native_error');
+      vi.advanceTimersByTime(500);
+      expect(nextSpy).toHaveBeenCalledTimes(1);
+
+      // Simulate 3rd consecutive failing track -> stops cleanly instead of looping forever
+      (audioService as any).consecutiveErrorCount = 2;
+      (audioService as any).consecutiveTrackFailures = 2;
+      (audioService as any).currentPlayRequestId = 11;
+      (audioService as any).handledFailureRequestId = -1;
+      (audioService as any).handlePlaybackFailure('native_error');
+      vi.advanceTimersByTime(500);
+      expect(nextSpy).toHaveBeenCalledTimes(1);
+      expect(audioService.isPlaying()).toBe(false);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
