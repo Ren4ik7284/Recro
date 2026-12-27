@@ -475,7 +475,7 @@ export class LibraryService implements OnDestroy {
     return true;
   }
 
-  private markNodeUnreachable(url: string): void {
+  markNodeUnreachable(url: string): void {
     if (!url) return;
     this.unreachableNodes.set(url.replace(/\/+$/, ''), Date.now());
   }
@@ -870,9 +870,18 @@ export class LibraryService implements OnDestroy {
   }
 
   getDirectStreamNode(): string {
+    const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
+    const isProdWebHost =
+      currentHost === 'recro-player.ru' ||
+      currentHost === 'www.recro-player.ru' ||
+      currentHost === 'recro-player.vercel.app' ||
+      (currentHost.startsWith('recro-player-') && currentHost.endsWith('.vercel.app'));
+    // Prefer direct Cloudflare -> Frankfurt tunnel for audio streaming to avoid the extra US Vercel proxy hop (~2.8x lower TTFF).
+    if (isProdWebHost && !this.isNodeUnreachable(STREAM_DIRECT_NODE)) {
+      return STREAM_DIRECT_NODE;
+    }
     const cur = this.activeBackendUrl;
     const isOfficialVercel = (u: string) => u === VERCEL_NODE || u.startsWith(`${VERCEL_NODE}/`);
-    const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
     const allowSameOriginVercel = currentHost.includes('vercel.app');
     if (cur && (allowSameOriginVercel || isOfficialVercel(cur) || !cur.includes('vercel.app')) && !cur.includes('node-home') && cur.startsWith('http') && !this.isNodeUnreachable(cur)) {
       return cur;

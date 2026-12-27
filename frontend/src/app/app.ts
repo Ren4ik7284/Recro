@@ -553,6 +553,15 @@ export class App implements OnInit, OnDestroy {
 
     this.authService.fetchAuthConfig(this.libraryService.getBackendUrl());
 
+    // Prewarm the single My Wave starter on the server disk cache (returns 204 No Content:
+    // 0 MB client RAM, 0% client CPU) once initial UI render settles.
+    const prewarmTimer = setTimeout(() => {
+      if (!this.audioService.isPlaying() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        this.audioService.prewarmSmartWaveStarter().catch(() => {});
+      }
+    }, 1500);
+    this.pendingTimeouts.push(prewarmTimer);
+
     // Background auto-refresh of charts and popular music catalog every 20 minutes (only when tab is visible)
     this.homeRefreshIntervalId = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;

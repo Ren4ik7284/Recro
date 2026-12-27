@@ -111,6 +111,24 @@ export class AudioService implements OnDestroy {
   private handledFailureRequestId = -1;
   private isSwitchingTrack = false;
   private startupWatchdogTimer: any = null;
+  private nextPreloadTimer: any = null;
+
+  private clearNextPreloadTimer() {
+    if (this.nextPreloadTimer) {
+      clearTimeout(this.nextPreloadTimer);
+      this.nextPreloadTimer = null;
+    }
+  }
+
+  private scheduleNextTrackPreload(delayMs = 1200) {
+    this.clearNextPreloadTimer();
+    this.nextPreloadTimer = setTimeout(() => {
+      this.nextPreloadTimer = null;
+      if (this.isPlaying() && !this.isSwitchingTrack && !this.isLiveStream()) {
+        this.preloadNextTrack();
+      }
+    }, delayMs);
+  }
 
   private clearStartupWatchdog() {
     if (this.startupWatchdogTimer) {
@@ -121,10 +139,12 @@ export class AudioService implements OnDestroy {
 
   private startStartupWatchdog(track: Track, requestId: number) {
     this.clearStartupWatchdog();
-    const activeBase = typeof this.libraryService?.getBackendUrl === 'function'
-      ? this.libraryService.getBackendUrl()
-      : '';
-    const timeoutMs = isCloudColdStartNode(activeBase) ? 14000 : 6500;
+    const activeBase = typeof this.libraryService?.getDirectStreamNode === 'function'
+      ? this.libraryService.getDirectStreamNode()
+      : (typeof this.libraryService?.getBackendUrl === 'function' ? this.libraryService.getBackendUrl() : '');
+    // Give cold streams / slow mobile routes enough room to deliver the first audio chunk
+    // instead of aborting ffmpeg mid-flight and triggering 45-60s retry loops.
+    const timeoutMs = isCloudColdStartNode(activeBase) ? 14000 : 10000;
     this.startupWatchdogTimer = setTimeout(() => {
       if (requestId !== this.currentPlayRequestId) return;
       const currentPos = this.audio.currentTime || 0;
@@ -1060,6 +1080,11 @@ export class AudioService implements OnDestroy {
       if (cur) this.updateMediaSessionMetadata(cur);
       this.updateMediaSessionPosition();
       this.requestWakeLock();
+      // Warm ONLY the single next track on the server disk cache (204 No Content, 0 MB client RAM)
+      // slightly after the current track starts playing so it never competes with first-track startup.
+      if (!this.isLiveStream() && !this.hasPreloadedNextTrack) {
+        this.scheduleNextTrackPreload(1200);
+      }
     });
 
     this.audio.addEventListener('pause', () => {
@@ -1289,11 +1314,16 @@ export class AudioService implements OnDestroy {
         return;
       }
 
-      const prevBase = this.libraryService.getBackendUrl();
+      const prevBase = typeof this.libraryService.getDirectStreamNode === 'function'
+        ? this.libraryService.getDirectStreamNode()
+        : this.libraryService.getBackendUrl();
       let activeBase = prevBase;
 
       if (attempt === 1) {
         if (isStall && isBackendStream) {
+          if (prevBase && typeof this.libraryService.markNodeUnreachable === 'function') {
+            this.libraryService.markNodeUnreachable(prevBase);
+          }
           activeBase = await this.libraryService.failoverBackend(true);
         } else {
           const probedWinner = await this.libraryService.checkBackendHealth(true).catch(() => '');
@@ -1327,7 +1357,10 @@ export class AudioService implements OnDestroy {
       } else {
         const cleanTitle = cur.title.replace(/\(.*?\)|\[.*?]/g, '').trim();
         const cleanArt = (cur.artist || '').replace(/\(.*?\)|\[.*?]/g, '').trim();
-        altUrl = `${activeBase}/api/stream?url=${encodeURIComponent(`search:${cleanTitle} ${cleanArt}`.trim())}`;
+        const idSuffix = cur.id && !cur.id.startsWith('default-') && !cur.id.startsWith('radio-')
+          ? `&id=${encodeURIComponent(cur.id)}`
+          : '';
+        altUrl = `${activeBase}/api/stream?url=${encodeURIComponent(`search:${cleanTitle} ${cleanArt}`.trim())}&title=${encodeURIComponent(cur.title)}&artist=${encodeURIComponent(cur.artist || '')}${idSuffix}`;
       }
 
       const updatedTrack = { ...cur, audioUrl: altUrl };
@@ -1360,6 +1393,7 @@ export class AudioService implements OnDestroy {
     console.warn(`[AudioService] Playback failure from ${source}`);
     this.hasAudioStartedPlaying = false;
     this.clearStartupWatchdog();
+    this.clearNextPreloadTimer();
 
     if (this.errorTimeoutId) {
       clearTimeout(this.errorTimeoutId);
@@ -1659,6 +1693,7 @@ export class AudioService implements OnDestroy {
     }
 
     const playRequestId = ++this.currentPlayRequestId;
+    this.clearNextPreloadTimer();
 
     if (this.errorTimeoutId) {
       clearTimeout(this.errorTimeoutId);
@@ -1957,6 +1992,7 @@ export class AudioService implements OnDestroy {
   }
 
   pause() {
+    this.clearNextPreloadTimer();
     try {
       this.audio.pause();
     } catch {}
@@ -1966,6 +2002,8 @@ export class AudioService implements OnDestroy {
   }
 
   stopPlayback() {
+    this.clearNextPreloadTimer();
+    this.clearStartupWatchdog();
     this.activeStreamAbortController?.abort();
     this.activeStreamAbortController = null;
     this.notifyNativeBridge(null, false);
@@ -2212,7 +2250,6 @@ export class AudioService implements OnDestroy {
         this.queueIndex.set(nextIdx);
         await this.playTrack(targetTrack, undefined, this.recService.isMixActive(), nextIdx);
         if (navId !== this.currentNavRequestId) return;
-        this.preloadNextTrack();
       }
 
       if (this.recService.isMixActive()) {
@@ -2993,7 +3030,6 @@ export class AudioService implements OnDestroy {
         }
 
         this.playTrack(prewarmed, initialTracks, true, 0);
-        this.preloadNextTrack();
         this.ensureSmartQueue().catch(() => {});
         return true;
       } else {
@@ -3063,7 +3099,9 @@ export class AudioService implements OnDestroy {
               const pure = fetched.filter((t) => !this.recService.isLibraryTrack(t));
               if (pure.length > 0) {
                 this.queue.update((cur) => [...cur, ...pure]);
-                this.preloadNextTrack();
+                if (this.isPlaying() && !this.hasPreloadedNextTrack) {
+                  this.scheduleNextTrackPreload(400);
+                }
               }
             })
             .catch(() => {});
@@ -3085,7 +3123,9 @@ export class AudioService implements OnDestroy {
               const pure = fetched.filter((t) => !this.recService.isLibraryTrack(t));
               if (pure.length > 0) {
                 this.queue.update((cur) => [...cur, ...pure]);
-                this.preloadNextTrack();
+                if (this.isPlaying() && !this.hasPreloadedNextTrack) {
+                  this.scheduleNextTrackPreload(400);
+                }
               }
             })
             .catch(() => {});
@@ -3109,7 +3149,6 @@ export class AudioService implements OnDestroy {
     if (initialTracks.length > 0) {
       const immediateTrack = initialTracks[0];
       this.playTrack(immediateTrack, initialTracks, true, 0);
-      this.preloadNextTrack();
       this.ensureSmartQueue().catch(() => {});
       return true;
     }
@@ -3124,7 +3163,6 @@ export class AudioService implements OnDestroy {
       const rest = pureFetched.filter((t) => t.id !== first.id);
       const fallbackQueue = [first, ...rest];
       this.playTrack(first, fallbackQueue, true, 0);
-      this.preloadNextTrack();
       this.ensureSmartQueue().catch(() => {});
       return true;
     }
@@ -3139,7 +3177,6 @@ export class AudioService implements OnDestroy {
       this.recService.recordStarterUsed(first);
       const rest = lastResortPool.filter((t) => t.id !== first.id).slice(0, 5);
       this.playTrack(first, [first, ...rest], true, 0);
-      this.preloadNextTrack();
       this.ensureSmartQueue().catch(() => {});
       return true;
     }
