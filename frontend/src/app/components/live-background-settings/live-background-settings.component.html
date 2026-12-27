@@ -26,26 +26,30 @@
             </p>
           </div>
         </div>
-        <div class="header-actions">
-          <kbd class="kbd-hint font-mono">ESC</kbd>
-          <button
-            type="button"
-            class="btn-settings-close"
-            (click)="close()"
-            [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Закрыть настройки фона' : 'Close background settings'"
-            [title]="i18n.currentLang() === 'ru' ? 'Закрыть (Esc)' : 'Close (Esc)'"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <line x1="18" y1="6" x2="6" y2="18"/>
-              <line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        </div>
+        <button
+          type="button"
+          class="btn-settings-close"
+          (click)="close()"
+          [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Закрыть настройки фона' : 'Close background settings'"
+          [title]="i18n.currentLang() === 'ru' ? 'Закрыть' : 'Close'"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
       </div>
 
       <div class="live-settings-body">
         <!-- Live Preview Stage -->
-        <div class="preview-stage" aria-hidden="true">
+        <div
+          class="preview-stage"
+          [class.dragging]="isDraggingOver()"
+          (dragover)="onDragOver($event)"
+          (dragleave)="onDragLeave($event)"
+          (drop)="onDropFile($event)"
+          aria-hidden="true"
+        >
           <div
             class="preview-surface"
             [attr.data-preset]="bgService.activePreset()"
@@ -70,40 +74,21 @@
             }
           </div>
           <div class="preview-dimmer" [style.opacity]="bgService.dimmerLevel() / 100"></div>
-
-          <div class="preview-chrome">
-            <div class="preview-top-row">
-              <span class="preview-status-pill">
-                <span class="status-dot" [class.live]="bgService.activePreset() !== 'off'"></span>
-                {{ activePresetLabel() }}
-              </span>
-              <span class="preview-scope-pill font-mono">
-                @if (bgService.activePreset() === 'off') {
-                  {{ i18n.currentLang() === 'ru' ? 'ВЫКЛ' : 'OFF' }}
-                } @else if (isGlobalPreview()) {
-                  {{ i18n.currentLang() === 'ru' ? 'ВЕСЬ ПЛЕЕР' : 'GLOBAL' }}
-                } @else {
-                  {{ i18n.currentLang() === 'ru' ? 'ТЕКСТ ПЕСНИ' : 'LYRICS ONLY' }}
-                }
-              </span>
-            </div>
-            <div class="preview-bottom-row">
-              <div class="preview-mini-bars">
-                <span></span><span></span><span></span>
-              </div>
-              <span class="preview-metrics font-mono">
-                {{ bgService.dimmerLevel() }}% · {{ bgService.blurLevel() }}px
-              </span>
-            </div>
-          </div>
         </div>
 
         <!-- 1. Presets -->
         <section class="live-settings-group">
+          <input
+            #fileInput
+            type="file"
+            accept="image/gif,image/webp,video/mp4,video/webm,image/png,image/jpeg"
+            style="display: none"
+            (change)="onFileSelected($event)"
+          />
           <div class="group-header-row">
             <span class="group-label">{{ i18n.currentLang() === 'ru' ? 'Стиль фона' : 'Background Preset' }}</span>
             <span class="group-note">
-              {{ i18n.currentLang() === 'ru' ? 'Обложка отображается в окне текста' : 'Cover applies inside lyrics view' }}
+              {{ i18n.currentLang() === 'ru' ? 'Нажмите «Свой GIF / Видео» для выбора файла' : 'Click Custom Media to pick a file' }}
             </span>
           </div>
           <div class="preset-grid" role="radiogroup" [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Тип фона' : 'Background preset'">
@@ -114,7 +99,7 @@
                 role="radio"
                 [attr.aria-checked]="bgService.activePreset() === p.id"
                 [class.active]="bgService.activePreset() === p.id"
-                (click)="bgService.setPreset(p.id)"
+                (click)="onPresetClick(p.id, fileInput)"
               >
                 <span class="preset-swatch" [attr.data-preset]="p.id" aria-hidden="true">
                   @if (p.id === 'custom' && bgService.customMediaUrl() && bgService.customMediaType() !== 'video') {
@@ -141,68 +126,6 @@
                   </span>
                 </span>
                 <span class="preset-name">{{ i18n.currentLang() === 'ru' ? p.nameRu : p.nameEn }}</span>
-              </button>
-            }
-          </div>
-        </section>
-
-        <!-- 2. Custom Media Upload -->
-        <section class="live-settings-group">
-          <span class="group-label">{{ i18n.currentLang() === 'ru' ? 'Свой файл' : 'Custom Media' }}</span>
-          <div
-            class="upload-drop-zone"
-            role="button"
-            tabindex="0"
-            [class.dragging]="isDraggingOver()"
-            [class.has-file]="bgService.customMediaUrl()"
-            (dragover)="onDragOver($event)"
-            (dragleave)="onDragLeave($event)"
-            (drop)="onDropFile($event)"
-            (click)="fileInput.click()"
-            (keydown.enter)="fileInput.click()"
-            (keydown.space)="$event.preventDefault(); fileInput.click()"
-          >
-            <input
-              #fileInput
-              type="file"
-              accept="image/gif,image/webp,video/mp4,video/webm,image/png,image/jpeg"
-              style="display: none"
-              (change)="onFileSelected($event)"
-            />
-            <div class="upload-icon-box" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="17 8 12 3 7 8"/>
-                <line x1="12" y1="3" x2="12" y2="15"/>
-              </svg>
-            </div>
-            <div class="upload-zone-text">
-              @if (bgService.customMediaName(); as name) {
-                <div class="file-title-row">
-                  <span class="active-file-name">{{ name }}</span>
-                  <span class="media-type-chip font-mono">{{ customMediaBadge() }}</span>
-                </div>
-              } @else {
-                <span class="upload-primary">
-                  {{ i18n.currentLang() === 'ru' ? 'Перетащите файл или нажмите для выбора' : 'Drop a file here or click to browse' }}
-                </span>
-              }
-              <span class="upload-hint">
-                {{ i18n.currentLang() === 'ru' ? 'MP4, WebM, GIF, PNG, JPEG · хранится локально' : 'MP4, WebM, GIF, PNG, JPEG · stored locally' }}
-              </span>
-            </div>
-            @if (bgService.customMediaUrl() && bgService.activePreset() === 'custom') {
-              <button
-                type="button"
-                class="btn-remove-custom"
-                (click)="bgService.removeCustomFile(); $event.stopPropagation()"
-                [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Удалить свой файл' : 'Remove custom file'"
-                [title]="i18n.currentLang() === 'ru' ? 'Удалить' : 'Remove'"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <line x1="18" y1="6" x2="6" y2="18"/>
-                  <line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
               </button>
             }
           </div>

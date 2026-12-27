@@ -86,24 +86,6 @@
       line-height: 1.35;
     }
 
-    .timer-header-actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    .kbd-hint {
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      color: var(--text-muted, #71717a);
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      border-radius: 6px;
-      padding: 3px 6px;
-    }
-
     .btn-timer-close {
       width: 30px;
       height: 30px;
@@ -115,6 +97,7 @@
       border-radius: 8px;
       color: var(--text-secondary, #a1a1aa);
       cursor: pointer;
+      flex-shrink: 0;
       transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 
       &:hover {
@@ -1021,10 +1004,6 @@
   }
 
   .timer-modal-dialog {
-    .timer-header-actions .kbd-hint {
-      display: none;
-    }
-
     .duration-hero-card .timer-presets-track {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
