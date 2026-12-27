@@ -1,4 +1,4 @@
-<div class="app-layout" [class.mobile-redesign]="isMobileViewport()" [class.glass-tint-mode]="!isMobileViewport() && bgService.isGlassTinted() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" (click)="activePlaylistPickerTrackId.set(null)">
+<div class="app-layout" [class.mobile-redesign]="isMobileViewport()" [class.live-bg-active]="!isMobileViewport() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" [class.glass-tint-mode]="!isMobileViewport() && bgService.isGlassTinted() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" (click)="activePlaylistPickerTrackId.set(null)">
   @if (!isMobileViewport() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
     @defer (when !isMobileViewport() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
       <app-live-background></app-live-background>
@@ -3221,10 +3221,10 @@
 
           @if (authModalTab() === 'login') {
             <div class="input-field">
-              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Логин' : 'Username' }}</label>
+              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Логин или Email' : 'Username or Email' }}</label>
               <input 
                 type="text" 
-                [placeholder]="i18n.currentLang() === 'ru' ? 'Введите логин...' : 'Username...'" 
+                [placeholder]="i18n.currentLang() === 'ru' ? 'Логин или you@gmail.com...' : 'Username or you@gmail.com...'" 
                 [ngModel]="authUsernameInput()"
                 (ngModelChange)="authUsernameInput.set($event)"
                 (keyup.enter)="submitAuth()"
@@ -3292,6 +3292,23 @@
             </div>
 
             <div class="input-field">
+              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Email (Gmail, необязательно)' : 'Email (Gmail, optional)' }}</label>
+              <input 
+                type="email" 
+                [placeholder]="i18n.currentLang() === 'ru' ? 'you@gmail.com' : 'you@gmail.com'" 
+                [ngModel]="authEmailInput()"
+                (ngModelChange)="authEmailInput.set($event)"
+                (keyup.enter)="submitAuth()"
+                autocomplete="email"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                class="form-text-input"
+              />
+              <span class="field-hint">{{ i18n.currentLang() === 'ru' ? 'Для входа по почте (не подтверждается автоматически)' : 'Allows email sign-in (not auto-verified)' }}</span>
+            </div>
+
+            <div class="input-field">
               <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Пароль' : 'Password' }}</label>
               <div class="password-input-wrap">
                 <input 
@@ -3328,6 +3345,16 @@
               <span class="field-hint">{{ i18n.currentLang() === 'ru' ? 'Пароль для безопасного входа в аккаунт' : 'Password for secure account access' }}</span>
             </div>
           }
+
+          <div class="auth-divider">
+            <span class="auth-divider-line"></span>
+            <span class="auth-divider-text font-mono">{{ i18n.currentLang() === 'ru' ? 'или' : 'or' }}</span>
+            <span class="auth-divider-line"></span>
+          </div>
+
+          <div class="google-auth-section">
+            <div id="google-btn-slot" class="google-btn-wrapper"></div>
+          </div>
         </div>
 
         <div class="modal-footer auth-modal-footer">
@@ -3337,7 +3364,7 @@
             <button 
               type="button" 
               class="btn-confirm-action" 
-              [disabled]="!authUsernameInput().trim() || !authPasswordInput().trim() || authService.isAuthLoading()"
+              [disabled]="!authUsernameInput().trim() || !authPasswordInput() || authService.isAuthLoading()"
               (click)="submitAuth()"
             >
               @if (authService.isAuthLoading()) {
@@ -3350,7 +3377,7 @@
             <button 
               type="button" 
               class="btn-confirm-action" 
-              [disabled]="!authUsernameInput().trim() || !authPasswordInput().trim() || authService.isAuthLoading()"
+              [disabled]="!authUsernameInput().trim() || !authPasswordInput() || authService.isAuthLoading()"
               (click)="submitAuth()"
             >
               @if (authService.isAuthLoading()) {

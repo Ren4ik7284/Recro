@@ -11,6 +11,26 @@
   position: relative;
 }
 
+/* Show live animated wallpaper behind the workspace on PC even when frosted glass tint is off */
+.app-layout.live-bg-active {
+  background-color: transparent !important;
+
+  .app-body,
+  .app-main,
+  .view-container,
+  .main-scroll-viewport {
+    background: transparent !important;
+    position: relative;
+    z-index: 1;
+  }
+
+  .app-header,
+  .app-sidebar {
+    position: relative;
+    z-index: 2;
+  }
+}
+
 /* Glass Tinted Player Mode (Тонированное стекло поверх анимированного фона) */
 .app-layout.glass-tint-mode {
   background-color: transparent !important;

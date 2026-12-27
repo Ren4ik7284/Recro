@@ -248,6 +248,7 @@ export class App implements OnInit, OnDestroy {
   readonly isAuthModalOpen = signal<boolean>(false);
   readonly authModalTab = signal<'login' | 'register'>('login');
   readonly authUsernameInput = signal<string>('');
+  readonly authEmailInput = signal<string>('');
   readonly authPasswordInput = signal<string>('');
   readonly showPassword = signal<boolean>(false);
   readonly authModalReason = signal<string | null>(null);
@@ -1167,22 +1168,98 @@ export class App implements OnInit, OnDestroy {
     this.authModalTab.set(tab);
     this.authModalReason.set(reason || null);
     this.authUsernameInput.set('');
+    this.authEmailInput.set('');
     this.authPasswordInput.set('');
     this.authService.authError.set(null);
     this.isAuthModalOpen.set(true);
     if (pushHistory) {
       this.navService.pushOverlay('auth');
     }
+
+    this.renderGoogleButton();
   }
 
   closeAuthModal() {
     this.authPasswordInput.set('');
+    this.authEmailInput.set('');
     this.isAuthModalOpen.set(false);
     this.navService.closeOverlay('auth');
   }
 
   async renderGoogleButton() {
-    // Google auth disabled
+    const backendUrl = this.libraryService.getBackendUrl();
+    await this.authService.fetchAuthConfig(backendUrl);
+
+    const clientId = this.authService.googleClientId();
+    if (!clientId) return;
+
+    const loaded = await this.ensureGoogleScriptLoaded();
+    if (!loaded || !window.google?.accounts?.id) {
+      return;
+    }
+
+    try {
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: async (response: any) => {
+          if (response && response.credential) {
+            const ok = await this.authService.loginWithGoogle(
+              this.libraryService.getBackendUrl(),
+              response.credential
+            );
+            if (ok) {
+              this.closeAuthModal();
+              const username = this.authService.currentUser()?.username || 'пользователь';
+              this.showToast(`Вход выполнен! С возвращением, ${username}!`);
+              this.audioService.resetSessionAudio();
+              await this.libraryService.onUserLoggedIn();
+            }
+          }
+        },
+        auto_select: false,
+        cancel_on_tap_outside: true,
+        ux_mode: 'popup',
+        context: 'signin',
+      });
+
+      setTimeout(() => {
+        const slot = document.getElementById('google-btn-slot');
+        if (slot && window.google?.accounts?.id) {
+          slot.innerHTML = '';
+          const buttonWidth = typeof window !== 'undefined' ? Math.min(320, window.innerWidth - 64) : 280;
+          window.google.accounts.id.renderButton(slot, {
+            type: 'standard',
+            theme: 'filled_black',
+            size: 'large',
+            text: 'signin_with',
+            shape: 'rectangular',
+            logo_alignment: 'left',
+            width: buttonWidth,
+          });
+        }
+      }, 60);
+    } catch (err) {
+      console.warn('[Recro GSI] Ошибка инициализации кнопки Google:', err);
+    }
+  }
+
+  private ensureGoogleScriptLoaded(): Promise<boolean> {
+    if (typeof window === 'undefined') return Promise.resolve(false);
+    if (window.google?.accounts?.id) return Promise.resolve(true);
+
+    return new Promise((resolve) => {
+      let attempts = 0;
+      const timer = setInterval(() => {
+        attempts++;
+        if (window.google?.accounts?.id) {
+          clearInterval(timer);
+          resolve(true);
+        } else if (attempts >= 25) {
+          clearInterval(timer);
+          resolve(false);
+        }
+      }, 100);
+    });
   }
 
   async submitAuth() {
@@ -1190,15 +1267,15 @@ export class App implements OnInit, OnDestroy {
 
     if (this.authModalTab() === 'login') {
       const loginVal = this.authUsernameInput().trim();
-      const pass = this.authPasswordInput().trim();
+      const pass = this.authPasswordInput();
 
       if (!loginVal || !pass) {
-        this.authService.authError.set('Заполните логин и пароль');
+        this.authService.authError.set('Заполните логин/email и пароль');
         return;
       }
 
       if (this.authService.hasWhitespace(loginVal)) {
-        this.authService.authError.set('Логин не должен содержать пробелы');
+        this.authService.authError.set('Логин или email не должен содержать пробелы');
         return;
       }
 
@@ -1212,7 +1289,8 @@ export class App implements OnInit, OnDestroy {
       }
     } else if (this.authModalTab() === 'register') {
       const username = this.authUsernameInput().trim();
-      const pass = this.authPasswordInput().trim();
+      const email = this.authEmailInput().trim();
+      const pass = this.authPasswordInput();
 
       if (!username || !pass) {
         this.authService.authError.set('Заполните имя пользователя и пароль');
@@ -1229,12 +1307,17 @@ export class App implements OnInit, OnDestroy {
         return;
       }
 
-      if (!this.authService.isValidPassword(pass)) {
-        this.authService.authError.set('Пароль должен содержать от 6 до 72 символов');
+      if (email && !this.authService.isValidEmail(email)) {
+        this.authService.authError.set('Введите корректный email (например, name@gmail.com)');
         return;
       }
 
-      const ok = await this.authService.register(backendUrl, username, pass);
+      if (!this.authService.isValidPassword(pass)) {
+        this.authService.authError.set('Пароль должен содержать от 6 до 128 символов');
+        return;
+      }
+
+      const ok = await this.authService.register(backendUrl, username, pass, email || undefined);
       this.authPasswordInput.set('');
       if (ok) {
         this.closeAuthModal();

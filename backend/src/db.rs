@@ -39,6 +39,7 @@ pub async fn init_db() -> Result<DbPool, sqlx::Error> {
             password_hash TEXT NOT NULL,
             google_id TEXT UNIQUE,
             email TEXT,
+            email_verified INTEGER NOT NULL DEFAULT 0,
             avatar_url TEXT,
             created_at INTEGER NOT NULL
         );
@@ -49,11 +50,23 @@ pub async fn init_db() -> Result<DbPool, sqlx::Error> {
 
     let _ = sqlx::query("ALTER TABLE users ADD COLUMN google_id TEXT").execute(&pool).await;
     let _ = sqlx::query("ALTER TABLE users ADD COLUMN email TEXT").execute(&pool).await;
+    let _ = sqlx::query("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0").execute(&pool).await;
     let _ = sqlx::query("ALTER TABLE users ADD COLUMN avatar_url TEXT").execute(&pool).await;
     let _ = sqlx::query("ALTER TABLE users ADD COLUMN banner_url TEXT").execute(&pool).await;
     let _ = sqlx::query("ALTER TABLE users ADD COLUMN profile_tags TEXT").execute(&pool).await;
+    let _ = sqlx::query("UPDATE users SET email = NULL WHERE email IS NOT NULL AND TRIM(email) = ''").execute(&pool).await;
+    let _ = sqlx::query("UPDATE users SET email_verified = 1 WHERE google_id IS NOT NULL AND email IS NOT NULL AND email_verified = 0").execute(&pool).await;
     let _ = sqlx::query("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL").execute(&pool).await;
-    let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)").execute(&pool).await;
+    let _ = sqlx::query("DROP INDEX IF EXISTS idx_users_email").execute(&pool).await;
+    if let Err(e) = sqlx::query(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique_lower ON users(LOWER(email)) WHERE email IS NOT NULL AND TRIM(email) != ''",
+    )
+    .execute(&pool)
+    .await
+    {
+        eprintln!("[DB] Warning: could not create unique email index (resolve duplicate emails first): {}", e);
+        let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_users_email ON users(LOWER(email))").execute(&pool).await;
+    }
     let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_users_username_lower ON users(LOWER(username))").execute(&pool).await;
 
     sqlx::query(
@@ -200,6 +213,26 @@ pub async fn init_db() -> Result<DbPool, sqlx::Error> {
 
     let _ = sqlx::query(
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)"
+    ).execute(&pool).await;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS email_verification_codes (
+            user_id TEXT PRIMARY KEY,
+            email TEXT NOT NULL,
+            code_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_sent_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        "#,
+    )
+    .execute(&pool)
+    .await?;
+
+    let _ = sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_email_verification_expires ON email_verification_codes(expires_at)"
     ).execute(&pool).await;
 
     sqlx::query(

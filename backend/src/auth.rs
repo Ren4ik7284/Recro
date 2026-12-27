@@ -1,6 +1,22 @@
+use argon2::{
+    password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    Algorithm, Argon2, Params, Version,
+};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
+use std::fmt;
+use zeroize::Zeroize;
+
+/// OWASP-recommended Argon2id baseline parameters (safe for 512 MB containers).
+pub const ARGON2_MEMORY_KIB: u32 = 19_456; // 19 MiB
+pub const ARGON2_ITERATIONS: u32 = 2;
+pub const ARGON2_PARALLELISM: u32 = 1;
+pub const ARGON2_OUTPUT_LEN: usize = 32;
+
+pub const MIN_PASSWORD_CHARS: usize = 6;
+pub const MAX_PASSWORD_CHARS: usize = 128;
+pub const MAX_PASSWORD_BYTES: usize = 256;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Claims {
@@ -9,18 +25,51 @@ pub struct Claims {
     pub exp: usize,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct RegisterRequest {
     #[serde(alias = "login")]
     pub username: String,
+    #[serde(default)]
+    pub email: Option<String>,
     pub password: String,
 }
 
-#[derive(Debug, Deserialize)]
+impl fmt::Debug for RegisterRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegisterRequest")
+            .field("username", &self.username)
+            .field("email", &self.email)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl Drop for RegisterRequest {
+    fn drop(&mut self) {
+        self.password.zeroize();
+    }
+}
+
+#[derive(Deserialize)]
 pub struct LoginRequest {
     #[serde(alias = "username")]
     pub login: String,
     pub password: String,
+}
+
+impl fmt::Debug for LoginRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LoginRequest")
+            .field("login", &self.login)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl Drop for LoginRequest {
+    fn drop(&mut self) {
+        self.password.zeroize();
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -29,6 +78,8 @@ pub struct UserInfo {
     pub username: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_verified: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -40,20 +91,56 @@ pub struct UserInfo {
 #[derive(Debug, Deserialize)]
 pub struct UpdateProfileRequest {
     pub username: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
     pub avatar_url: Option<String>,
     pub banner_url: Option<String>,
     pub profile_tags: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct GoogleAuthRequest {
     pub credential: String,
+}
+
+impl fmt::Debug for GoogleAuthRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GoogleAuthRequest")
+            .field("credential", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl Drop for GoogleAuthRequest {
+    fn drop(&mut self) {
+        self.credential.zeroize();
+    }
 }
 
 #[derive(Debug, Serialize)]
 pub struct AuthConfigResponse {
     pub google_client_id: Option<String>,
     pub google_auth_enabled: bool,
+    pub email_verification_enabled: bool,
+}
+
+#[derive(Deserialize)]
+pub struct VerifyEmailCodeRequest {
+    pub code: String,
+}
+
+impl fmt::Debug for VerifyEmailCodeRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VerifyEmailCodeRequest")
+            .field("code", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl Drop for VerifyEmailCodeRequest {
+    fn drop(&mut self) {
+        self.code.zeroize();
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -63,14 +150,34 @@ pub struct AuthResponse {
 }
 
 static DYNAMIC_JWT_SECRET: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+static DUMMY_ARGON2_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-pub const DUMMY_BCRYPT_HASH: &str = "$2b$12$e8uq0wGZ8lq4aN1z0vUqIuO5q5wHqOqM9j5Y1vL6u4b1Wk4j1v8i.";
-
-pub fn verify_dummy_password() {
-    let _ = bcrypt::verify("dummy_password_timing_protect", DUMMY_BCRYPT_HASH);
+fn build_argon2id() -> Result<Argon2<'static>, StatusCode> {
+    let params = Params::new(
+        ARGON2_MEMORY_KIB,
+        ARGON2_ITERATIONS,
+        ARGON2_PARALLELISM,
+        Some(ARGON2_OUTPUT_LEN),
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
 }
 
-fn get_jwt_secret() -> &'static [u8] {
+fn get_dummy_hash() -> &'static str {
+    DUMMY_ARGON2_HASH.get_or_init(|| {
+        hash_password("dummy_password_timing_protect_recro_2026")
+            .unwrap_or_else(|_| String::new())
+    })
+}
+
+pub fn verify_dummy_password() {
+    let dummy_hash = get_dummy_hash();
+    if !dummy_hash.is_empty() {
+        let _ = verify_password("dummy_password_timing_protect", dummy_hash);
+    }
+}
+
+pub(crate) fn get_jwt_secret() -> &'static [u8] {
     DYNAMIC_JWT_SECRET.get_or_init(|| {
         if let Ok(val) = std::env::var("JWT_SECRET") {
             let trimmed = val.trim();
@@ -206,7 +313,7 @@ pub async fn create_session(
     let now = chrono::Utc::now().timestamp();
     let expires_at = now + 365 * 24 * 3600;
 
-    let _ = sqlx::query(
+    sqlx::query(
         "INSERT OR REPLACE INTO user_sessions (token, user_id, username, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
     )
     .bind(&token)
@@ -215,7 +322,8 @@ pub async fn create_session(
     .bind(now)
     .bind(expires_at)
     .execute(pool)
-    .await;
+    .await
+    .map_err(|_| "Failed to persist session".to_string())?;
 
     crate::turso::execute_write(
         "INSERT OR REPLACE INTO user_sessions (token, user_id, username, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
@@ -312,11 +420,41 @@ pub fn extract_claims_from_headers(headers: &HeaderMap) -> Result<Claims, (Statu
 }
 
 pub fn hash_password(password: &str) -> Result<String, StatusCode> {
-    bcrypt::hash(password, bcrypt::DEFAULT_COST).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    let argon2 = build_argon2id()?;
+    let salt = SaltString::generate(&mut OsRng);
+    argon2
+        .hash_password(password.as_bytes(), &salt)
+        .map(|h| h.to_string())
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 pub fn verify_password(password: &str, hash: &str) -> bool {
-    bcrypt::verify(password, hash).unwrap_or(false)
+    if hash.starts_with("$argon2") {
+        let Ok(parsed) = PasswordHash::new(hash) else {
+            return false;
+        };
+        Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok()
+    } else if hash.starts_with("$2a$") || hash.starts_with("$2b$") || hash.starts_with("$2y$") {
+        bcrypt::verify(password, hash).unwrap_or(false)
+    } else {
+        false
+    }
+}
+
+/// Returns true for legacy bcrypt hashes or Argon2 hashes weaker than the current OWASP baseline.
+pub fn password_hash_needs_upgrade(hash: &str) -> bool {
+    if !hash.starts_with("$argon2id$") {
+        return true;
+    }
+    let Ok(parsed) = PasswordHash::new(hash) else {
+        return true;
+    };
+    let m = parsed.params.get_decimal("m").unwrap_or(0);
+    let t = parsed.params.get_decimal("t").unwrap_or(0);
+    let p = parsed.params.get_decimal("p").unwrap_or(0);
+    m < ARGON2_MEMORY_KIB || t < ARGON2_ITERATIONS || p < ARGON2_PARALLELISM
 }
 
 pub fn validate_username(username: &str) -> Result<(), &'static str> {
@@ -339,18 +477,73 @@ pub fn validate_username(username: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Validates password without trimming leading or trailing spaces.
 pub fn validate_password(password: &str) -> Result<(), &'static str> {
-    let trimmed = password.trim();
-    if trimmed.is_empty() {
+    if password.is_empty() {
         return Err("Пароль обязателен для заполнения");
     }
-    if trimmed.len() < 6 {
+    let char_count = password.chars().count();
+    if char_count < MIN_PASSWORD_CHARS {
         return Err("Пароль должен содержать не менее 6 символов");
     }
-    if trimmed.len() > 72 {
-        return Err("Пароль не должен превышать 72 символа");
+    if char_count > MAX_PASSWORD_CHARS || password.len() > MAX_PASSWORD_BYTES {
+        return Err("Пароль не должен превышать 128 символов");
     }
     Ok(())
+}
+
+/// Normalizes an email address to lowercase and validates RFC-safe ASCII syntax.
+pub fn normalize_and_validate_email(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Email не может быть пустым");
+    }
+    if trimmed.len() > 254 {
+        return Err("Email не должен превышать 254 символа");
+    }
+    if !trimmed.is_ascii() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Некорректный формат email");
+    }
+    let mut parts = trimmed.split('@');
+    let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else {
+        return Err("Некорректный формат email");
+    };
+    if local.is_empty() || local.len() > 64 {
+        return Err("Некорректный формат email");
+    }
+    if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
+        return Err("Некорректный формат email");
+    }
+    if !local
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-'))
+    {
+        return Err("Некорректный формат email");
+    }
+    if domain.len() < 3 || domain.len() > 253 || !domain.contains('.') {
+        return Err("Некорректный домен email");
+    }
+    if domain.starts_with('.') || domain.ends_with('.') || domain.contains("..") {
+        return Err("Некорректный домен email");
+    }
+    let labels: Vec<&str> = domain.split('.').collect();
+    for label in &labels {
+        if label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err("Некорректный домен email");
+        }
+    }
+    let Some(tld) = labels.last() else {
+        return Err("Некорректный домен email");
+    };
+    if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err("Некорректный домен email");
+    }
+    Ok(trimmed.to_ascii_lowercase())
 }
 
 #[cfg(test)]
@@ -381,16 +574,97 @@ mod tests {
     #[test]
     fn test_validate_password() {
         assert!(validate_password("123456").is_ok());
+        assert!(validate_password("  ab  ").is_ok()); // preserves leading/trailing spaces
+        assert!(validate_password("a".repeat(120).as_str()).is_ok()); // > 72 chars allowed
         assert!(validate_password("short").is_err());
         assert!(validate_password("").is_err());
+        assert!(validate_password("a".repeat(129).as_str()).is_err());
+    }
+
+    #[test]
+    fn test_normalize_and_validate_email() {
+        assert_eq!(
+            normalize_and_validate_email("  User.Name+tag@Gmail.COM ").unwrap(),
+            "user.name+tag@gmail.com"
+        );
+        assert!(normalize_and_validate_email("simple@example.org").is_ok());
+        assert!(normalize_and_validate_email("").is_err());
+        assert!(normalize_and_validate_email("no-at-sign.com").is_err());
+        assert!(normalize_and_validate_email("a@b@c.com").is_err());
+        assert!(normalize_and_validate_email("user name@gmail.com").is_err());
+        assert!(normalize_and_validate_email("user@gmail.com\r\nBcc:evil@x.com").is_err());
+        assert!(normalize_and_validate_email(".dot@gmail.com").is_err());
+        assert!(normalize_and_validate_email("dot..dot@gmail.com").is_err());
+        assert!(normalize_and_validate_email("user@localhost").is_err());
+        assert!(normalize_and_validate_email("user@-bad.com").is_err());
+        assert!(normalize_and_validate_email("user@bad.1").is_err());
     }
 
     #[test]
     fn test_password_hash_and_verify() {
         let pass = "strong_password_99";
-        let hash = hash_password(pass).expect("Hashing should succeed");
+        let hash = hash_password(pass).expect("Argon2id hashing should succeed");
+        assert!(hash.starts_with("$argon2id$"));
+        assert!(!password_hash_needs_upgrade(&hash));
         assert!(verify_password(pass, &hash));
         assert!(!verify_password("wrong_password", &hash));
+        assert!(!verify_password(" strong_password_99", &hash));
+    }
+
+    #[test]
+    fn test_argon2id_preserves_long_passwords_beyond_72_bytes() {
+        let base = "A".repeat(72);
+        let pass1 = format!("{}1_secret", base);
+        let pass2 = format!("{}2_other", base);
+        let hash = hash_password(&pass1).expect("long password hash");
+        assert!(verify_password(&pass1, &hash));
+        assert!(!verify_password(&pass2, &hash));
+    }
+
+    #[test]
+    fn test_legacy_bcrypt_verification_and_upgrade_detection() {
+        let pass = "legacy_pass_123";
+        let legacy_hash = bcrypt::hash(pass, 4).expect("bcrypt hash");
+        assert!(verify_password(pass, &legacy_hash));
+        assert!(!verify_password("wrong_pass", &legacy_hash));
+        assert!(password_hash_needs_upgrade(&legacy_hash));
+        assert!(!verify_password(pass, "not_a_valid_hash"));
+        assert!(password_hash_needs_upgrade("not_a_valid_hash"));
+    }
+
+    #[test]
+    fn test_dummy_hash_is_valid_argon2id() {
+        let dummy = get_dummy_hash();
+        assert!(dummy.starts_with("$argon2id$"));
+        assert!(PasswordHash::new(dummy).is_ok());
+        verify_dummy_password();
+    }
+
+    #[test]
+    fn test_debug_redacts_secrets() {
+        let reg = RegisterRequest {
+            username: "alice".to_string(),
+            email: Some("alice@gmail.com".to_string()),
+            password: "SuperSecretPassword!123".to_string(),
+        };
+        let reg_dbg = format!("{:?}", reg);
+        assert!(!reg_dbg.contains("SuperSecretPassword!123"));
+        assert!(reg_dbg.contains("[REDACTED]"));
+
+        let login = LoginRequest {
+            login: "alice".to_string(),
+            password: "AnotherSecretPassword!456".to_string(),
+        };
+        let login_dbg = format!("{:?}", login);
+        assert!(!login_dbg.contains("AnotherSecretPassword!456"));
+        assert!(login_dbg.contains("[REDACTED]"));
+
+        let google = GoogleAuthRequest {
+            credential: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.secret_token".to_string(),
+        };
+        let google_dbg = format!("{:?}", google);
+        assert!(!google_dbg.contains("secret_token"));
+        assert!(google_dbg.contains("[REDACTED]"));
     }
 
     #[test]

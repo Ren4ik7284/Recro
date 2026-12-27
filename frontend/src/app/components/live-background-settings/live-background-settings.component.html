@@ -9,7 +9,7 @@
           <circle cx="8.5" cy="8.5" r="1.5"/>
           <polyline points="21 15 16 10 5 21"/>
         </svg>
-        <span class="live-settings-title font-mono">{{ i18n.currentLang() === 'ru' ? 'ФОН И ТЕМА' : 'BACKGROUND & THEME' }}</span>
+        <span class="live-settings-title">{{ i18n.currentLang() === 'ru' ? 'Фон и тема' : 'Background & Theme' }}</span>
       </div>
       <button type="button" class="btn-settings-close" (click)="bgService.closeSettings()" [title]="i18n.currentLang() === 'ru' ? 'Закрыть (Esc)' : 'Close (Esc)'">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -22,8 +22,8 @@
     <div class="live-settings-body">
       <!-- 1. Пресеты фона -->
       <div class="live-settings-group">
-        <label class="group-label font-mono">{{ i18n.currentLang() === 'ru' ? 'ТИП ФОНА' : 'BACKGROUND PRESET' }}</label>
-        <div class="preset-pill-row font-mono">
+        <label class="group-label">{{ i18n.currentLang() === 'ru' ? 'Тип фона' : 'Background Preset' }}</label>
+        <div class="preset-pill-row">
           @for (p of bgService.presets; track p.id) {
             <button 
               type="button" 
@@ -39,9 +39,9 @@
 
       <!-- 2. Загрузка локального файла -->
       <div class="live-settings-group">
-        <label class="group-label font-mono">{{ i18n.currentLang() === 'ru' ? 'ЗАГРУЗИТЬ СВОЙ ФАЙЛ (GIF / ВИДЕО / ФОТО)' : 'UPLOAD CUSTOM FILE (GIF / VIDEO / PHOTO)' }}</label>
+        <label class="group-label">{{ i18n.currentLang() === 'ru' ? 'Свой файл (GIF / Видео / Фото)' : 'Custom File (GIF / Video / Photo)' }}</label>
         <div 
-          class="upload-drop-zone font-mono"
+          class="upload-drop-zone"
           (dragover)="onDragOver($event)"
           (drop)="onDropFile($event)"
           (click)="fileInput.click()"
@@ -81,10 +81,10 @@
 
       <!-- 4. Переключатели (Switch Toggles вместо галочек) -->
       <div class="live-settings-group">
-        <label class="group-label font-mono">{{ i18n.currentLang() === 'ru' ? 'ЭФФЕКТЫ И ОТОБРАЖЕНИЕ' : 'EFFECTS & DISPLAY' }}</label>
+        <label class="group-label">{{ i18n.currentLang() === 'ru' ? 'Эффекты и отображение' : 'Effects & Display' }}</label>
         
         <!-- Тонированное стекло -->
-        <div class="switch-row font-mono" role="switch" [attr.aria-checked]="bgService.isGlassTinted()" tabindex="0" (click)="bgService.toggleGlassTint()" (keydown.enter)="bgService.toggleGlassTint()" (keydown.space)="$event.preventDefault(); bgService.toggleGlassTint()">
+        <div class="switch-row" role="switch" [attr.aria-checked]="bgService.isGlassTinted()" tabindex="0" (click)="bgService.toggleGlassTint()" (keydown.enter)="bgService.toggleGlassTint()" (keydown.space)="$event.preventDefault(); bgService.toggleGlassTint()">
           <div class="switch-label-col">
             <span class="switch-title">{{ i18n.currentLang() === 'ru' ? 'Тонированное стекло (Frosted Glass)' : 'Frosted Glass Tint' }}</span>
             <span class="switch-sub">{{ i18n.currentLang() === 'ru' ? 'Мягкая полупрозрачность всего плеера с размытием' : 'Soft glass tinting across the player' }}</span>
@@ -99,7 +99,7 @@
         </div>
 
         <!-- Фон во всем приложении -->
-        <div class="switch-row font-mono" role="switch" [attr.aria-checked]="bgService.applyGlobally()" tabindex="0" (click)="bgService.toggleApplyGlobally()" (keydown.enter)="bgService.toggleApplyGlobally()" (keydown.space)="$event.preventDefault(); bgService.toggleApplyGlobally()">
+        <div class="switch-row" role="switch" [attr.aria-checked]="bgService.applyGlobally()" tabindex="0" (click)="bgService.toggleApplyGlobally()" (keydown.enter)="bgService.toggleApplyGlobally()" (keydown.space)="$event.preventDefault(); bgService.toggleApplyGlobally()">
           <div class="switch-label-col">
             <span class="switch-title">{{ i18n.t('lyrics.settings.globalBg') }}</span>
             <span class="switch-sub">{{ i18n.currentLang() === 'ru' ? 'Отображать фон во всех разделах плеера' : 'Show background across all views' }}</span>
@@ -114,7 +114,7 @@
         </div>
 
         <!-- Адаптация темы под фон -->
-        <div class="switch-row font-mono" role="switch" [attr.aria-checked]="bgService.syncThemeWithBg()" tabindex="0" (click)="bgService.toggleSyncTheme()" (keydown.enter)="bgService.toggleSyncTheme()" (keydown.space)="$event.preventDefault(); bgService.toggleSyncTheme()">
+        <div class="switch-row" role="switch" [attr.aria-checked]="bgService.syncThemeWithBg()" tabindex="0" (click)="bgService.toggleSyncTheme()" (keydown.enter)="bgService.toggleSyncTheme()" (keydown.space)="$event.preventDefault(); bgService.toggleSyncTheme()">
           <div class="switch-label-col">
             <span class="switch-title">{{ i18n.t('lyrics.settings.syncTheme') }}</span>
             <span class="switch-sub">{{ i18n.currentLang() === 'ru' ? 'Автоматическая палитра цветов из видео/GIF' : 'Dynamic palette adaptation from media' }}</span>
@@ -131,11 +131,11 @@
 
       <!-- 5. Затемнение и Размытие -->
       <div class="live-settings-group">
-        <label class="group-label font-mono">{{ i18n.currentLang() === 'ru' ? 'НАСТРОЙКА ИНТЕНСИВНОСТИ' : 'INTENSITY' }}</label>
+        <label class="group-label">{{ i18n.currentLang() === 'ru' ? 'Интенсивность' : 'Intensity' }}</label>
         
         <div class="slider-row">
-          <span class="slider-label font-mono">{{ i18n.t('lyrics.settings.dimmer') }} ({{ bgService.dimmerLevel() }}%)</span>
-          <div class="pill-options font-mono">
+          <span class="slider-label">{{ i18n.t('lyrics.settings.dimmer') }} ({{ bgService.dimmerLevel() }}%)</span>
+          <div class="pill-options">
             <button type="button" [class.active]="bgService.dimmerLevel() === 25" (click)="bgService.setDimmer(25)">25%</button>
             <button type="button" [class.active]="bgService.dimmerLevel() === 45" (click)="bgService.setDimmer(45)">45%</button>
             <button type="button" [class.active]="bgService.dimmerLevel() === 70" (click)="bgService.setDimmer(70)">70%</button>
@@ -143,8 +143,8 @@
         </div>
 
         <div class="slider-row">
-          <span class="slider-label font-mono">{{ i18n.t('lyrics.settings.blur') }} ({{ bgService.blurLevel() }}px)</span>
-          <div class="pill-options font-mono">
+          <span class="slider-label">{{ i18n.t('lyrics.settings.blur') }} ({{ bgService.blurLevel() }}px)</span>
+          <div class="pill-options">
             <button type="button" [class.active]="bgService.blurLevel() === 0" (click)="bgService.setBlur(0)">0px</button>
             <button type="button" [class.active]="bgService.blurLevel() === 8" (click)="bgService.setBlur(8)">8px</button>
             <button type="button" [class.active]="bgService.blurLevel() === 16" (click)="bgService.setBlur(16)">16px</button>
@@ -154,7 +154,7 @@
 
       <!-- Footer Reset -->
       <div class="live-settings-footer">
-        <button type="button" class="btn-reset-settings font-mono" (click)="bgService.resetAllSettings()">
+        <button type="button" class="btn-reset-settings" (click)="bgService.resetAllSettings()">
           {{ i18n.t('lyrics.settings.reset') }}
         </button>
       </div>

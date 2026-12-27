@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod db;
+mod email;
 mod resilience;
 mod handlers;
 mod models;
@@ -23,7 +24,10 @@ use tower_http::services::{ServeDir, ServeFile};
 
 use config::{ensure_cookies_on_start, init_cookies_from_env};
 use db::{init_db, DbPool};
-use handlers::auth::{get_auth_config, get_me, google_login, login, logout, register, update_profile};
+use handlers::auth::{
+    get_auth_config, get_me, google_login, login, logout, register,
+    send_email_verification_code, update_profile, verify_email_code,
+};
 use handlers::cover::{health_check, proxy_cover};
 use handlers::history::{clear_history, get_history, record_play};
 use handlers::library::{get_library, save_library};
@@ -251,6 +255,8 @@ async fn main() {
         .route("/api/auth/me", get(get_me))
         .route("/api/auth/profile", post(update_profile))
         .route("/api/auth/config", get(get_auth_config))
+        .route("/api/auth/email/send-code", post(send_email_verification_code))
+        .route("/api/auth/email/verify-code", post(verify_email_code))
         .route("/api/auth/google", post(google_login))
         .route("/api/sync", get(get_library).post(save_library))
         .route("/api/sync/events", get(handlers::library::sync_events))

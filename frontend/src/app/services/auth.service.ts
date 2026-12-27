@@ -5,6 +5,7 @@ export interface UserInfo {
   id: string;
   username: string;
   email?: string;
+  email_verified?: boolean;
   avatar_url?: string;
   banner_url?: string;
   profile_tags?: string;
@@ -127,7 +128,8 @@ export class AuthService {
         localStorage.setItem(this.USER_STORAGE_KEY, JSON.stringify(user));
       } catch {}
     }
-    this.setCookie('recro_jwt_token', token, 365);
+    // Remove legacy non-HttpOnly JS token cookie; backend sets HttpOnly Secure SameSite=Lax cookie.
+    this.deleteCookie('recro_jwt_token');
     // Do not mirror large user profile JSON into cookies (4KB limit & header bloat)
     this.deleteCookie('recro_user_data');
   }
@@ -222,9 +224,17 @@ export class AuthService {
     return /^[a-zA-Z0-9_-]+$/.test(clean);
   }
 
+  isValidEmail(email: string): boolean {
+    const clean = email.trim();
+    if (!clean || clean.length > 254) return false;
+    if (/\s/.test(clean)) return false;
+    return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/.test(clean);
+  }
+
   isValidPassword(password: string): boolean {
-    const clean = password.trim();
-    return clean.length >= 6 && clean.length <= 72;
+    // Do not trim passwords so leading/trailing spaces are preserved consistently with backend.
+    const len = Array.from(password).length;
+    return len >= 6 && len <= 128;
   }
 
   private get defaultBackendUrl(): string {
@@ -290,22 +300,21 @@ export class AuthService {
     this.authError.set(null);
 
     const cleanLogin = login.trim();
-    const cleanPass = password.trim();
 
     if (!cleanLogin) {
-      this.authError.set('Введите имя пользователя');
+      this.authError.set('Введите имя пользователя или email');
       this.isAuthLoading.set(false);
       return false;
     }
 
-    if (!cleanPass) {
+    if (!password) {
       this.authError.set('Введите пароль');
       this.isAuthLoading.set(false);
       return false;
     }
 
     if (this.hasWhitespace(cleanLogin)) {
-      this.authError.set('Имя пользователя не должно содержать пробелы');
+      this.authError.set('Логин или email не должен содержать пробелы');
       this.isAuthLoading.set(false);
       return false;
     }
@@ -317,7 +326,7 @@ export class AuthService {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ login: cleanLogin, password: cleanPass }),
+        body: JSON.stringify({ login: cleanLogin, password }),
       });
 
       const data = await res.json().catch(() => null);
@@ -336,12 +345,12 @@ export class AuthService {
     }
   }
 
-  async register(backendUrl: string, username: string, password: string): Promise<boolean> {
+  async register(backendUrl: string, username: string, password: string, email?: string): Promise<boolean> {
     this.isAuthLoading.set(true);
     this.authError.set(null);
 
     const cleanUser = username.trim();
-    const cleanPass = password.trim();
+    const cleanEmail = (email || '').trim().toLowerCase();
 
     if (!cleanUser) {
       this.authError.set('Введите имя пользователя');
@@ -361,20 +370,30 @@ export class AuthService {
       return false;
     }
 
-    if (!this.isValidPassword(cleanPass)) {
-      this.authError.set('Пароль должен содержать от 6 до 72 символов');
+    if (cleanEmail && !this.isValidEmail(cleanEmail)) {
+      this.authError.set('Введите корректный email (например, name@gmail.com)');
+      this.isAuthLoading.set(false);
+      return false;
+    }
+
+    if (!this.isValidPassword(password)) {
+      this.authError.set('Пароль должен содержать от 6 до 128 символов');
       this.isAuthLoading.set(false);
       return false;
     }
 
     const base = this.getEffectiveBackendUrl(backendUrl);
+    const payload: Record<string, string> = { username: cleanUser, password };
+    if (cleanEmail) {
+      payload['email'] = cleanEmail;
+    }
 
     try {
       const res = await fetch(`${base}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ username: cleanUser, password: cleanPass }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json().catch(() => null);
@@ -498,6 +517,7 @@ export class AuthService {
           credentials: 'include',
           body: JSON.stringify({
             username: partial.username,
+            email: partial.email,
             avatar_url: partial.avatar_url,
             banner_url: partial.banner_url,
             profile_tags: partial.profile_tags,
@@ -520,6 +540,12 @@ export class AuthService {
           return true;
         } else if (res.status === 401) {
           console.warn('[AuthService] /api/auth/profile returned 401 on node, preserving local session.');
+          return false;
+        } else {
+          const errData = await res.json().catch(() => null);
+          if (errData?.error) {
+            this.authError.set(errData.error);
+          }
           return false;
         }
       } catch {}

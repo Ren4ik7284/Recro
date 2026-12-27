@@ -2728,6 +2728,27 @@ export class AudioService implements OnDestroy {
           this.preloadCoverImg = img;
           img.src = coverUrl;
         }
+
+        // Warm backend disk cache for the single starter track (returns 204 No Content, 0 MB client RAM)
+        const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+        if (
+          isOnline &&
+          preparedStarter.audioUrl &&
+          !preparedStarter.isLiveStream &&
+          !preparedStarter.isOffline &&
+          !preparedStarter.audioUrl.startsWith('blob:')
+        ) {
+          try {
+            const streamUrl = this.formatStreamUrl(preparedStarter);
+            if (streamUrl.includes('/api/stream') && typeof fetch === 'function') {
+              const glue = streamUrl.includes('?') ? '&' : '?';
+              const res = fetch(`${streamUrl}${glue}prefetch=1`, { mode: 'cors', credentials: 'omit' });
+              if (res && typeof res.catch === 'function') {
+                res.catch(() => {});
+              }
+            }
+          } catch {}
+        }
       }
 
       this.prewarmedWaveTrack.set(preparedStarter);
