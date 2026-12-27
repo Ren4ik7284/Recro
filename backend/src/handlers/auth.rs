@@ -1259,6 +1259,7 @@ struct GoogleTokenInfo {
     email: Option<String>,
     #[serde(default)]
     email_verified: Option<Value>,
+    #[allow(dead_code)]
     name: Option<String>,
     picture: Option<String>,
     exp: Option<Value>,
@@ -1575,128 +1576,13 @@ pub async fn google_login(
         ));
     }
 
-    let base_name = if let Some(ref name) = info.name {
-        let cleaned: String = name
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
-            .collect();
-        let trimmed = cleaned.trim_matches('_');
-        if trimmed.len() >= 3 {
-            trimmed[..trimmed.len().min(20)].to_string()
-        } else {
-            String::new()
-        }
-    } else {
-        String::new()
-    };
-
-    let base_name = if base_name.is_empty() {
-        if let Some(ref email) = email_opt {
-            let prefix = email.split('@').next().unwrap_or("user");
-            let cleaned: String = prefix
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
-                .collect();
-            let trimmed = cleaned.trim_matches('_');
-            if trimmed.len() >= 3 {
-                trimmed[..trimmed.len().min(20)].to_string()
-            } else {
-                format!("user_{}", &google_id[..6.min(google_id.len())])
-            }
-        } else {
-            format!("user_{}", &google_id[..6.min(google_id.len())])
-        }
-    } else {
-        base_name
-    };
-
-    let mut chosen_username = base_name.clone();
-    let mut counter = 1;
-    loop {
-        let exists = sqlx::query("SELECT id FROM users WHERE LOWER(username) = LOWER(?)")
-            .bind(&chosen_username)
-            .fetch_optional(&state.pool)
-            .await
-            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка базы данных" }))))?;
-
-        if exists.is_none() {
-            break;
-        }
-
-        chosen_username = format!("{}_{}", &base_name[..base_name.len().min(16)], counter);
-        counter += 1;
-        if counter > 100 {
-            chosen_username = format!("user_{}", &Uuid::new_v4().to_string()[..8]);
-            break;
-        }
-    }
-
-    let random_pass = Zeroizing::new(format!(
-        "goog_{}{}",
-        Uuid::new_v4().simple(),
-        Uuid::new_v4().simple()
-    ));
-    let password_hash = tokio::task::spawn_blocking(move || hash_password(&random_pass))
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка хэширования" }))))?
-        .map_err(|_| {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Не удалось сгенерировать хэш" })))
-        })?;
-
-    let user_id = Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().timestamp();
-    let email_verified_int = if email_opt.is_some() { 1i64 } else { 0i64 };
-
-    sqlx::query(
-        "INSERT INTO users (id, username, password_hash, google_id, email, email_verified, avatar_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(&user_id)
-    .bind(&chosen_username)
-    .bind(&password_hash)
-    .bind(&google_id)
-    .bind(&email_opt)
-    .bind(email_verified_int)
-    .bind(&avatar_opt)
-    .bind(now)
-    .execute(&state.pool)
-    .await
-    .map_err(|e| {
-        if is_unique_constraint_error(&e) {
-            return (StatusCode::CONFLICT, Json(json!({ "error": "Аккаунт с таким логином или email уже существует" })));
-        }
-        eprintln!("Google auth user creation DB error code: {}", db_error_code(&e));
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Не удалось создать аккаунт Google" })))
-    })?;
-
-    crate::turso::execute_write(
-        "INSERT INTO users (id, username, password_hash, google_id, email, email_verified, avatar_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        vec![
-            crate::turso::TursoValue::text(&user_id),
-            crate::turso::TursoValue::text(&chosen_username),
-            crate::turso::TursoValue::text(&password_hash),
-            crate::turso::TursoValue::text(&google_id),
-            crate::turso::TursoValue::text_opt(email_opt.clone()),
-            crate::turso::TursoValue::int(email_verified_int),
-            crate::turso::TursoValue::text_opt(avatar_opt.clone()),
-            crate::turso::TursoValue::int(now),
-        ],
-    );
-
-    let token = create_session(&state.pool, &user_id, &chosen_username).await.map_err(|_| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Не удалось сгенерировать токен" })))
-    })?;
-
-    Ok(auth_response_with_cookie(
-        token,
-        UserInfo {
-            id: user_id,
-            username: chosen_username,
-            email_verified: email_opt.as_ref().map(|_| true),
-            email: email_opt,
-            avatar_url: avatar_opt,
-            banner_url: None,
-            profile_tags: None,
-        },
+    // Only allow Google sign-in for existing accounts (matched by google_id or verified email).
+    // Do not auto-create accounts for unknown Google users.
+    Err((
+        StatusCode::NOT_FOUND,
+        Json(json!({
+            "error": "Такого аккаунта в системе нет. Сначала зарегистрируйтесь."
+        })),
     ))
 }
 
