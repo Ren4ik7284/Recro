@@ -540,6 +540,104 @@
       </div>
 
       <div class="profile-account-box">
+        @if (authService.currentUser(); as user) {
+          <div class="account-email-block">
+            <div class="account-action-row">
+              <div class="account-action-meta">
+                <span class="account-action-title font-mono">
+                  {{ i18n.currentLang() === 'ru' ? 'Подтверждение почты' : 'Email Verification' }}
+                  @if (user.email) {
+                    @if (user.email_verified) {
+                      <span class="email-status-badge verified font-mono">
+                        {{ i18n.currentLang() === 'ru' ? 'Подтверждена' : 'Verified' }}
+                      </span>
+                    } @else {
+                      <span class="email-status-badge unverified font-mono">
+                        {{ i18n.currentLang() === 'ru' ? 'Не подтверждена' : 'Unverified' }}
+                      </span>
+                    }
+                  }
+                </span>
+                <span class="account-action-desc font-mono">
+                  @if (user.email) {
+                    {{ user.email }}
+                  } @else {
+                    {{ i18n.currentLang() === 'ru' ? 'Укажите почту для подтверждения аккаунта и входа через Google' : 'Add an email to verify your account and link Google sign-in' }}
+                  }
+                </span>
+              </div>
+
+              @if (user.email && !user.email_verified) {
+                <button
+                  type="button"
+                  class="btn-account-action btn-account-download font-mono"
+                  [disabled]="isEmailBusy() || emailCooldown() > 0"
+                  (click)="sendVerificationCode()"
+                >
+                  @if (emailCooldown() > 0) {
+                    <span>{{ i18n.currentLang() === 'ru' ? 'Повтор через ' + emailCooldown() + 'с' : 'Resend in ' + emailCooldown() + 's' }}</span>
+                  } @else {
+                    <span>{{ i18n.currentLang() === 'ru' ? 'Отправить код' : 'Send code' }}</span>
+                  }
+                </button>
+              }
+            </div>
+
+            @if (!user.email) {
+              <div class="email-inline-form">
+                <input
+                  type="email"
+                  class="email-inline-input font-mono"
+                  placeholder="you@gmail.com"
+                  [ngModel]="emailDraft()"
+                  (ngModelChange)="emailDraft.set($event)"
+                  (keyup.enter)="saveProfileEmail()"
+                />
+                <button
+                  type="button"
+                  class="btn-account-action btn-account-download font-mono"
+                  [disabled]="isEmailBusy() || !emailDraft().trim()"
+                  (click)="saveProfileEmail()"
+                >
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Сохранить' : 'Save' }}</span>
+                </button>
+              </div>
+            }
+
+            @if (user.email && !user.email_verified && emailCodeSent()) {
+              <div class="email-inline-form">
+                <input
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  class="email-inline-input email-code-input font-mono"
+                  [placeholder]="i18n.currentLang() === 'ru' ? '6-значный код' : '6-digit code'"
+                  [ngModel]="emailCodeInput()"
+                  (ngModelChange)="emailCodeInput.set($event)"
+                  (keyup.enter)="submitVerificationCode()"
+                />
+                <button
+                  type="button"
+                  class="btn-account-action btn-account-verify font-mono"
+                  [disabled]="isEmailBusy() || emailCodeInput().trim().length < 6"
+                  (click)="submitVerificationCode()"
+                >
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Подтвердить' : 'Verify' }}</span>
+                </button>
+              </div>
+            }
+
+            @if (emailError(); as err) {
+              <div class="email-feedback-msg error font-mono">{{ err }}</div>
+            }
+            @if (emailSuccess(); as okMsg) {
+              <div class="email-feedback-msg success font-mono">{{ okMsg }}</div>
+            }
+          </div>
+
+          <div class="account-action-divider"></div>
+        }
+
         <div class="account-action-row">
           <div class="account-action-meta">
             <span class="account-action-title font-mono">

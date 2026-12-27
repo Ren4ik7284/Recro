@@ -480,6 +480,109 @@ export class AuthService {
     }
   }
 
+  async sendEmailVerificationCode(backendUrl?: string): Promise<{
+    ok: boolean;
+    status?: string;
+    error?: string;
+    cooldown_secs?: number;
+    retry_after_secs?: number;
+  }> {
+    const base = this.getEffectiveBackendUrl(backendUrl);
+    try {
+      const res = await fetch(`${base}/api/auth/email/send-code`, {
+        method: 'POST',
+        headers: {
+          ...this.getAuthHeaders(),
+        },
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: data?.error || 'Не удалось отправить код подтверждения',
+          retry_after_secs: typeof data?.retry_after_secs === 'number' ? data.retry_after_secs : undefined,
+        };
+      }
+      if (data?.status === 'already_verified') {
+        const cur = this.currentUser();
+        if (cur) {
+          const updated: UserInfo = { ...cur, email_verified: true };
+          this.currentUser.set(updated);
+          if (typeof localStorage !== 'undefined') {
+            try {
+              localStorage.setItem(this.USER_STORAGE_KEY, JSON.stringify(updated));
+            } catch {}
+          }
+        }
+      }
+      return {
+        ok: true,
+        status: data?.status,
+        cooldown_secs: typeof data?.cooldown_secs === 'number' ? data.cooldown_secs : 60,
+      };
+    } catch {
+      return {
+        ok: false,
+        error: 'Не удалось подключиться к серверу для отправки кода',
+      };
+    }
+  }
+
+  async verifyEmailCode(code: string, backendUrl?: string): Promise<{
+    ok: boolean;
+    error?: string;
+    user?: UserInfo;
+  }> {
+    const base = this.getEffectiveBackendUrl(backendUrl);
+    try {
+      const res = await fetch(`${base}/api/auth/email/verify-code`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...this.getAuthHeaders(),
+        },
+        credentials: 'include',
+        body: JSON.stringify({ code: code.trim() }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: data?.error || 'Неверный код подтверждения',
+        };
+      }
+      const user: UserInfo | undefined = data?.user;
+      if (user) {
+        const cur = this.currentUser();
+        const merged: UserInfo = { ...(cur || {}), ...user, email_verified: true };
+        this.currentUser.set(merged);
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(this.USER_STORAGE_KEY, JSON.stringify(merged));
+          } catch {}
+        }
+      } else {
+        const cur = this.currentUser();
+        if (cur) {
+          const updated: UserInfo = { ...cur, email_verified: true };
+          this.currentUser.set(updated);
+          if (typeof localStorage !== 'undefined') {
+            try {
+              localStorage.setItem(this.USER_STORAGE_KEY, JSON.stringify(updated));
+            } catch {}
+          }
+        }
+      }
+      return { ok: true, user };
+    } catch {
+      return {
+        ok: false,
+        error: 'Не удалось подключиться к серверу для проверки кода',
+      };
+    }
+  }
+
   async updateProfile(partial: Partial<UserInfo>, backendUrl?: string): Promise<boolean> {
     const cur = this.currentUser() || {
       id: 'guest',

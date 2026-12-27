@@ -3473,6 +3473,97 @@
       color: #fecaca;
     }
   }
+
+  .btn-account-action:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .btn-account-verify {
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(34, 197, 94, 0.4);
+    color: #86efac;
+
+    &:hover:not(:disabled) {
+      background: rgba(34, 197, 94, 0.26);
+      border-color: rgba(34, 197, 94, 0.65);
+      color: #bbf7d0;
+    }
+  }
+
+  .account-email-block {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .email-status-badge {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    vertical-align: middle;
+
+    &.verified {
+      background: rgba(34, 197, 94, 0.15);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: #86efac;
+    }
+
+    &.unverified {
+      background: rgba(245, 158, 11, 0.15);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fcd34d;
+    }
+  }
+
+  .email-inline-form {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .email-inline-input {
+    flex: 1;
+    min-width: 180px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.32);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-size: 12px;
+    outline: none;
+
+    &:focus {
+      border-color: var(--border-focus);
+    }
+
+    &.email-code-input {
+      max-width: 180px;
+      letter-spacing: 0.22em;
+      text-align: center;
+      font-weight: 700;
+    }
+  }
+
+  .email-feedback-msg {
+    font-size: 11px;
+    line-height: 1.4;
+
+    &.error {
+      color: #fca5a5;
+    }
+
+    &.success {
+      color: #86efac;
+    }
+  }
 }
 
 @keyframes sheetSlideUp {
