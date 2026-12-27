@@ -1,237 +1,309 @@
 @if (timerService.isTimerModalOpen()) {
   <div class="modal-backdrop timer-backdrop" (click)="timerService.closeTimerModal()">
-    <div class="modal-dialog timer-modal-dialog" (click)="$event.stopPropagation()">
+    <div
+      class="timer-modal-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="timer-modal-title"
+      (click)="$event.stopPropagation()"
+    >
       <!-- Header -->
-      <div class="modal-header timer-header">
-        <div class="modal-title-group">
-          <span class="modal-tag font-mono">{{ i18n.t('timer.title') }}</span>
-          <h3 class="modal-title">{{ i18n.currentLang() === 'ru' ? 'Таймер под ваши дела' : 'Timer for Your Tasks' }}</h3>
-          <p class="modal-subtitle">{{ i18n.t('timer.subtitle') }}</p>
+      <div class="timer-header">
+        <div class="timer-header-left">
+          <div class="timer-icon-badge" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <polyline points="12 7 12 12 15.5 14"/>
+            </svg>
+          </div>
+          <div class="timer-header-copy">
+            <h2 id="timer-modal-title" class="timer-title">{{ i18n.t('timer.title') }}</h2>
+            <p class="timer-subtitle">{{ i18n.t('timer.subtitle') }}</p>
+          </div>
         </div>
-        <button class="btn-close-modal" (click)="timerService.closeTimerModal()" [title]="i18n.t('common.close')">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
+        <div class="timer-header-actions">
+          <kbd class="kbd-hint font-mono">ESC</kbd>
+          <button
+            type="button"
+            class="btn-timer-close"
+            (click)="timerService.closeTimerModal()"
+            [attr.aria-label]="i18n.t('common.close')"
+            [title]="i18n.t('common.close')"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <div class="modal-body timer-modal-body">
+      <div class="timer-modal-body">
+        <!-- Active Session Banner -->
         @if (timerService.isActive()) {
           <div class="timer-active-banner">
-            <div class="active-banner-left">
-              <span class="pulse-indicator"></span>
-              <div class="active-banner-text">
-                <span class="banner-title">{{ i18n.currentLang() === 'ru' ? 'Таймер сейчас запущен!' : 'Timer is currently running!' }}</span>
-                <span class="banner-time font-mono">{{ i18n.currentLang() === 'ru' ? 'Осталось: ' : 'Remaining: ' }}{{ timerService.formattedRemaining() }}</span>
+            <div class="active-banner-top">
+              <div class="active-banner-left">
+                <span class="pulse-indicator" [class.paused]="timerService.isPaused()"></span>
+                <div class="active-banner-text">
+                  <span class="banner-title">
+                    {{ timerService.isPaused()
+                      ? (i18n.currentLang() === 'ru' ? 'Таймер на паузе' : 'Timer paused')
+                      : (i18n.currentLang() === 'ru' ? 'Сессия активна' : 'Session active') }}
+                  </span>
+                  <span class="banner-time font-mono">{{ timerService.formattedRemaining() }}</span>
+                </div>
+              </div>
+              <div class="active-banner-actions">
+                <button type="button" class="btn-banner-action" (click)="timerService.togglePause()">
+                  {{ timerService.isPaused()
+                    ? (i18n.currentLang() === 'ru' ? 'Продолжить' : 'Resume')
+                    : (i18n.currentLang() === 'ru' ? 'Пауза' : 'Pause') }}
+                </button>
+                <button type="button" class="btn-banner-action btn-stop" (click)="timerService.cancelTimer(false)">
+                  {{ i18n.currentLang() === 'ru' ? 'Остановить' : 'Stop' }}
+                </button>
               </div>
             </div>
-            <div class="active-banner-actions">
-              <button type="button" class="btn-banner-action" (click)="timerService.togglePause()">
-                {{ timerService.isPaused() ? (i18n.currentLang() === 'ru' ? 'Возобновить' : 'Resume') : (i18n.currentLang() === 'ru' ? 'Пауза' : 'Pause') }}
-              </button>
-              <button type="button" class="btn-banner-action btn-stop" (click)="timerService.cancelTimer(false)">
-                {{ i18n.currentLang() === 'ru' ? 'Остановить' : 'Stop' }}
-              </button>
+            <div class="active-progress-track" aria-hidden="true">
+              <div class="active-progress-fill" [style.width.%]="timerService.sessionProgressPercent()"></div>
             </div>
           </div>
         }
 
-        <div class="timer-section">
+        <!-- Step 1: Duration Console -->
+        <section class="timer-section">
           <div class="timer-section-header">
-            <span class="timer-section-title">{{ i18n.t('timer.step1') }}</span>
-            <span class="timer-target-display font-mono">{{ timerService.targetMinutes() }} {{ i18n.t('timer.min') }}</span>
+            <span class="timer-section-title">{{ i18n.currentLang() === 'ru' ? 'Длительность' : 'Duration' }}</span>
+            <span class="timer-ends-pill font-mono">
+              {{ i18n.currentLang() === 'ru' ? 'Финиш в ' : 'Ends at ' }}{{ finishTimeLabel() }}
+            </span>
           </div>
 
-          <div class="timer-presets-grid">
-            <button 
-              type="button" 
-              class="timer-preset-btn font-mono" 
-              [class.active]="timerService.targetMinutes() === 15"
-              (click)="timerService.setTargetMinutes(15)"
-            >
-              15 {{ i18n.t('timer.min') }}
-            </button>
-            <button 
-              type="button" 
-              class="timer-preset-btn font-mono" 
-              [class.active]="timerService.targetMinutes() === 25"
-              (click)="timerService.setTargetMinutes(25)"
-            >
-              25 {{ i18n.t('timer.min') }}
-            </button>
-            <button 
-              type="button" 
-              class="timer-preset-btn font-mono" 
-              [class.active]="timerService.targetMinutes() === 30"
-              (click)="timerService.setTargetMinutes(30)"
-            >
-              30 {{ i18n.t('timer.min') }}
-            </button>
-            <button 
-              type="button" 
-              class="timer-preset-btn font-mono" 
-              [class.active]="timerService.targetMinutes() === 45"
-              (click)="timerService.setTargetMinutes(45)"
-            >
-              45 {{ i18n.t('timer.min') }}
-            </button>
-            <button 
-              type="button" 
-              class="timer-preset-btn font-mono" 
-              [class.active]="timerService.targetMinutes() === 60"
-              (click)="timerService.setTargetMinutes(60)"
-            >
-              60 {{ i18n.t('timer.min') }}
-            </button>
-          </div>
+          <div class="duration-hero-card">
+            <div class="duration-readout">
+              <span class="duration-number font-mono">{{ timerService.targetMinutes() }}</span>
+              <span class="duration-unit">{{ i18n.t('timer.min') }}</span>
+            </div>
 
-          <div class="timer-slider-row">
-            <input 
-              type="range"
-              min="5"
-              max="120"
-              step="5"
-              [value]="timerService.targetMinutes()"
-              (input)="timerService.setTargetMinutes(+($any($event.target).value))"
-              class="mono-slider timer-range-slider"
-            />
-            <div class="slider-labels font-mono text-muted">
-              <span>5 {{ i18n.t('timer.min') }}</span>
-              <span>30 {{ i18n.t('timer.min') }}</span>
-              <span>60 {{ i18n.t('timer.min') }}</span>
-              <span>90 {{ i18n.t('timer.min') }}</span>
-              <span>120 {{ i18n.t('timer.min') }}</span>
+            <div class="timer-presets-track" role="radiogroup" [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Быстрый выбор длительности' : 'Duration presets'">
+              @for (min of presetMinutes; track min) {
+                <button
+                  type="button"
+                  role="radio"
+                  class="timer-preset-btn font-mono"
+                  [attr.aria-checked]="timerService.targetMinutes() === min"
+                  [class.active]="timerService.targetMinutes() === min"
+                  (click)="timerService.setTargetMinutes(min)"
+                >
+                  {{ min }}
+                </button>
+              }
+            </div>
+
+            <div class="timer-slider-wrap">
+              <input
+                type="range"
+                min="5"
+                max="120"
+                step="5"
+                class="timer-range-slider"
+                [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Длительность в минутах' : 'Duration in minutes'"
+                [value]="timerService.targetMinutes()"
+                [style.--fill]="sliderFillPercent() + '%'"
+                (input)="onMinutesSliderInput($any($event.target).value)"
+              />
+              <div class="slider-labels font-mono">
+                <span>5</span>
+                <span>30</span>
+                <span>60</span>
+                <span>90</span>
+                <span>120 {{ i18n.t('timer.min') }}</span>
+              </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div class="timer-section">
+        <!-- Step 2: Mood & Source -->
+        <section class="timer-section">
           <div class="timer-section-header">
-            <span class="timer-section-title">{{ i18n.t('timer.step2') }}</span>
+            <span class="timer-section-title">{{ i18n.currentLang() === 'ru' ? 'Настроение и источник' : 'Mood & Source' }}</span>
           </div>
 
-          <div class="timer-moods-grid">
+          <div class="timer-moods-grid" [class.dimmed]="timerService.selectedPlaylistId()">
             @for (m of timerMoods; track m.id) {
-              <button 
-                type="button" 
-                class="timer-mood-card" 
+              <button
+                type="button"
+                class="timer-mood-card"
                 [class.active]="timerService.selectedMood() === m.id && !timerService.selectedPlaylistId()"
                 (click)="timerService.setMood(m.id)"
               >
-                <div class="mood-card-top">
-                  <span class="mood-title">{{ m.title }}</span>
-                  <div class="mood-radio-circle" [class.checked]="timerService.selectedMood() === m.id && !timerService.selectedPlaylistId()">
-                    <div class="mood-radio-dot"></div>
-                  </div>
+                <div class="mood-icon-box" aria-hidden="true">
+                  @switch (m.icon) {
+                    @case ('brain') {
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9"/>
+                        <circle cx="12" cy="12" r="4"/>
+                        <line x1="12" y1="3" x2="12" y2="8"/>
+                      </svg>
+                    }
+                    @case ('flame') {
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                      </svg>
+                    }
+                    @case ('moon') {
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+                      </svg>
+                    }
+                    @case ('heart') {
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                      </svg>
+                    }
+                    @default {
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 18V5l12-2v13"/>
+                        <circle cx="6" cy="18" r="3"/>
+                        <circle cx="18" cy="16" r="3"/>
+                      </svg>
+                    }
+                  }
                 </div>
-                <span class="mood-desc">{{ m.desc }}</span>
+                <div class="mood-copy">
+                  <span class="mood-title">{{ m.title }}</span>
+                  <span class="mood-desc">{{ m.desc }}</span>
+                </div>
+                <span class="mood-radio-circle" [class.checked]="timerService.selectedMood() === m.id && !timerService.selectedPlaylistId()" aria-hidden="true">
+                  <span class="mood-radio-dot"></span>
+                </span>
               </button>
             }
           </div>
 
           @if (libraryService.playlists().length > 0) {
             <div class="timer-playlist-select-wrap">
-              <span class="sub-label">{{ i18n.t('timer.customPlaylist') }}</span>
-              <select 
-                class="timer-select-dropdown font-mono"
-                [value]="timerService.selectedPlaylistId() || ''"
-                (change)="timerService.setPlaylist($any($event.target).value)"
-              >
-                <option value="">{{ i18n.t('timer.selectPlaylist') }}</option>
-                @for (pl of libraryService.playlists(); track pl.id) {
-                  <option [value]="pl.id">{{ pl.title }} ({{ pl.trackIds.length }} {{ i18n.t('common.tracks') }})</option>
-                }
-              </select>
+              <label for="timer-playlist-select" class="sub-label">{{ i18n.t('timer.customPlaylist') }}</label>
+              <div class="select-shell">
+                <select
+                  id="timer-playlist-select"
+                  class="timer-select-dropdown"
+                  [class.has-value]="timerService.selectedPlaylistId()"
+                  [value]="timerService.selectedPlaylistId() || ''"
+                  (change)="timerService.setPlaylist($any($event.target).value)"
+                >
+                  <option value="">{{ i18n.t('timer.selectPlaylist') }}</option>
+                  @for (pl of libraryService.playlists(); track pl.id) {
+                    <option [value]="pl.id">{{ pl.title }} ({{ pl.trackIds.length }} {{ i18n.t('common.tracks') }})</option>
+                  }
+                </select>
+                <svg class="select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"/>
+                </svg>
+              </div>
             </div>
           }
-        </div>
+        </section>
 
-        <div class="timer-section">
+        <!-- Step 3: Generated Set Preview -->
+        <section class="timer-section">
           <div class="timer-section-header">
-            <span class="timer-section-title">{{ i18n.t('timer.step3') }}</span>
-            <button 
-              type="button" 
-              class="btn-regen-set font-mono" 
+            <div class="set-header-meta">
+              <span class="timer-section-title">{{ i18n.currentLang() === 'ru' ? 'Подобранный сет' : 'Generated Set' }}</span>
+              <div class="metrics-inline font-mono">
+                <span>{{ timerService.previewTracks().length }} {{ i18n.currentLang() === 'ru' ? 'тр.' : 'trk' }}</span>
+                <span class="dot-sep">·</span>
+                <span>{{ formatTime(timerService.previewTotalDuration()) }}</span>
+                <span class="dot-sep">·</span>
+                <span class="accuracy-chip">{{ accuracyLabel() }}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="btn-regen-set"
               (click)="timerService.generatePlaylistForTimer()"
               [disabled]="timerService.isGenerating()"
               [title]="i18n.t('timer.shuffle')"
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" [class.spin-icon]="timerService.isGenerating()">
-                <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" [class.spin-icon]="timerService.isGenerating()">
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+                <path d="M21 3v5h-5"/>
               </svg>
               <span>{{ i18n.t('timer.shuffle') }}</span>
             </button>
           </div>
 
           <div class="timer-preview-card">
-            <div class="preview-metrics-row">
-              <div class="metric-box">
-                <span class="metric-label">{{ i18n.t('timer.metrics.tracks') }}</span>
-                <span class="metric-val font-mono">{{ timerService.previewTracks().length }}</span>
-              </div>
-              <div class="metric-box">
-                <span class="metric-label">{{ i18n.t('timer.metrics.duration') }}</span>
-                <span class="metric-val font-mono">{{ formatTime(timerService.previewTotalDuration()) }}</span>
-              </div>
-              <div class="metric-box">
-                <span class="metric-label">{{ i18n.t('timer.metrics.accuracy') }}</span>
-                <span class="metric-val font-mono">
-                  {{ timerService.previewDifferenceSec() > 0 ? '+' : '' }}{{ timerService.previewDifferenceSec() }} {{ i18n.t('timer.sec') }}
-                </span>
-              </div>
-            </div>
-
             <div class="preview-tracks-scroll">
               @if (timerService.isGenerating()) {
-                <div class="timer-loading-state font-mono">
-                  <svg class="spin-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
-                  </svg>
-                  <span>{{ i18n.t('timer.loading') }}</span>
+                <div class="timer-skeleton-list" [attr.aria-label]="i18n.t('timer.loading')">
+                  @for (row of skeletonRows; track row) {
+                    <div class="skeleton-row">
+                      <span class="sk sk-idx"></span>
+                      <span class="sk sk-cover"></span>
+                      <div class="sk-lines">
+                        <span class="sk sk-title"></span>
+                        <span class="sk sk-sub"></span>
+                      </div>
+                      <span class="sk sk-dur"></span>
+                    </div>
+                  }
                 </div>
               } @else if (timerService.previewTracks().length === 0) {
-                <div class="timer-empty-state font-mono text-muted">
-                  {{ i18n.t('timer.empty') }}
+                <div class="timer-empty-state">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18V5l12-2v13"/>
+                    <circle cx="6" cy="18" r="3"/>
+                    <circle cx="18" cy="16" r="3"/>
+                  </svg>
+                  <span>{{ i18n.t('timer.empty') }}</span>
                 </div>
               } @else {
                 @for (t of timerService.previewTracks(); track t.id; let idx = $index) {
                   <div class="preview-track-row">
-                    <span class="preview-idx font-mono text-muted">{{ idx + 1 }}</span>
+                    <span class="preview-idx font-mono">{{ idx + 1 }}</span>
                     <div class="preview-cover">
                       @if (t.coverUrl) {
-                        <img [src]="t.coverUrl" alt="cover" />
+                        <img [src]="t.coverUrl" alt="" loading="lazy" />
                       } @else {
-                        <div class="preview-cover-fallback font-mono">♪</div>
+                        <div class="preview-cover-fallback" aria-hidden="true">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path d="M9 18V5l12-2v13"/>
+                            <circle cx="6" cy="18" r="3"/>
+                            <circle cx="18" cy="16" r="3"/>
+                          </svg>
+                        </div>
                       }
                     </div>
                     <div class="preview-info">
                       <span class="preview-title notranslate" translate="no">{{ t.title }}</span>
                       <span class="preview-artist notranslate" translate="no">{{ t.artist }}</span>
                     </div>
-                    <span class="preview-dur font-mono text-muted">{{ formatTime(t.duration || 180) }}</span>
+                    <span class="preview-dur font-mono">{{ formatTime(t.duration || 180) }}</span>
                   </div>
                 }
               }
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
-      <div class="modal-footer timer-footer">
-        <button type="button" class="btn-cancel" (click)="timerService.closeTimerModal()">
+      <!-- Footer -->
+      <div class="timer-footer">
+        <button type="button" class="btn-timer-cancel" (click)="timerService.closeTimerModal()">
           {{ i18n.t('common.cancel') }}
         </button>
-        <button 
-          type="button" 
-          class="btn-primary btn-start-timer font-mono" 
+        <button
+          type="button"
+          class="btn-start-timer font-mono"
           (click)="timerService.startTimerSession()"
           [disabled]="timerService.previewTracks().length === 0 || timerService.isGenerating()"
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-            <polygon points="5 3 19 12 5 21 5 3"/>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <polygon points="6 4 20 12 6 20 6 4"/>
           </svg>
-          <span>{{ i18n.t('timer.start') }} ({{ timerService.targetMinutes() }} {{ i18n.t('timer.min') }})</span>
+          <span>{{ i18n.t('timer.start') }} · {{ timerService.targetMinutes() }} {{ i18n.t('timer.min') }}</span>
         </button>
       </div>
     </div>
@@ -239,42 +311,52 @@
 }
 
 @if (timerService.isFinishModalOpen()) {
-  <div class="modal-backdrop timer-finish-backdrop" (click)="timerService.closeFinishModal()">
-    <div class="modal-dialog timer-finish-dialog" (click)="$event.stopPropagation()">
-      <div class="finish-icon-wrap">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"/>
-          <polyline points="12 6 12 12 16 14"/>
-        </svg>
+  <div class="modal-backdrop timer-backdrop timer-finish-backdrop" (click)="timerService.closeFinishModal()">
+    <div
+      class="timer-finish-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="timer-finish-title"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="finish-icon-ring" aria-hidden="true">
+        <div class="finish-icon-wrap">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <polyline points="12 7 12 12 15.5 14"/>
+          </svg>
+        </div>
       </div>
 
-      <h2 class="finish-title">{{ i18n.t('timer.finish.title') }}</h2>
+      <h2 id="timer-finish-title" class="finish-title">{{ i18n.t('timer.finish.title') }}</h2>
       <p class="finish-desc">
-        {{ i18n.currentLang() === 'ru' ? 'Ваша сессия на ' : 'Your session for ' }}<strong class="font-mono text-primary">{{ timerService.completedSessionStats()?.minutes || timerService.targetMinutes() }} {{ i18n.t('timer.min') }}</strong> {{ i18n.currentLang() === 'ru' ? 'успешно завершена.' : 'is successfully complete.' }}
+        {{ i18n.currentLang() === 'ru' ? 'Сессия на ' : 'Your ' }}<strong class="font-mono text-primary">{{ timerService.completedSessionStats()?.minutes || timerService.targetMinutes() }} {{ i18n.t('timer.min') }}</strong>{{ i18n.currentLang() === 'ru' ? ' успешно завершена.' : ' session is complete.' }}
       </p>
 
       <div class="finish-stats-card font-mono">
         <div class="finish-stat-col">
-          <span class="stat-label text-muted">{{ i18n.t('timer.finish.time') }}</span>
+          <span class="stat-label">{{ i18n.t('timer.finish.time') }}</span>
           <span class="stat-val">{{ timerService.completedSessionStats()?.minutes || timerService.targetMinutes() }} {{ i18n.t('timer.min') }}</span>
         </div>
         <div class="finish-stat-divider"></div>
         <div class="finish-stat-col">
-          <span class="stat-label text-muted">{{ i18n.t('timer.finish.tracks') }}</span>
+          <span class="stat-label">{{ i18n.t('timer.finish.tracks') }}</span>
           <span class="stat-val">{{ timerService.completedSessionStats()?.tracksCount || timerService.previewTracks().length }}</span>
         </div>
       </div>
 
-      <div class="finish-actions-row">
-        <button type="button" class="btn-finish-sec" (click)="timerService.closeFinishModal()">
-          {{ i18n.t('common.close') }}
-        </button>
-        <button type="button" class="btn-finish-extra font-mono" (click)="timerService.addFiveMinutes()">
-          +5 {{ i18n.t('timer.min') }}
-        </button>
-        <button type="button" class="btn-finish-prim font-mono" (click)="timerService.closeFinishModal(); audioService.play()">
+      <div class="finish-actions-stack">
+        <button type="button" class="btn-finish-prim" (click)="timerService.closeFinishModal(); audioService.play()">
           {{ i18n.t('timer.finish.resume') }}
         </button>
+        <div class="finish-actions-row">
+          <button type="button" class="btn-finish-extra font-mono" (click)="timerService.addFiveMinutes()">
+            +5 {{ i18n.t('timer.min') }}
+          </button>
+          <button type="button" class="btn-finish-sec" (click)="timerService.closeFinishModal()">
+            {{ i18n.t('common.close') }}
+          </button>
+        </div>
       </div>
     </div>
   </div>

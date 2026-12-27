@@ -88,7 +88,7 @@
         }
 
         &.playing {
-          background-color: rgba(56, 189, 248, 0.14) !important;
+          background-color: rgba(255, 255, 255, 0.1) !important;
         }
       }
     }
@@ -109,8 +109,8 @@
       }
 
       &.playing {
-        background: rgba(56, 189, 248, 0.14) !important;
-        border-color: rgba(56, 189, 248, 0.35) !important;
+        background: rgba(255, 255, 255, 0.1) !important;
+        border-color: rgba(255, 255, 255, 0.24) !important;
       }
     }
   }
@@ -8211,18 +8211,9 @@ app-header-bar {
 
 @media all {
   .app-layout.mobile-redesign {
-    background: #0d0d0f !important;
-
-    app-header-bar {
-      display: none !important;
-    }
-
-    .guest-welcome-banner {
-      display: none !important;
-    }
-
-    .ambient-glow-backdrop,
-    app-live-background {
+    app-header-bar,
+    .guest-welcome-banner,
+    .ambient-glow-backdrop {
       display: none !important;
     }
   }

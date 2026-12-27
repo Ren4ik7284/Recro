@@ -1,4 +1,4 @@
-import { Injectable, signal, computed, inject, effect, OnDestroy } from '@angular/core';
+import { Injectable, signal, computed, inject, effect, untracked, OnDestroy } from '@angular/core';
 import { Track } from '../models/track.model';
 import { AudioService } from './audio.service';
 import { LibraryService } from './library.service';
@@ -120,14 +120,21 @@ export class TimerService implements OnDestroy {
     effect(() => {
       const overlay = this.navService.currentOverlay();
       if (overlay === 'timer') {
-        this.isTimerModalOpen.set(true);
-      } else if (this.isTimerModalOpen()) {
+        if (!untracked(() => this.isTimerModalOpen())) {
+          this.isTimerModalOpen.set(true);
+          if (untracked(() => this.previewTracks()).length === 0) {
+            this.generatePlaylistForTimer();
+          }
+        }
+      } else if (untracked(() => this.isTimerModalOpen())) {
         this.isTimerModalOpen.set(false);
       }
 
       if (overlay === 'timer-finish') {
-        this.isFinishModalOpen.set(true);
-      } else if (this.isFinishModalOpen()) {
+        if (!untracked(() => this.isFinishModalOpen())) {
+          this.isFinishModalOpen.set(true);
+        }
+      } else if (untracked(() => this.isFinishModalOpen())) {
         this.isFinishModalOpen.set(false);
       }
     });

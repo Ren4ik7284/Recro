@@ -41,8 +41,28 @@ export class NavigationService {
   readonly currentOverlay = signal<AppOverlay | null>(null);
 
   private isNavigatingInternally = false;
+  private navUnlockTimer: ReturnType<typeof setTimeout> | null = null;
   private onStateChangeCallback?: (state: RouteState) => void;
   private appHistoryDepth = 0;
+
+  private lockInternalNav() {
+    this.isNavigatingInternally = true;
+    if (this.navUnlockTimer !== null) {
+      clearTimeout(this.navUnlockTimer);
+    }
+    this.navUnlockTimer = setTimeout(() => {
+      this.navUnlockTimer = null;
+      this.isNavigatingInternally = false;
+    }, 50);
+  }
+
+  private unlockInternalNav() {
+    if (this.navUnlockTimer !== null) {
+      clearTimeout(this.navUnlockTimer);
+      this.navUnlockTimer = null;
+    }
+    this.isNavigatingInternally = false;
+  }
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -125,9 +145,9 @@ export class NavigationService {
     this.currentPlaylistId.set(playlistId || null);
 
     if (pushState && typeof window !== 'undefined') {
-      this.isNavigatingInternally = true;
       const targetUrl = newHash || (window.location.pathname + window.location.search);
       if (window.location.hash !== newHash) {
+        this.lockInternalNav();
         this.appHistoryDepth++;
         window.history.pushState(
           { signalApp: true, depth: this.appHistoryDepth, tab, playlistId, overlay: currentOverlay },
@@ -135,7 +155,6 @@ export class NavigationService {
           targetUrl
         );
       }
-      setTimeout(() => (this.isNavigatingInternally = false), 50);
     }
   }
 
@@ -146,14 +165,13 @@ export class NavigationService {
     if (typeof window !== 'undefined') {
       const newHash = this.buildHash(this.currentTab(), this.currentPlaylistId(), overlay);
       const targetUrl = newHash || (window.location.pathname + window.location.search);
-      this.isNavigatingInternally = true;
+      this.lockInternalNav();
       this.appHistoryDepth++;
       window.history.pushState(
         { signalApp: true, depth: this.appHistoryDepth, tab: this.currentTab(), playlistId: this.currentPlaylistId(), overlay },
         '',
         targetUrl
       );
-      setTimeout(() => (this.isNavigatingInternally = false), 50);
     }
   }
 
@@ -182,6 +200,8 @@ export class NavigationService {
     if (typeof window !== 'undefined') {
       const currentHash = window.location.hash;
       if (currentHash.includes(active) && this.appHistoryDepth > 0) {
+        this.unlockInternalNav();
+        this.currentOverlay.set(null);
         window.history.back();
         return;
       }

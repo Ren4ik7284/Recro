@@ -110,7 +110,7 @@
             window.location.reload();
           }
         });
-        navigator.serviceWorker.register('/sw.js?v=96', { updateViaCache: 'none' }).then(function(reg) {
+        navigator.serviceWorker.register('/sw.js?v=97', { updateViaCache: 'none' }).then(function(reg) {
           reg.update();
           document.addEventListener('visibilitychange', function() {
             if (document.visibilityState === 'visible') {

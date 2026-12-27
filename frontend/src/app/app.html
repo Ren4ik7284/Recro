@@ -1,6 +1,6 @@
-<div class="app-layout" [class.mobile-redesign]="isMobileViewport()" [class.live-bg-active]="!isMobileViewport() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" [class.glass-tint-mode]="!isMobileViewport() && bgService.isGlassTinted() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" (click)="activePlaylistPickerTrackId.set(null)">
-  @if (!isMobileViewport() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
-    @defer (when !isMobileViewport() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
+<div class="app-layout" [class.mobile-redesign]="isMobileViewport()" [class.live-bg-active]="!isPhoneScreen() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" [class.glass-tint-mode]="!isPhoneScreen() && bgService.isGlassTinted() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off'" (click)="activePlaylistPickerTrackId.set(null)">
+  @if (!isPhoneScreen() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
+    @defer (when !isPhoneScreen() && bgService.applyGlobally() && bgService.activePreset() !== 'default' && bgService.activePreset() !== 'off' && !lyricsService.isLyricsOpen()) {
       <app-live-background></app-live-background>
     }
   }
@@ -3906,8 +3906,8 @@
     </div>
   }
 
-  @if (!isMobileViewport() && (timerService.isTimerModalOpen() || timerService.isFinishModalOpen())) {
-    @defer (when !isMobileViewport() && (timerService.isTimerModalOpen() || timerService.isFinishModalOpen())) {
+  @if (!isPhoneScreen() && (timerService.isTimerModalOpen() || timerService.isFinishModalOpen())) {
+    @defer (when !isPhoneScreen() && (timerService.isTimerModalOpen() || timerService.isFinishModalOpen())) {
       <app-sleep-timer-modal></app-sleep-timer-modal>
     }
   }
@@ -3930,8 +3930,8 @@
     }
   }
 
-  @if (!isMobileViewport() && bgService.isSettingsOpen()) {
-    @defer (when !isMobileViewport() && bgService.isSettingsOpen()) {
+  @if (!isPhoneScreen() && bgService.isSettingsOpen()) {
+    @defer (when !isPhoneScreen() && bgService.isSettingsOpen()) {
       <app-live-background-settings></app-live-background-settings>
     }
   }

@@ -106,6 +106,7 @@ export class App implements OnInit, OnDestroy {
   readonly isInitialLoading = signal<boolean>(true);
   readonly isInitialLoadingFading = signal<boolean>(false);
   readonly isMobileViewport = signal<boolean>(true);
+  readonly isPhoneScreen = signal<boolean>(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
 
   readonly mainScrollContainerRef = viewChild<ElementRef<HTMLElement>>('mainScrollContainer');
   readonly trackListContainerRef = viewChild<ElementRef<HTMLElement>>('trackListContainer');
@@ -179,6 +180,10 @@ export class App implements OnInit, OnDestroy {
   @HostListener('window:resize')
   onViewportResize() {
     if (typeof window === 'undefined') return;
+    const phone = window.innerWidth <= 768;
+    if (this.isPhoneScreen() !== phone) {
+      this.isPhoneScreen.set(phone);
+    }
     this.syncTrackListScrollMetrics();
   }
 
@@ -636,21 +641,6 @@ export class App implements OnInit, OnDestroy {
         this.pwaService.closeInstallModal();
       }
 
-      if (o === 'timer') {
-        if (!this.timerService.isTimerModalOpen()) {
-          this.timerService.openTimerModal(false);
-        }
-      } else {
-        this.timerService.isTimerModalOpen.set(false);
-      }
-
-
-      if (o === 'timer-finish') {
-        this.timerService.isFinishModalOpen.set(true);
-      } else {
-        this.timerService.isFinishModalOpen.set(false);
-      }
-
       // Chart overlay
       if (o !== 'chart' && this.selectedChart()) {
         this.selectedChart.set(null);
@@ -1089,7 +1079,13 @@ export class App implements OnInit, OnDestroy {
       event.preventDefault();
       this.audioService.toggleShuffle();
     } else if (event.key === 'Escape') {
-      if (this.lyricsService.isLyricsOpen()) {
+      if (this.bgService.isSettingsOpen()) {
+        this.bgService.closeSettings();
+      } else if (this.timerService.isTimerModalOpen()) {
+        this.timerService.closeTimerModal();
+      } else if (this.timerService.isFinishModalOpen()) {
+        this.timerService.closeFinishModal();
+      } else if (this.lyricsService.isLyricsOpen()) {
         this.lyricsService.closeLyrics();
       } else if (this.audioService.isVisualizerOpen()) {
         this.audioService.closeVisualizer();
@@ -1115,10 +1111,6 @@ export class App implements OnInit, OnDestroy {
         this.closePwaModal();
       } else if (this.isMobilePlaylistsOpen()) {
         this.closeMobilePlaylists();
-      } else if (this.timerService.isTimerModalOpen()) {
-        this.timerService.closeTimerModal();
-      } else if (this.timerService.isFinishModalOpen()) {
-        this.timerService.closeFinishModal();
       } else if (this.isMobilePlayerExpanded()) {
         this.collapseMobilePlayer();
       } else if (this.selectedChart()) {
@@ -2121,10 +2113,6 @@ export class App implements OnInit, OnDestroy {
         this.showToast('Ошибка при загрузке трека');
       }
     }
-  }
-
-  isPhoneScreen(): boolean {
-    return typeof window !== 'undefined' && window.innerWidth <= 768;
   }
 
   async toggleSmartMix(mood: MixMood = this.recService.currentMood()) {

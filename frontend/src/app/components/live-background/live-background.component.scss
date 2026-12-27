@@ -7,7 +7,7 @@
   pointer-events: none;
   z-index: 0;
   user-select: none;
-  background-color: #06080f;
+  background-color: #09090b;
 }
 
 .live-bg-element {
@@ -19,13 +19,9 @@
   filter: var(--bg-blur, none);
   transform: scale(1.05);
   opacity: 0;
-  transition: opacity 0.35s ease-in-out;
+  transition: opacity 0.35s ease-in-out, filter 0.2s ease;
   pointer-events: none;
   user-select: none;
-
-  &.canvas-element {
-    filter: none;
-  }
 
   &.loaded {
     opacity: 1;

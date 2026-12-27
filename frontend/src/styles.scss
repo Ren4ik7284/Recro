@@ -125,6 +125,59 @@ app-player-bar {
   display: block;
   width: 100%;
   flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+}
+
+/* Desktop unified layout: reveal animated wallpaper behind translucent chrome when enabled */
+body .app-layout.mobile-redesign:not(.live-bg-active) {
+  background: #0d0d0f !important;
+
+  app-live-background {
+    display: none !important;
+  }
+}
+
+body .app-layout.mobile-redesign.live-bg-active {
+  background: transparent !important;
+
+  app-live-background {
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .m-topbar,
+  .app-sidebar {
+    background: rgba(9, 9, 11, 0.72);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  .app-player-bar {
+    background: rgba(9, 9, 11, 0.8);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  &.glass-tint-mode {
+    .m-topbar,
+    .app-sidebar {
+      background: rgba(9, 9, 11, 0.56) !important;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-color: rgba(255, 255, 255, 0.08) !important;
+    }
+
+    .app-player-bar {
+      background: rgba(9, 9, 11, 0.64) !important;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-top-color: rgba(255, 255, 255, 0.08) !important;
+    }
+  }
 }
 
 @media (max-width: 768px) {

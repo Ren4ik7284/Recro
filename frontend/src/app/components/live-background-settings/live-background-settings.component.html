@@ -1,161 +1,337 @@
 @if (bgService.isSettingsOpen()) {
-  <div class="live-settings-backdrop" (click)="bgService.closeSettings()"></div>
-  <div class="live-settings-panel" (click)="$event.stopPropagation()">
-    <!-- Header -->
-    <div class="live-settings-header">
-      <div class="header-left">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>
-          <circle cx="8.5" cy="8.5" r="1.5"/>
-          <polyline points="21 15 16 10 5 21"/>
-        </svg>
-        <span class="live-settings-title">{{ i18n.currentLang() === 'ru' ? 'Фон и тема' : 'Background & Theme' }}</span>
-      </div>
-      <button type="button" class="btn-settings-close" (click)="bgService.closeSettings()" [title]="i18n.currentLang() === 'ru' ? 'Закрыть (Esc)' : 'Close (Esc)'">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="18" y1="6" x2="6" y2="18"/>
-          <line x1="6" y1="6" x2="18" y2="18"/>
-        </svg>
-      </button>
-    </div>
-
-    <div class="live-settings-body">
-      <!-- 1. Пресеты фона -->
-      <div class="live-settings-group">
-        <label class="group-label">{{ i18n.currentLang() === 'ru' ? 'Тип фона' : 'Background Preset' }}</label>
-        <div class="preset-pill-row">
-          @for (p of bgService.presets; track p.id) {
-            <button 
-              type="button" 
-              class="preset-pill" 
-              [class.active]="bgService.activePreset() === p.id"
-              (click)="bgService.setPreset(p.id)"
-            >
-              {{ i18n.currentLang() === 'ru' ? p.nameRu : p.nameEn }}
-            </button>
-          }
+  <div class="live-settings-backdrop" (click)="close()">
+    <div
+      class="live-settings-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="live-settings-title"
+      (click)="$event.stopPropagation()"
+    >
+      <!-- Header -->
+      <div class="live-settings-header">
+        <div class="header-left">
+          <div class="header-icon-badge" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="3" rx="3" ry="3"/>
+              <circle cx="8.5" cy="8.5" r="1.5"/>
+              <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>
+            </svg>
+          </div>
+          <div class="header-copy">
+            <h2 id="live-settings-title" class="live-settings-title">
+              {{ i18n.currentLang() === 'ru' ? 'Фон и оформление' : 'Background & Appearance' }}
+            </h2>
+            <p class="live-settings-subtitle">
+              {{ i18n.currentLang() === 'ru' ? 'Живые обои, затемнение и стиль интерфейса' : 'Live backdrops, dimming, and surface style' }}
+            </p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <kbd class="kbd-hint font-mono">ESC</kbd>
+          <button
+            type="button"
+            class="btn-settings-close"
+            (click)="close()"
+            [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Закрыть настройки фона' : 'Close background settings'"
+            [title]="i18n.currentLang() === 'ru' ? 'Закрыть (Esc)' : 'Close (Esc)'"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
         </div>
       </div>
 
-      <!-- 2. Загрузка локального файла -->
-      <div class="live-settings-group">
-        <label class="group-label">{{ i18n.currentLang() === 'ru' ? 'Свой файл (GIF / Видео / Фото)' : 'Custom File (GIF / Video / Photo)' }}</label>
-        <div 
-          class="upload-drop-zone"
-          (dragover)="onDragOver($event)"
-          (drop)="onDropFile($event)"
-          (click)="fileInput.click()"
-        >
-          <input 
-            #fileInput 
-            type="file" 
-            accept="image/gif,image/webp,video/mp4,video/webm,image/png,image/jpeg" 
-            style="display: none" 
-            (change)="onFileSelected($event)"
-          />
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="17 8 12 3 7 8"/>
-            <line x1="12" y1="3" x2="12" y2="15"/>
-          </svg>
-          <div class="upload-zone-text">
-            @if (bgService.customMediaName(); as name) {
-              <span class="active-file-name">{{ name }}</span>
-            } @else {
-              <span>{{ i18n.currentLang() === 'ru' ? 'Выберите GIF или MP4 видео' : 'Choose GIF or MP4 video' }}</span>
+      <div class="live-settings-body">
+        <!-- Live Preview Stage -->
+        <div class="preview-stage" aria-hidden="true">
+          <div
+            class="preview-surface"
+            [attr.data-preset]="bgService.activePreset()"
+            [style.filter]="bgService.blurLevel() > 0 ? 'blur(' + (bgService.blurLevel() * 0.45) + 'px)' : 'none'"
+          >
+            @if (bgService.activePreset() === 'custom' && bgService.customMediaUrl(); as mediaUrl) {
+              @if (bgService.customMediaType() === 'video') {
+                <video [src]="mediaUrl" muted loop autoplay playsinline class="preview-media"></video>
+              } @else {
+                <img [src]="mediaUrl" alt="" class="preview-media" />
+              }
+            } @else if (bgService.activePreset() === 'default') {
+              <div class="preview-vinyl"></div>
+            } @else if (bgService.activePreset() === 'grid') {
+              <div class="preview-grid-lines"></div>
+            } @else if (bgService.activePreset() === 'waves') {
+              <div class="preview-wave w1"></div>
+              <div class="preview-wave w2"></div>
+              <div class="preview-wave w3"></div>
+            } @else if (bgService.activePreset() === 'rain') {
+              <div class="preview-rain-layer"></div>
             }
-            <span class="upload-hint">{{ i18n.currentLang() === 'ru' ? 'Сохраняется локально в плеере' : 'Stored locally in IndexedDB' }}</span>
           </div>
-          @if (bgService.customMediaUrl() && bgService.activePreset() === 'custom') {
-            <button 
-              type="button" 
-              class="btn-remove-custom" 
-              (click)="bgService.removeCustomFile(); $event.stopPropagation()"
-              [title]="i18n.currentLang() === 'ru' ? 'Сбросить' : 'Reset'"
+          <div class="preview-dimmer" [style.opacity]="bgService.dimmerLevel() / 100"></div>
+
+          <div class="preview-chrome">
+            <div class="preview-top-row">
+              <span class="preview-status-pill">
+                <span class="status-dot" [class.live]="bgService.activePreset() !== 'off'"></span>
+                {{ activePresetLabel() }}
+              </span>
+              <span class="preview-scope-pill font-mono">
+                @if (bgService.activePreset() === 'off') {
+                  {{ i18n.currentLang() === 'ru' ? 'ВЫКЛ' : 'OFF' }}
+                } @else if (isGlobalPreview()) {
+                  {{ i18n.currentLang() === 'ru' ? 'ВЕСЬ ПЛЕЕР' : 'GLOBAL' }}
+                } @else {
+                  {{ i18n.currentLang() === 'ru' ? 'ТЕКСТ ПЕСНИ' : 'LYRICS ONLY' }}
+                }
+              </span>
+            </div>
+            <div class="preview-bottom-row">
+              <div class="preview-mini-bars">
+                <span></span><span></span><span></span>
+              </div>
+              <span class="preview-metrics font-mono">
+                {{ bgService.dimmerLevel() }}% · {{ bgService.blurLevel() }}px
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1. Presets -->
+        <section class="live-settings-group">
+          <div class="group-header-row">
+            <span class="group-label">{{ i18n.currentLang() === 'ru' ? 'Стиль фона' : 'Background Preset' }}</span>
+            <span class="group-note">
+              {{ i18n.currentLang() === 'ru' ? 'Обложка отображается в окне текста' : 'Cover applies inside lyrics view' }}
+            </span>
+          </div>
+          <div class="preset-grid" role="radiogroup" [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Тип фона' : 'Background preset'">
+            @for (p of bgService.presets; track p.id) {
+              <button
+                type="button"
+                class="preset-card"
+                role="radio"
+                [attr.aria-checked]="bgService.activePreset() === p.id"
+                [class.active]="bgService.activePreset() === p.id"
+                (click)="bgService.setPreset(p.id)"
+              >
+                <span class="preset-swatch" [attr.data-preset]="p.id" aria-hidden="true">
+                  @if (p.id === 'custom' && bgService.customMediaUrl() && bgService.customMediaType() !== 'video') {
+                    <img [src]="bgService.customMediaUrl()" alt="" class="swatch-img" />
+                  } @else if (p.id === 'off') {
+                    <span class="swatch-off-slash"></span>
+                  } @else if (p.id === 'default') {
+                    <span class="swatch-disc"></span>
+                  } @else if (p.id === 'grid') {
+                    <span class="swatch-grid"></span>
+                  } @else if (p.id === 'waves') {
+                    <span class="swatch-waves"></span>
+                  } @else if (p.id === 'rain') {
+                    <span class="swatch-rain"></span>
+                  } @else if (p.id === 'custom') {
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M12 5v14M5 12h14"/>
+                    </svg>
+                  }
+                  <span class="preset-check" aria-hidden="true">
+                    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                  </span>
+                </span>
+                <span class="preset-name">{{ i18n.currentLang() === 'ru' ? p.nameRu : p.nameEn }}</span>
+              </button>
+            }
+          </div>
+        </section>
+
+        <!-- 2. Custom Media Upload -->
+        <section class="live-settings-group">
+          <span class="group-label">{{ i18n.currentLang() === 'ru' ? 'Свой файл' : 'Custom Media' }}</span>
+          <div
+            class="upload-drop-zone"
+            role="button"
+            tabindex="0"
+            [class.dragging]="isDraggingOver()"
+            [class.has-file]="bgService.customMediaUrl()"
+            (dragover)="onDragOver($event)"
+            (dragleave)="onDragLeave($event)"
+            (drop)="onDropFile($event)"
+            (click)="fileInput.click()"
+            (keydown.enter)="fileInput.click()"
+            (keydown.space)="$event.preventDefault(); fileInput.click()"
+          >
+            <input
+              #fileInput
+              type="file"
+              accept="image/gif,image/webp,video/mp4,video/webm,image/png,image/jpeg"
+              style="display: none"
+              (change)="onFileSelected($event)"
+            />
+            <div class="upload-icon-box" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <div class="upload-zone-text">
+              @if (bgService.customMediaName(); as name) {
+                <div class="file-title-row">
+                  <span class="active-file-name">{{ name }}</span>
+                  <span class="media-type-chip font-mono">{{ customMediaBadge() }}</span>
+                </div>
+              } @else {
+                <span class="upload-primary">
+                  {{ i18n.currentLang() === 'ru' ? 'Перетащите файл или нажмите для выбора' : 'Drop a file here or click to browse' }}
+                </span>
+              }
+              <span class="upload-hint">
+                {{ i18n.currentLang() === 'ru' ? 'MP4, WebM, GIF, PNG, JPEG · хранится локально' : 'MP4, WebM, GIF, PNG, JPEG · stored locally' }}
+              </span>
+            </div>
+            @if (bgService.customMediaUrl() && bgService.activePreset() === 'custom') {
+              <button
+                type="button"
+                class="btn-remove-custom"
+                (click)="bgService.removeCustomFile(); $event.stopPropagation()"
+                [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Удалить свой файл' : 'Remove custom file'"
+                [title]="i18n.currentLang() === 'ru' ? 'Удалить' : 'Remove'"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18"/>
+                  <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            }
+          </div>
+        </section>
+
+        <!-- 3. Display & Effects (Grouped List) -->
+        <section class="live-settings-group">
+          <span class="group-label">{{ i18n.currentLang() === 'ru' ? 'Отображение и эффекты' : 'Display & Effects' }}</span>
+          <div class="switches-card">
+            <div
+              class="switch-row"
+              role="switch"
+              [attr.aria-checked]="bgService.applyGlobally()"
+              tabindex="0"
+              (click)="bgService.toggleApplyGlobally()"
+              (keydown.enter)="bgService.toggleApplyGlobally()"
+              (keydown.space)="$event.preventDefault(); bgService.toggleApplyGlobally()"
             >
-              ✕
-            </button>
-          }
-        </div>
+              <div class="switch-label-col">
+                <span class="switch-title">{{ i18n.t('lyrics.settings.globalBg') }}</span>
+                <span class="switch-sub">{{ i18n.currentLang() === 'ru' ? 'Показывать выбранный фон во всех разделах плеера' : 'Display selected backdrop across all app views' }}</span>
+              </div>
+              <span class="switch-toggle" [class.on]="bgService.applyGlobally()" aria-hidden="true">
+                <span class="switch-knob"></span>
+              </span>
+            </div>
+
+            <div
+              class="switch-row"
+              role="switch"
+              [attr.aria-checked]="bgService.isGlassTinted()"
+              tabindex="0"
+              (click)="bgService.toggleGlassTint()"
+              (keydown.enter)="bgService.toggleGlassTint()"
+              (keydown.space)="$event.preventDefault(); bgService.toggleGlassTint()"
+            >
+              <div class="switch-label-col">
+                <span class="switch-title">{{ i18n.currentLang() === 'ru' ? 'Матовое стекло' : 'Frosted Glass' }}</span>
+                <span class="switch-sub">{{ i18n.currentLang() === 'ru' ? 'Полупрозрачные панели и мягкое размытие поверх фона' : 'Translucent panels and soft blur over the backdrop' }}</span>
+              </div>
+              <span class="switch-toggle" [class.on]="bgService.isGlassTinted()" aria-hidden="true">
+                <span class="switch-knob"></span>
+              </span>
+            </div>
+
+            <div
+              class="switch-row"
+              role="switch"
+              [attr.aria-checked]="bgService.syncThemeWithBg()"
+              tabindex="0"
+              (click)="bgService.toggleSyncTheme()"
+              (keydown.enter)="bgService.toggleSyncTheme()"
+              (keydown.space)="$event.preventDefault(); bgService.toggleSyncTheme()"
+            >
+              <div class="switch-label-col">
+                <span class="switch-title">{{ i18n.t('lyrics.settings.syncTheme') }}</span>
+                <span class="switch-sub">{{ i18n.currentLang() === 'ru' ? 'Подстраивать акцентные цвета под кадр из видео или GIF' : 'Extract accent palette automatically from media' }}</span>
+              </div>
+              <span class="switch-toggle" [class.on]="bgService.syncThemeWithBg()" aria-hidden="true">
+                <span class="switch-knob"></span>
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Intensity Sliders -->
+        <section class="live-settings-group">
+          <span class="group-label">{{ i18n.currentLang() === 'ru' ? 'Интенсивность' : 'Intensity' }}</span>
+          <div class="intensity-grid">
+            <div class="intensity-card">
+              <div class="intensity-head">
+                <label for="bg-dimmer-slider" class="intensity-label">{{ i18n.t('lyrics.settings.dimmer') }}</label>
+                <span class="intensity-val font-mono">{{ bgService.dimmerLevel() }}%</span>
+              </div>
+              <input
+                id="bg-dimmer-slider"
+                type="range"
+                min="0"
+                max="85"
+                step="5"
+                class="studio-range"
+                [value]="bgService.dimmerLevel()"
+                [style.--fill]="dimmerFillPercent() + '%'"
+                (input)="onDimmerInput($any($event.target).value)"
+              />
+              <div class="quick-chips font-mono">
+                <button type="button" [class.active]="bgService.dimmerLevel() === 25" (click)="bgService.setDimmer(25)">25%</button>
+                <button type="button" [class.active]="bgService.dimmerLevel() === 45" (click)="bgService.setDimmer(45)">45%</button>
+                <button type="button" [class.active]="bgService.dimmerLevel() === 70" (click)="bgService.setDimmer(70)">70%</button>
+              </div>
+            </div>
+
+            <div class="intensity-card">
+              <div class="intensity-head">
+                <label for="bg-blur-slider" class="intensity-label">{{ i18n.t('lyrics.settings.blur') }}</label>
+                <span class="intensity-val font-mono">{{ bgService.blurLevel() }}px</span>
+              </div>
+              <input
+                id="bg-blur-slider"
+                type="range"
+                min="0"
+                max="24"
+                step="2"
+                class="studio-range"
+                [value]="bgService.blurLevel()"
+                [style.--fill]="blurFillPercent() + '%'"
+                (input)="onBlurInput($any($event.target).value)"
+              />
+              <div class="quick-chips font-mono">
+                <button type="button" [class.active]="bgService.blurLevel() === 0" (click)="bgService.setBlur(0)">0px</button>
+                <button type="button" [class.active]="bgService.blurLevel() === 8" (click)="bgService.setBlur(8)">8px</button>
+                <button type="button" [class.active]="bgService.blurLevel() === 16" (click)="bgService.setBlur(16)">16px</button>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <!-- 4. Переключатели (Switch Toggles вместо галочек) -->
-      <div class="live-settings-group">
-        <label class="group-label">{{ i18n.currentLang() === 'ru' ? 'Эффекты и отображение' : 'Effects & Display' }}</label>
-        
-        <!-- Тонированное стекло -->
-        <div class="switch-row" role="switch" [attr.aria-checked]="bgService.isGlassTinted()" tabindex="0" (click)="bgService.toggleGlassTint()" (keydown.enter)="bgService.toggleGlassTint()" (keydown.space)="$event.preventDefault(); bgService.toggleGlassTint()">
-          <div class="switch-label-col">
-            <span class="switch-title">{{ i18n.currentLang() === 'ru' ? 'Тонированное стекло (Frosted Glass)' : 'Frosted Glass Tint' }}</span>
-            <span class="switch-sub">{{ i18n.currentLang() === 'ru' ? 'Мягкая полупрозрачность всего плеера с размытием' : 'Soft glass tinting across the player' }}</span>
-          </div>
-          <span 
-            class="switch-toggle" 
-            [class.on]="bgService.isGlassTinted()"
-            aria-hidden="true"
-          >
-            <span class="switch-knob"></span>
-          </span>
-        </div>
-
-        <!-- Фон во всем приложении -->
-        <div class="switch-row" role="switch" [attr.aria-checked]="bgService.applyGlobally()" tabindex="0" (click)="bgService.toggleApplyGlobally()" (keydown.enter)="bgService.toggleApplyGlobally()" (keydown.space)="$event.preventDefault(); bgService.toggleApplyGlobally()">
-          <div class="switch-label-col">
-            <span class="switch-title">{{ i18n.t('lyrics.settings.globalBg') }}</span>
-            <span class="switch-sub">{{ i18n.currentLang() === 'ru' ? 'Отображать фон во всех разделах плеера' : 'Show background across all views' }}</span>
-          </div>
-          <span 
-            class="switch-toggle" 
-            [class.on]="bgService.applyGlobally()"
-            aria-hidden="true"
-          >
-            <span class="switch-knob"></span>
-          </span>
-        </div>
-
-        <!-- Адаптация темы под фон -->
-        <div class="switch-row" role="switch" [attr.aria-checked]="bgService.syncThemeWithBg()" tabindex="0" (click)="bgService.toggleSyncTheme()" (keydown.enter)="bgService.toggleSyncTheme()" (keydown.space)="$event.preventDefault(); bgService.toggleSyncTheme()">
-          <div class="switch-label-col">
-            <span class="switch-title">{{ i18n.t('lyrics.settings.syncTheme') }}</span>
-            <span class="switch-sub">{{ i18n.currentLang() === 'ru' ? 'Автоматическая палитра цветов из видео/GIF' : 'Dynamic palette adaptation from media' }}</span>
-          </div>
-          <span 
-            class="switch-toggle" 
-            [class.on]="bgService.syncThemeWithBg()"
-            aria-hidden="true"
-          >
-            <span class="switch-knob"></span>
-          </span>
-        </div>
-      </div>
-
-      <!-- 5. Затемнение и Размытие -->
-      <div class="live-settings-group">
-        <label class="group-label">{{ i18n.currentLang() === 'ru' ? 'Интенсивность' : 'Intensity' }}</label>
-        
-        <div class="slider-row">
-          <span class="slider-label">{{ i18n.t('lyrics.settings.dimmer') }} ({{ bgService.dimmerLevel() }}%)</span>
-          <div class="pill-options">
-            <button type="button" [class.active]="bgService.dimmerLevel() === 25" (click)="bgService.setDimmer(25)">25%</button>
-            <button type="button" [class.active]="bgService.dimmerLevel() === 45" (click)="bgService.setDimmer(45)">45%</button>
-            <button type="button" [class.active]="bgService.dimmerLevel() === 70" (click)="bgService.setDimmer(70)">70%</button>
-          </div>
-        </div>
-
-        <div class="slider-row">
-          <span class="slider-label">{{ i18n.t('lyrics.settings.blur') }} ({{ bgService.blurLevel() }}px)</span>
-          <div class="pill-options">
-            <button type="button" [class.active]="bgService.blurLevel() === 0" (click)="bgService.setBlur(0)">0px</button>
-            <button type="button" [class.active]="bgService.blurLevel() === 8" (click)="bgService.setBlur(8)">8px</button>
-            <button type="button" [class.active]="bgService.blurLevel() === 16" (click)="bgService.setBlur(16)">16px</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Footer Reset -->
+      <!-- Footer -->
       <div class="live-settings-footer">
         <button type="button" class="btn-reset-settings" (click)="bgService.resetAllSettings()">
-          {{ i18n.t('lyrics.settings.reset') }}
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+          </svg>
+          <span>{{ i18n.t('lyrics.settings.reset') }}</span>
+        </button>
+        <button type="button" class="btn-done-settings" (click)="close()">
+          {{ i18n.currentLang() === 'ru' ? 'Готово' : 'Done' }}
         </button>
       </div>
     </div>
