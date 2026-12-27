@@ -3148,15 +3148,19 @@
             <h3 class="modal-title">
               @if (authModalTab() === 'login') {
                 {{ i18n.currentLang() === 'ru' ? 'Вход в аккаунт' : 'Account Sign In' }}
-              } @else {
+              } @else if (authModalTab() === 'register') {
                 {{ i18n.currentLang() === 'ru' ? 'Регистрация в Recro' : 'Register for Recro' }}
+              } @else {
+                {{ i18n.currentLang() === 'ru' ? 'Подтверждение почты' : 'Verify Email' }}
               }
             </h3>
             <p class="modal-subtitle">
               @if (authModalTab() === 'login') {
                 {{ i18n.currentLang() === 'ru' ? 'Вход по логину' : 'Sign in with username' }}
-              } @else {
+              } @else if (authModalTab() === 'register') {
                 {{ i18n.currentLang() === 'ru' ? 'Создание нового профиля в Recro' : 'Create a new Recro profile' }}
+              } @else {
+                {{ i18n.currentLang() === 'ru' ? 'Введите 6-значный код из письма' : 'Enter the 6-digit code from your email' }}
               }
             </p>
           </div>
@@ -3168,27 +3172,29 @@
           </button>
         </div>
 
-        <div class="modal-nav-tabs auth-nav-tabs">
-          <button 
-            type="button"
-            class="modal-tab-btn" 
-            [class.active]="authModalTab() === 'login'"
-            (click)="authModalTab.set('login'); authService.authError.set(null)"
-          >
-            {{ i18n.currentLang() === 'ru' ? 'Вход' : 'Sign In' }}
-          </button>
-          <button 
-            type="button"
-            class="modal-tab-btn" 
-            [class.active]="authModalTab() === 'register'"
-            (click)="authModalTab.set('register'); authService.authError.set(null)"
-          >
-            {{ i18n.currentLang() === 'ru' ? 'Регистрация' : 'Register' }}
-          </button>
-        </div>
+        @if (authModalTab() !== 'verify') {
+          <div class="modal-nav-tabs auth-nav-tabs">
+            <button 
+              type="button"
+              class="modal-tab-btn" 
+              [class.active]="authModalTab() === 'login'"
+              (click)="authModalTab.set('login'); authService.authError.set(null)"
+            >
+              {{ i18n.currentLang() === 'ru' ? 'Вход' : 'Sign In' }}
+            </button>
+            <button 
+              type="button"
+              class="modal-tab-btn" 
+              [class.active]="authModalTab() === 'register'"
+              (click)="authModalTab.set('register'); authService.authError.set(null)"
+            >
+              {{ i18n.currentLang() === 'ru' ? 'Регистрация' : 'Register' }}
+            </button>
+          </div>
+        }
 
         <div class="modal-body auth-modal-body">
-          @if (authModalReason(); as reason) {
+          @if (authModalTab() !== 'verify' && authModalReason(); as reason) {
             <div class="auth-reason-card">
               <div class="reason-icon-bubble">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -3272,7 +3278,7 @@
                 </button>
               </div>
             </div>
-          } @else {
+          } @else if (authModalTab() === 'register') {
             <div class="input-field">
               <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Имя пользователя (Логин)' : 'Username (Login)' }}</label>
               <input 
@@ -3305,7 +3311,7 @@
                 spellcheck="false"
                 class="form-text-input"
               />
-              <span class="field-hint">{{ i18n.currentLang() === 'ru' ? 'Для входа по почте (не подтверждается автоматически)' : 'Allows email sign-in (not auto-verified)' }}</span>
+              <span class="field-hint">{{ i18n.currentLang() === 'ru' ? 'На эту почту придёт 6-значный код подтверждения' : 'A 6-digit verification code will be sent to this email' }}</span>
             </div>
 
             <div class="input-field">
@@ -3344,48 +3350,132 @@
               </div>
               <span class="field-hint">{{ i18n.currentLang() === 'ru' ? 'Пароль для безопасного входа в аккаунт' : 'Password for secure account access' }}</span>
             </div>
+          } @else if (authModalTab() === 'verify') {
+            <div class="verify-step-card">
+              <div class="verify-icon-wrap">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect width="20" height="16" x="2" y="4" rx="2"/>
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                </svg>
+              </div>
+              <div class="verify-info">
+                <span class="verify-sent-title">
+                  @if (isAuthVerifyBusy() && authVerifyCooldown() === 0 && !authVerifyNotice()) {
+                    {{ i18n.currentLang() === 'ru' ? 'Отправляем код...' : 'Sending code...' }}
+                  } @else {
+                    {{ i18n.currentLang() === 'ru' ? 'Код подтверждения' : 'Verification code' }}
+                  }
+                </span>
+                <span class="verify-email-label font-mono">{{ authVerifyEmail() }}</span>
+              </div>
+            </div>
+
+            <div class="input-field">
+              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Код из письма (6 цифр)' : 'Code from email (6 digits)' }}</label>
+              <input
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                placeholder="000000"
+                [ngModel]="authVerifyCode()"
+                (ngModelChange)="onAuthVerifyCodeChange($event)"
+                (keyup.enter)="submitVerifyCode()"
+                class="form-text-input verify-code-input font-mono"
+                autofocus
+              />
+              <span class="field-hint">
+                @if (authVerifyNotice(); as notice) {
+                  {{ notice }}
+                } @else {
+                  {{ i18n.currentLang() === 'ru' ? 'Проверьте «Входящие» и папку «Спам». Код действует 10 минут.' : 'Check Inbox and Spam. Code expires in 10 minutes.' }}
+                }
+              </span>
+            </div>
+
+            <div class="verify-resend-row">
+              <button
+                type="button"
+                class="btn-text-sm font-mono"
+                [disabled]="isAuthVerifyBusy() || authVerifyCooldown() > 0"
+                (click)="resendAuthVerifyCode()"
+              >
+                @if (authVerifyCooldown() > 0) {
+                  {{ i18n.currentLang() === 'ru' ? 'Повтор через ' + authVerifyCooldown() + 'с' : 'Resend in ' + authVerifyCooldown() + 's' }}
+                } @else {
+                  {{ i18n.currentLang() === 'ru' ? 'Отправить код ещё раз' : 'Resend code' }}
+                }
+              </button>
+              <button
+                type="button"
+                class="btn-text-sm font-mono"
+                (click)="skipVerifyEmail()"
+              >
+                {{ i18n.currentLang() === 'ru' ? 'Позже' : 'Later' }}
+              </button>
+            </div>
           }
 
-          <div class="auth-divider">
-            <span class="auth-divider-line"></span>
-            <span class="auth-divider-text font-mono">{{ i18n.currentLang() === 'ru' ? 'или' : 'or' }}</span>
-            <span class="auth-divider-line"></span>
-          </div>
+          @if (authModalTab() !== 'verify') {
+            <div class="auth-divider">
+              <span class="auth-divider-line"></span>
+              <span class="auth-divider-text font-mono">{{ i18n.currentLang() === 'ru' ? 'или' : 'or' }}</span>
+              <span class="auth-divider-line"></span>
+            </div>
 
-          <div class="google-auth-section">
-            <div id="google-btn-slot" class="google-btn-wrapper"></div>
-          </div>
+            <div class="google-auth-section">
+              <div id="google-btn-slot" class="google-btn-wrapper"></div>
+            </div>
+          }
         </div>
 
         <div class="modal-footer auth-modal-footer">
-          <button type="button" class="btn-cancel" (click)="closeAuthModal()">{{ i18n.t('common.cancel') }}</button>
-          
-          @if (authModalTab() === 'login') {
-            <button 
-              type="button" 
-              class="btn-confirm-action" 
-              [disabled]="!authUsernameInput().trim() || !authPasswordInput() || authService.isAuthLoading()"
-              (click)="submitAuth()"
+          @if (authModalTab() === 'verify') {
+            <button type="button" class="btn-cancel" (click)="skipVerifyEmail()">
+              {{ i18n.currentLang() === 'ru' ? 'Позже' : 'Later' }}
+            </button>
+            <button
+              type="button"
+              class="btn-confirm-action"
+              [disabled]="authVerifyCode().length !== 6 || isAuthVerifyBusy()"
+              (click)="submitVerifyCode()"
             >
-              @if (authService.isAuthLoading()) {
-                <span>{{ i18n.currentLang() === 'ru' ? 'Вход...' : 'Signing in...' }}</span>
+              @if (isAuthVerifyBusy()) {
+                <span>{{ i18n.currentLang() === 'ru' ? 'Проверка...' : 'Verifying...' }}</span>
               } @else {
-                <span>{{ i18n.currentLang() === 'ru' ? 'Войти' : 'Sign In' }}</span>
+                <span>{{ i18n.currentLang() === 'ru' ? 'Подтвердить' : 'Verify' }}</span>
               }
             </button>
           } @else {
-            <button 
-              type="button" 
-              class="btn-confirm-action" 
-              [disabled]="!authUsernameInput().trim() || !authPasswordInput() || authService.isAuthLoading()"
-              (click)="submitAuth()"
-            >
-              @if (authService.isAuthLoading()) {
-                <span>{{ i18n.currentLang() === 'ru' ? 'Регистрация...' : 'Registering...' }}</span>
-              } @else {
-                <span>{{ i18n.currentLang() === 'ru' ? 'Зарегистрироваться' : 'Register' }}</span>
-              }
-            </button>
+            <button type="button" class="btn-cancel" (click)="closeAuthModal()">{{ i18n.t('common.cancel') }}</button>
+            
+            @if (authModalTab() === 'login') {
+              <button 
+                type="button" 
+                class="btn-confirm-action" 
+                [disabled]="!authUsernameInput().trim() || !authPasswordInput() || authService.isAuthLoading()"
+                (click)="submitAuth()"
+              >
+                @if (authService.isAuthLoading()) {
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Вход...' : 'Signing in...' }}</span>
+                } @else {
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Войти' : 'Sign In' }}</span>
+                }
+              </button>
+            } @else {
+              <button 
+                type="button" 
+                class="btn-confirm-action" 
+                [disabled]="!authUsernameInput().trim() || !authPasswordInput() || authService.isAuthLoading()"
+                (click)="submitAuth()"
+              >
+                @if (authService.isAuthLoading()) {
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Регистрация...' : 'Registering...' }}</span>
+                } @else {
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Зарегистрироваться' : 'Register' }}</span>
+                }
+              </button>
+            }
           }
         </div>
       </div>

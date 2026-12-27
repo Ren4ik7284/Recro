@@ -246,10 +246,16 @@ export class App implements OnInit, OnDestroy {
   readonly isMixSettingsModalOpen = signal<boolean>(false);
 
   readonly isAuthModalOpen = signal<boolean>(false);
-  readonly authModalTab = signal<'login' | 'register'>('login');
+  readonly authModalTab = signal<'login' | 'register' | 'verify'>('login');
   readonly authUsernameInput = signal<string>('');
   readonly authEmailInput = signal<string>('');
   readonly authPasswordInput = signal<string>('');
+  readonly authVerifyEmail = signal<string>('');
+  readonly authVerifyCode = signal<string>('');
+  readonly authVerifyCooldown = signal<number>(0);
+  readonly isAuthVerifyBusy = signal<boolean>(false);
+  readonly authVerifyNotice = signal<string | null>(null);
+  private authVerifyTimer: ReturnType<typeof setInterval> | null = null;
   readonly showPassword = signal<boolean>(false);
   readonly authModalReason = signal<string | null>(null);
   readonly isGuestBannerDismissed = signal<boolean>(
@@ -1165,11 +1171,16 @@ export class App implements OnInit, OnDestroy {
   }
 
   openAuthModal(tab: 'login' | 'register' = 'login', reason?: string, pushHistory = true) {
+    this.stopAuthVerifyCooldown();
     this.authModalTab.set(tab);
     this.authModalReason.set(reason || null);
     this.authUsernameInput.set('');
     this.authEmailInput.set('');
     this.authPasswordInput.set('');
+    this.authVerifyEmail.set('');
+    this.authVerifyCode.set('');
+    this.authVerifyNotice.set(null);
+    this.isAuthVerifyBusy.set(false);
     this.authService.authError.set(null);
     this.isAuthModalOpen.set(true);
     if (pushHistory) {
@@ -1180,8 +1191,12 @@ export class App implements OnInit, OnDestroy {
   }
 
   closeAuthModal() {
+    this.stopAuthVerifyCooldown();
     this.authPasswordInput.set('');
     this.authEmailInput.set('');
+    this.authVerifyCode.set('');
+    this.authVerifyNotice.set(null);
+    this.isAuthVerifyBusy.set(false);
     this.isAuthModalOpen.set(false);
     this.navService.closeOverlay('auth');
   }
@@ -1320,12 +1335,154 @@ export class App implements OnInit, OnDestroy {
       const ok = await this.authService.register(backendUrl, username, pass, email || undefined);
       this.authPasswordInput.set('');
       if (ok) {
-        this.closeAuthModal();
-        this.showToast(`Регистрация успешна! Добро пожаловать, ${username}!`);
         this.audioService.resetSessionAudio();
-        await this.libraryService.onUserLoggedIn();
+        const loginSyncPromise = this.libraryService.onUserLoggedIn();
+
+        if (email) {
+          const cleanEmail = email.toLowerCase();
+          this.authModalReason.set(null);
+          this.authService.authError.set(null);
+          this.authVerifyEmail.set(cleanEmail);
+          this.authVerifyCode.set('');
+          this.authVerifyNotice.set(null);
+          this.authModalTab.set('verify');
+          this.isAuthVerifyBusy.set(true);
+          this.cdr.markForCheck();
+
+          const sendRes = await this.authService.sendEmailVerificationCode(backendUrl);
+          this.isAuthVerifyBusy.set(false);
+
+          if (sendRes.ok) {
+            if (sendRes.status === 'already_verified') {
+              this.closeAuthModal();
+              this.showToast(`Регистрация успешна! Добро пожаловать, ${username}!`);
+            } else {
+              this.startAuthVerifyCooldown(sendRes.cooldown_secs ?? 60);
+              this.authVerifyNotice.set(
+                this.i18n.currentLang() === 'ru'
+                  ? 'Код отправлен. Проверьте «Входящие» и папку «Спам».'
+                  : 'Code sent. Check your Inbox and Spam folder.'
+              );
+              this.showToast(`Код подтверждения отправлен на ${cleanEmail}`);
+            }
+          } else {
+            if (sendRes.retry_after_secs) {
+              this.startAuthVerifyCooldown(sendRes.retry_after_secs);
+            }
+            this.authService.authError.set(
+              sendRes.error || 'Не удалось отправить код подтверждения. Попробуйте ещё раз.'
+            );
+          }
+
+          await loginSyncPromise;
+          this.cdr.markForCheck();
+        } else {
+          this.closeAuthModal();
+          this.showToast(`Регистрация успешна! Добро пожаловать, ${username}!`);
+          await loginSyncPromise;
+        }
       }
+    } else if (this.authModalTab() === 'verify') {
+      await this.submitVerifyCode();
     }
+  }
+
+  private startAuthVerifyCooldown(seconds: number) {
+    this.stopAuthVerifyCooldown();
+    const initial = Math.max(1, Math.floor(seconds));
+    this.authVerifyCooldown.set(initial);
+    this.authVerifyTimer = setInterval(() => {
+      const next = this.authVerifyCooldown() - 1;
+      if (next <= 0) {
+        this.stopAuthVerifyCooldown();
+      } else {
+        this.authVerifyCooldown.set(next);
+      }
+      this.cdr.markForCheck();
+    }, 1000);
+  }
+
+  private stopAuthVerifyCooldown() {
+    if (this.authVerifyTimer) {
+      clearInterval(this.authVerifyTimer);
+      this.authVerifyTimer = null;
+    }
+    this.authVerifyCooldown.set(0);
+  }
+
+  onAuthVerifyCodeChange(raw: string) {
+    const clean = (raw || '').replace(/\D/g, '').slice(0, 6);
+    this.authVerifyCode.set(clean);
+  }
+
+  async resendAuthVerifyCode() {
+    if (this.isAuthVerifyBusy() || this.authVerifyCooldown() > 0) return;
+    this.authService.authError.set(null);
+    this.authVerifyNotice.set(null);
+    this.isAuthVerifyBusy.set(true);
+    this.cdr.markForCheck();
+
+    try {
+      const res = await this.authService.sendEmailVerificationCode(
+        this.libraryService.getBackendUrl()
+      );
+      if (res.ok) {
+        if (res.status === 'already_verified') {
+          const username = this.authService.currentUser()?.username || '';
+          this.closeAuthModal();
+          this.showToast(username ? `Почта подтверждена! Добро пожаловать, ${username}!` : 'Почта уже подтверждена');
+          return;
+        }
+        this.startAuthVerifyCooldown(res.cooldown_secs ?? 60);
+        this.authVerifyNotice.set(
+          this.i18n.currentLang() === 'ru'
+            ? 'Новый код отправлен. Проверьте «Входящие» и «Спам».'
+            : 'New code sent. Check your Inbox and Spam folder.'
+        );
+        this.showToast(`Новый код отправлен на ${this.authVerifyEmail()}`);
+      } else {
+        if (res.retry_after_secs) {
+          this.startAuthVerifyCooldown(res.retry_after_secs);
+        }
+        this.authService.authError.set(res.error || 'Не удалось отправить код повторно');
+      }
+    } finally {
+      this.isAuthVerifyBusy.set(false);
+      this.cdr.markForCheck();
+    }
+  }
+
+  async submitVerifyCode() {
+    const code = this.authVerifyCode().replace(/\D/g, '').slice(0, 6);
+    this.authService.authError.set(null);
+    if (code.length !== 6) {
+      this.authService.authError.set('Введите 6-значный код из письма');
+      return;
+    }
+
+    this.isAuthVerifyBusy.set(true);
+    this.cdr.markForCheck();
+    try {
+      const res = await this.authService.verifyEmailCode(
+        code,
+        this.libraryService.getBackendUrl()
+      );
+      if (res.ok) {
+        const username = this.authService.currentUser()?.username || 'пользователь';
+        this.closeAuthModal();
+        this.showToast(`Почта подтверждена! Добро пожаловать, ${username}!`);
+      } else {
+        this.authService.authError.set(res.error || 'Неверный код подтверждения');
+      }
+    } finally {
+      this.isAuthVerifyBusy.set(false);
+      this.cdr.markForCheck();
+    }
+  }
+
+  skipVerifyEmail() {
+    this.closeAuthModal();
+    this.showToast('Регистрация успешна! Подтвердить почту можно позже в профиле.');
   }
 
   async openWrappedModal(pushHistory = true) {
