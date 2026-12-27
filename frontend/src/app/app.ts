@@ -183,6 +183,11 @@ export class App implements OnInit, OnDestroy {
     const phone = window.innerWidth <= 768;
     if (this.isPhoneScreen() !== phone) {
       this.isPhoneScreen.set(phone);
+      if (phone) {
+        if (this.bgService.isSettingsOpen()) this.bgService.closeSettings();
+        if (this.timerService.isTimerModalOpen()) this.timerService.closeTimerModal(false);
+        if (this.timerService.isFinishModalOpen()) this.timerService.closeFinishModal(false);
+      }
     }
     this.syncTrackListScrollMetrics();
   }

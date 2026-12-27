@@ -184,12 +184,18 @@ export class LiveBackgroundService implements OnDestroy {
     this.saveStorage('recro_bg_last_action', String(this.lastUserActionTime));
   }
 
+  private isPhoneViewport(): boolean {
+    return typeof window !== 'undefined' && window.innerWidth <= 768;
+  }
+
   constructor() {
     if (typeof window !== 'undefined') {
-      if (!this.needsBackgroundLoading()) {
+      if (this.isPhoneViewport() || !this.needsBackgroundLoading()) {
         this.notifyBackgroundReady();
       }
-      this.initIndexedDbAndRestore();
+      if (!this.isPhoneViewport()) {
+        this.initIndexedDbAndRestore();
+      }
 
       // Гарантированный таймаут безопасности (2.5с), чтобы никогда не блокировать приложение
       setTimeout(() => {
@@ -264,6 +270,7 @@ export class LiveBackgroundService implements OnDestroy {
   }
 
   toggleSettings() {
+    if (this.isPhoneViewport()) return;
     this.isSettingsOpen.update((v) => !v);
     this.resolveError.set(null);
   }

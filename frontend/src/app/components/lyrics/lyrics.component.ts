@@ -36,7 +36,18 @@ export class LyricsComponent {
   readonly i18n = inject(I18nService);
   readonly bgService = inject(LiveBackgroundService);
 
+  readonly isPhoneScreen = signal<boolean>(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
+
   @ViewChild('lyricsScrollContainer') scrollContainer?: ElementRef<HTMLDivElement>;
+
+  @HostListener('window:resize')
+  onLyricsViewportResize() {
+    if (typeof window === 'undefined') return;
+    const phone = window.innerWidth <= 768;
+    if (this.isPhoneScreen() !== phone) {
+      this.isPhoneScreen.set(phone);
+    }
+  }
 
   onFileSelected(event: Event) {
     const input = event.target as HTMLInputElement;

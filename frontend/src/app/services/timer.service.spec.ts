@@ -112,4 +112,21 @@ describe('TimerService', () => {
     TestBed.flushEffects();
     expect(service.isFinishModalOpen()).toBe(false);
   });
+
+  it('should keep timer modal disabled on phone viewports', () => {
+    const prevWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    try {
+      service.openTimerModal();
+      navService.currentOverlay.set('timer');
+      TestBed.flushEffects();
+      expect(service.isTimerModalOpen()).toBe(false);
+
+      navService.currentOverlay.set('timer-finish');
+      TestBed.flushEffects();
+      expect(service.isFinishModalOpen()).toBe(false);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: prevWidth, configurable: true });
+    }
+  });
 });

@@ -116,9 +116,23 @@ export class TimerService implements OnDestroy {
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   });
 
+  private isPhoneViewport(): boolean {
+    return typeof window !== 'undefined' && window.innerWidth <= 768;
+  }
+
   constructor() {
     effect(() => {
       const overlay = this.navService.currentOverlay();
+      if (this.isPhoneViewport()) {
+        if (untracked(() => this.isTimerModalOpen())) {
+          this.isTimerModalOpen.set(false);
+        }
+        if (untracked(() => this.isFinishModalOpen())) {
+          this.isFinishModalOpen.set(false);
+        }
+        return;
+      }
+
       if (overlay === 'timer') {
         if (!untracked(() => this.isTimerModalOpen())) {
           this.isTimerModalOpen.set(true);
@@ -158,6 +172,7 @@ export class TimerService implements OnDestroy {
   }
 
   openTimerModal(pushHistory = true) {
+    if (this.isPhoneViewport()) return;
     this.isTimerModalOpen.set(true);
     if (this.previewTracks().length === 0) {
       this.generatePlaylistForTimer();
@@ -230,6 +245,7 @@ export class TimerService implements OnDestroy {
   }
 
   startTimerSession() {
+    if (this.isPhoneViewport()) return;
     const tracks = this.previewTracks();
     if (tracks.length === 0) return;
 

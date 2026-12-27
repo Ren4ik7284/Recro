@@ -105,4 +105,15 @@ describe('LiveBackgroundService', () => {
     expect(service.activePreset()).toBe('rain');
     expect(service.hasCustomWallpaper()).toBe(false);
   });
+
+  it('should not open settings modal on phone viewports', () => {
+    const prevWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+    try {
+      service.toggleSettings();
+      expect(service.isSettingsOpen()).toBe(false);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: prevWidth, configurable: true });
+    }
+  });
 });

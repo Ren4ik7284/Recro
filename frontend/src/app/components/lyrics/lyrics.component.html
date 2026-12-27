@@ -1,7 +1,7 @@
 <div class="lyrics-overlay" [class.open]="lyricsService.isLyricsOpen()">
   <!-- Dynamic blurred ambient backdrop (desktop only; monochrome clean bg on mobile) -->
   <div class="lyrics-backdrop desktop-only">
-    @if (lyricsService.isLyricsOpen() && bgService.activePreset() !== 'off') {
+    @if (!isPhoneScreen() && lyricsService.isLyricsOpen() && bgService.activePreset() !== 'off') {
       <app-live-background></app-live-background>
       @if (bgService.activePreset() === 'default') {
         @if (audioService.currentTrack(); as cur) {
