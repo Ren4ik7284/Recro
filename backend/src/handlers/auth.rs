@@ -11,12 +11,13 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::auth::{
-    authenticate_request, build_auth_cookie_header, build_logout_cookie_header, create_session,
+    authenticate_email_verify_request, authenticate_request, build_auth_cookie_header,
+    build_logout_cookie_header, create_pending_verification_token, create_session,
     delete_session, extract_token_from_headers, get_jwt_secret, hash_password,
     normalize_and_validate_email, password_hash_needs_upgrade, validate_password,
     validate_username, verify_dummy_password, verify_password, AuthConfigResponse, AuthResponse,
-    GoogleAuthRequest, LoginRequest, RegisterRequest, UpdateProfileRequest, UserInfo,
-    VerifyEmailCodeRequest,
+    EmailVerifyPrincipal, GoogleAuthRequest, LoginRequest, RegisterRequest, UpdateProfileRequest,
+    UserInfo, VerificationRequiredResponse, VerifyEmailCodeRequest,
 };
 use crate::security::get_client_ip;
 use crate::AppState;
@@ -51,6 +52,134 @@ fn auth_response_with_cookie(token: String, user: UserInfo) -> Response {
     resp
 }
 
+fn verification_required_response(
+    verification_token: String,
+    user: UserInfo,
+    send_outcome: Result<i64, (StatusCode, String, Option<i64>)>,
+) -> Response {
+    let (code_sent, cooldown_secs, retry_after_secs, email_error) = match send_outcome {
+        Ok(cooldown) => (true, Some(cooldown), None, None),
+        Err((_status, msg, retry_after)) => (false, None, retry_after, Some(msg)),
+    };
+    let mut resp = Json(VerificationRequiredResponse {
+        status: "verification_required",
+        verification_token,
+        user,
+        code_sent,
+        cooldown_secs,
+        retry_after_secs,
+        email_error,
+    })
+    .into_response();
+    resp.headers_mut().insert(
+        axum::http::header::SET_COOKIE,
+        build_logout_cookie_header(),
+    );
+    resp
+}
+
+async fn issue_verification_code_for_user(
+    state: &AppState,
+    mailer_cfg: &crate::email::MailerConfig,
+    user_id: &str,
+    username: &str,
+    email: &str,
+) -> Result<i64, (StatusCode, String, Option<i64>)> {
+    let now = chrono::Utc::now().timestamp();
+    let code = crate::email::generate_verification_code();
+    let code_hash = crate::email::hash_verification_code(user_id, email, &code, get_jwt_secret());
+    let expires_at = now + crate::email::CODE_TTL_SECS;
+
+    // Atomically claim the send slot to prevent concurrent duplicate sends and enforce cooldown.
+    let upsert_res = sqlx::query(
+        r#"
+        INSERT INTO email_verification_codes (user_id, email, code_hash, expires_at, attempts, last_sent_at, created_at)
+        VALUES (?, ?, ?, ?, 0, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            email = excluded.email,
+            code_hash = excluded.code_hash,
+            expires_at = excluded.expires_at,
+            attempts = 0,
+            last_sent_at = excluded.last_sent_at,
+            created_at = excluded.created_at
+        WHERE LOWER(email_verification_codes.email) != LOWER(excluded.email)
+           OR (excluded.last_sent_at - email_verification_codes.last_sent_at) >= ?
+        "#,
+    )
+    .bind(user_id)
+    .bind(email)
+    .bind(&code_hash)
+    .bind(expires_at)
+    .bind(now)
+    .bind(now)
+    .bind(crate::email::RESEND_COOLDOWN_SECS)
+    .execute(&state.pool)
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Ошибка сохранения кода подтверждения".to_string(),
+            None,
+        )
+    })?;
+
+    if upsert_res.rows_affected() == 0 {
+        let last_sent: Option<i64> = sqlx::query_scalar(
+            "SELECT last_sent_at FROM email_verification_codes WHERE user_id = ?",
+        )
+        .bind(user_id)
+        .fetch_optional(&state.pool)
+        .await
+        .ok()
+        .flatten();
+        let retry_after = last_sent
+            .map(|t| (crate::email::RESEND_COOLDOWN_SECS - (now - t)).max(1))
+            .unwrap_or(crate::email::RESEND_COOLDOWN_SECS);
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("Подождите {} сек. перед повторной отправкой кода", retry_after),
+            Some(retry_after),
+        ));
+    }
+
+    if let Err(err) = crate::email::send_verification_email(mailer_cfg, email, username, &code).await
+    {
+        // Roll back only our own row so a failed upstream send doesn't trap the user in cooldown.
+        let _ = sqlx::query(
+            "DELETE FROM email_verification_codes WHERE user_id = ? AND code_hash = ?",
+        )
+        .bind(user_id)
+        .bind(&code_hash)
+        .execute(&state.pool)
+        .await;
+
+        let msg = match err {
+            crate::email::EmailSendError::Unauthorized => {
+                "Почтовый сервис отклонил API-ключ".to_string()
+            }
+            crate::email::EmailSendError::InvalidResponse => {
+                "Почтовый сервис вернул некорректный ответ".to_string()
+            }
+            _ => "Не удалось отправить письмо с кодом. Попробуйте позже.".to_string(),
+        };
+        return Err((StatusCode::BAD_GATEWAY, msg, None));
+    }
+
+    Ok(crate::email::RESEND_COOLDOWN_SECS)
+}
+
+fn mailer_config_or_503() -> Result<crate::email::MailerConfig, (StatusCode, Json<Value>)> {
+    crate::email::MailerConfig::from_env().map_err(|err| {
+        let msg = match err {
+            crate::email::EmailSendError::InvalidFromAddress => {
+                "Некорректный адрес отправителя на сервере"
+            }
+            _ => "Отправка писем временно не настроена на сервере",
+        };
+        (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": msg })))
+    })
+}
+
 pub async fn logout(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -68,6 +197,17 @@ pub async fn register(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(payload): Json<RegisterRequest>,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let mailer_cfg = mailer_config_or_503()?;
+    register_impl(state, addr, headers, payload, Some(&mailer_cfg)).await
+}
+
+async fn register_impl(
+    state: AppState,
+    addr: SocketAddr,
+    headers: HeaderMap,
+    payload: RegisterRequest,
+    mailer_cfg: Option<&crate::email::MailerConfig>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
     let ip = get_client_ip(&headers, Some(addr));
 
@@ -97,13 +237,15 @@ pub async fn register(
     }
     let clean_username = payload.username.trim().to_string();
 
-    let clean_email = match payload.email.as_deref().map(str::trim) {
-        Some(raw) if !raw.is_empty() => Some(
-            normalize_and_validate_email(raw)
-                .map_err(|err| (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))))?,
-        ),
-        _ => None,
-    };
+    let raw_email = payload.email.as_deref().map(str::trim).unwrap_or("");
+    if raw_email.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Укажите email для регистрации и подтверждения аккаунта" })),
+        ));
+    }
+    let clean_email = normalize_and_validate_email(raw_email)
+        .map_err(|err| (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))))?;
 
     if let Err(err) = validate_password(&payload.password) {
         return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": err }))));
@@ -127,26 +269,24 @@ pub async fn register(
         ));
     }
 
-    if let Some(ref email) = clean_email {
-        let email_exists = sqlx::query(
-            "SELECT id FROM users WHERE email IS NOT NULL AND LOWER(email) = LOWER(?)",
+    let email_exists = sqlx::query(
+        "SELECT id FROM users WHERE email IS NOT NULL AND LOWER(email) = LOWER(?)",
+    )
+    .bind(&clean_email)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": "Ошибка базы данных" })),
         )
-        .bind(email)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(|_| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": "Ошибка базы данных" })),
-            )
-        })?;
+    })?;
 
-        if email_exists.is_some() || crate::turso::query_user_id_by_email(email).await.is_some() {
-            return Err((
-                StatusCode::CONFLICT,
-                Json(json!({ "error": "Этот email уже используется другим аккаунтом" })),
-            ));
-        }
+    if email_exists.is_some() || crate::turso::query_user_id_by_email(&clean_email).await.is_some() {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "Этот email уже используется другим аккаунтом" })),
+        ));
     }
 
     // Preserve exact password bytes (do not trim whitespace) and wipe plaintext on drop.
@@ -199,31 +339,39 @@ pub async fn register(
             crate::turso::TursoValue::text(&user_id),
             crate::turso::TursoValue::text(&clean_username),
             crate::turso::TursoValue::text(&password_hash),
-            crate::turso::TursoValue::text_opt(clean_email.clone()),
+            crate::turso::TursoValue::text(&clean_email),
             crate::turso::TursoValue::int(now),
         ],
     );
 
-    let token = create_session(&state.pool, &user_id, &clean_username).await.map_err(|_| {
+    let verification_token = create_pending_verification_token(&user_id, &clean_email).map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": "Не удалось сгенерировать токен авторизации" })),
+            Json(json!({ "error": "Не удалось создать токен подтверждения" })),
         )
     })?;
 
-    let email_verified = clean_email.as_ref().map(|_| false);
+    let send_outcome = match mailer_cfg {
+        Some(cfg) => issue_verification_code_for_user(&state, cfg, &user_id, &clean_username, &clean_email).await,
+        None => Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Отправка писем временно не настроена на сервере".to_string(),
+            None,
+        )),
+    };
 
-    Ok(auth_response_with_cookie(
-        token,
+    Ok(verification_required_response(
+        verification_token,
         UserInfo {
             id: user_id,
             username: clean_username,
-            email: clean_email,
-            email_verified,
+            email: Some(clean_email),
+            email_verified: Some(false),
             avatar_url: None,
             banner_url: None,
             profile_tags: None,
         },
+        send_outcome,
     ))
 }
 
@@ -426,6 +574,52 @@ pub async fn login(
     {
         let mut attempts = state.login_attempts.lock().unwrap_or_else(|e| e.into_inner());
         attempts.remove(&acct_ip_key);
+    }
+
+    // Block session issuance until an attached email address is verified.
+    if let Some(ref email) = user_email {
+        let normalized_email = email.trim().to_ascii_lowercase();
+        if !normalized_email.is_empty() && !user_email_verified {
+            let verification_token =
+                create_pending_verification_token(&user_id, &normalized_email).map_err(|_| {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({ "error": "Не удалось создать токен подтверждения" })),
+                    )
+                })?;
+
+            let send_outcome = match crate::email::MailerConfig::from_env() {
+                Ok(cfg) => {
+                    issue_verification_code_for_user(
+                        &state,
+                        &cfg,
+                        &user_id,
+                        &db_username,
+                        &normalized_email,
+                    )
+                    .await
+                }
+                Err(_) => Err((
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Отправка писем временно не настроена на сервере".to_string(),
+                    None,
+                )),
+            };
+
+            return Ok(verification_required_response(
+                verification_token,
+                UserInfo {
+                    id: user_id,
+                    username: db_username,
+                    email: Some(normalized_email),
+                    email_verified: Some(false),
+                    avatar_url: user_avatar,
+                    banner_url: user_banner,
+                    profile_tags: user_tags,
+                },
+                send_outcome,
+            ));
+        }
     }
 
     let token = create_session(&state.pool, &user_id, &db_username).await.map_err(|_| {
@@ -799,10 +993,13 @@ pub async fn send_email_verification_code(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
-        (code, Json(json!({ "error": msg })))
-    })?;
-    let user_id = claims.sub;
+    let principal = authenticate_email_verify_request(&state.pool, &headers)
+        .await
+        .map_err(|(code, msg)| (code, Json(json!({ "error": msg }))))?;
+    let (user_id, scoped_email) = match &principal {
+        EmailVerifyPrincipal::Pending { user_id, email } => (user_id.clone(), Some(email.clone())),
+        EmailVerifyPrincipal::Authenticated { user_id } => (user_id.clone(), None),
+    };
     let ip = get_client_ip(&headers, Some(addr));
 
     crate::security::check_rate_limit(
@@ -831,15 +1028,7 @@ pub async fn send_email_verification_code(
         )
     })?;
 
-    let mailer_cfg = crate::email::MailerConfig::from_env().map_err(|err| {
-        let msg = match err {
-            crate::email::EmailSendError::InvalidFromAddress => {
-                "Некорректный адрес отправителя на сервере"
-            }
-            _ => "Отправка писем временно не настроена на сервере",
-        };
-        (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": msg })))
-    })?;
+    let mailer_cfg = mailer_config_or_503()?;
 
     let row = sqlx::query("SELECT username, email, email_verified FROM users WHERE id = ?")
         .bind(&user_id)
@@ -876,6 +1065,15 @@ pub async fn send_email_verification_code(
         ));
     };
 
+    if let Some(ref expected_email) = scoped_email {
+        if !email.eq_ignore_ascii_case(expected_email) {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "Email изменился. Войдите заново." })),
+            ));
+        }
+    }
+
     if email_verified {
         return Ok(Json(json!({
             "status": "already_verified",
@@ -883,97 +1081,21 @@ pub async fn send_email_verification_code(
         })));
     }
 
-    let now = chrono::Utc::now().timestamp();
-    let code = crate::email::generate_verification_code();
-    let code_hash = crate::email::hash_verification_code(&user_id, &email, &code, get_jwt_secret());
-    let expires_at = now + crate::email::CODE_TTL_SECS;
-
-    // Atomically claim the send slot to prevent concurrent duplicate sends and enforce cooldown.
-    let upsert_res = sqlx::query(
-        r#"
-        INSERT INTO email_verification_codes (user_id, email, code_hash, expires_at, attempts, last_sent_at, created_at)
-        VALUES (?, ?, ?, ?, 0, ?, ?)
-        ON CONFLICT(user_id) DO UPDATE SET
-            email = excluded.email,
-            code_hash = excluded.code_hash,
-            expires_at = excluded.expires_at,
-            attempts = 0,
-            last_sent_at = excluded.last_sent_at,
-            created_at = excluded.created_at
-        WHERE LOWER(email_verification_codes.email) != LOWER(excluded.email)
-           OR (excluded.last_sent_at - email_verification_codes.last_sent_at) >= ?
-        "#,
-    )
-    .bind(&user_id)
-    .bind(&email)
-    .bind(&code_hash)
-    .bind(expires_at)
-    .bind(now)
-    .bind(now)
-    .bind(crate::email::RESEND_COOLDOWN_SECS)
-    .execute(&state.pool)
-    .await
-    .map_err(|_| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": "Ошибка сохранения кода подтверждения" })),
-        )
-    })?;
-
-    if upsert_res.rows_affected() == 0 {
-        let last_sent: Option<i64> = sqlx::query_scalar(
-            "SELECT last_sent_at FROM email_verification_codes WHERE user_id = ?",
-        )
-        .bind(&user_id)
-        .fetch_optional(&state.pool)
-        .await
-        .ok()
-        .flatten();
-        let retry_after = last_sent
-            .map(|t| (crate::email::RESEND_COOLDOWN_SECS - (now - t)).max(1))
-            .unwrap_or(crate::email::RESEND_COOLDOWN_SECS);
-        return Err((
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({
-                "error": format!("Подождите {} сек. перед повторной отправкой кода", retry_after),
-                "retry_after_secs": retry_after
-            })),
-        ));
-    }
-
-    if let Err(err) = crate::email::send_verification_email(
-        &mailer_cfg,
-        &email,
-        &username,
-        &code,
-    )
-    .await
-    {
-        // Roll back only our own row so a failed upstream send doesn't trap the user in cooldown.
-        let _ = sqlx::query("DELETE FROM email_verification_codes WHERE user_id = ? AND code_hash = ?")
-            .bind(&user_id)
-            .bind(&code_hash)
-            .execute(&state.pool)
-            .await;
-
-        let msg = match err {
-            crate::email::EmailSendError::Unauthorized => {
-                "Почтовый сервис отклонил API-ключ"
+    match issue_verification_code_for_user(&state, &mailer_cfg, &user_id, &username, &email).await {
+        Ok(cooldown_secs) => Ok(Json(json!({
+            "status": "sent",
+            "email": email,
+            "expires_in_secs": crate::email::CODE_TTL_SECS,
+            "cooldown_secs": cooldown_secs
+        }))),
+        Err((status, msg, retry_after)) => {
+            let mut body = json!({ "error": msg });
+            if let Some(secs) = retry_after {
+                body["retry_after_secs"] = json!(secs);
             }
-            crate::email::EmailSendError::InvalidResponse => {
-                "Почтовый сервис вернул некорректный ответ"
-            }
-            _ => "Не удалось отправить письмо с кодом. Попробуйте позже.",
-        };
-        return Err((StatusCode::BAD_GATEWAY, Json(json!({ "error": msg }))));
+            Err((status, Json(body)))
+        }
     }
-
-    Ok(Json(json!({
-        "status": "sent",
-        "email": email,
-        "expires_in_secs": crate::email::CODE_TTL_SECS,
-        "cooldown_secs": crate::email::RESEND_COOLDOWN_SECS
-    })))
 }
 
 pub async fn verify_email_code(
@@ -981,11 +1103,14 @@ pub async fn verify_email_code(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(payload): Json<VerifyEmailCodeRequest>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
-        (code, Json(json!({ "error": msg })))
-    })?;
-    let user_id = claims.sub;
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let principal = authenticate_email_verify_request(&state.pool, &headers)
+        .await
+        .map_err(|(code, msg)| (code, Json(json!({ "error": msg }))))?;
+    let (user_id, scoped_email, is_pending_flow) = match &principal {
+        EmailVerifyPrincipal::Pending { user_id, email } => (user_id.clone(), Some(email.clone()), true),
+        EmailVerifyPrincipal::Authenticated { user_id } => (user_id.clone(), None, false),
+    };
     let ip = get_client_ip(&headers, Some(addr));
 
     crate::security::check_rate_limit(
@@ -1055,20 +1180,51 @@ pub async fn verify_email_code(
         ));
     };
 
+    if let Some(ref expected_email) = scoped_email {
+        if !email.eq_ignore_ascii_case(expected_email) {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "Email изменился. Войдите заново." })),
+            ));
+        }
+    }
+
     if already_verified {
+        let user_info = UserInfo {
+            id: id.clone(),
+            username: username.clone(),
+            email: Some(email),
+            email_verified: Some(true),
+            avatar_url,
+            banner_url,
+            profile_tags,
+        };
+        if is_pending_flow {
+            let session_token = create_session(&state.pool, &id, &username).await.map_err(|_| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "Не удалось сгенерировать токен авторизации" })),
+                )
+            })?;
+            let mut resp = Json(json!({
+                "status": "verified",
+                "email_verified": true,
+                "token": session_token,
+                "user": user_info
+            }))
+            .into_response();
+            resp.headers_mut().insert(
+                axum::http::header::SET_COOKIE,
+                build_auth_cookie_header(&session_token, 365 * 24 * 3600),
+            );
+            return Ok(resp);
+        }
         return Ok(Json(json!({
             "status": "verified",
             "email_verified": true,
-            "user": UserInfo {
-                id,
-                username,
-                email: Some(email),
-                email_verified: Some(true),
-                avatar_url,
-                banner_url,
-                profile_tags,
-            }
-        })));
+            "user": user_info
+        }))
+        .into_response());
     }
 
     let pending = sqlx::query(
@@ -1236,19 +1392,43 @@ pub async fn verify_email_code(
 
     let _ = state.sync_channel.send(format!("{}:profile_updated", user_id));
 
+    let user_info = UserInfo {
+        id: id.clone(),
+        username: username.clone(),
+        email: Some(email),
+        email_verified: Some(true),
+        avatar_url,
+        banner_url,
+        profile_tags,
+    };
+
+    if is_pending_flow {
+        let session_token = create_session(&state.pool, &id, &username).await.map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "Не удалось сгенерировать токен авторизации" })),
+            )
+        })?;
+        let mut resp = Json(json!({
+            "status": "verified",
+            "email_verified": true,
+            "token": session_token,
+            "user": user_info
+        }))
+        .into_response();
+        resp.headers_mut().insert(
+            axum::http::header::SET_COOKIE,
+            build_auth_cookie_header(&session_token, 365 * 24 * 3600),
+        );
+        return Ok(resp);
+    }
+
     Ok(Json(json!({
         "status": "verified",
         "email_verified": true,
-        "user": UserInfo {
-            id,
-            username,
-            email: Some(email),
-            email_verified: Some(true),
-            avatar_url,
-            banner_url,
-            profile_tags,
-        }
-    })))
+        "user": user_info
+    }))
+    .into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -1673,27 +1853,68 @@ mod tests {
 
     #[tokio::test]
     async fn test_register_with_email_and_duplicate_checks() {
+        use axum::body::to_bytes;
+
         let state = make_test_state().await;
         let addr: SocketAddr = "127.0.0.1:12345".parse().unwrap();
 
-        // Register with Gmail (mixed case + outer spaces normalized)
-        let resp = register(
-            State(state.clone()),
-            ConnectInfo(addr),
+        // Missing email is rejected
+        let no_email = register_impl(
+            state.clone(),
+            addr,
             HeaderMap::new(),
-            Json(RegisterRequest {
+            RegisterRequest {
+                username: "no_mail".to_string(),
+                email: None,
+                password: "password123".to_string(),
+            },
+            None,
+        )
+        .await;
+        assert_eq!(no_email.unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        // Register with Gmail (mixed case + outer spaces normalized) returns verification_required without session
+        let resp = register_impl(
+            state.clone(),
+            addr,
+            HeaderMap::new(),
+            RegisterRequest {
                 username: "alice_1".to_string(),
                 email: Some("  Alice.Test@Gmail.COM ".to_string()),
                 password: "  secret_pass  ".to_string(),
-            }),
+            },
+            None,
         )
         .await
         .expect("registration should succeed");
         assert_eq!(resp.status(), StatusCode::OK);
+        let set_cookie = resp
+            .headers()
+            .get(axum::http::header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(set_cookie.contains("Max-Age=0"), "register must not set an active auth cookie");
+        let reg_bytes = to_bytes(resp.into_body(), 1024 * 64).await.unwrap();
+        let reg_json: Value = serde_json::from_slice(&reg_bytes).unwrap();
+        assert_eq!(reg_json["status"], "verification_required");
+        assert!(reg_json.get("token").is_none());
+        let pending_token = reg_json["verification_token"].as_str().unwrap().to_string();
+
+        // Pending token must not authenticate regular protected endpoints
+        let mut pending_headers = HeaderMap::new();
+        pending_headers.insert(AUTHORIZATION, format!("Bearer {}", pending_token).parse().unwrap());
+        assert!(authenticate_request(&state.pool, &pending_headers).await.is_err());
+
+        // No session created in user_sessions before email verification
+        let sessions_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_sessions")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions_before, 0);
 
         // Verify hash in DB is Argon2id and NOT plaintext, email is lowercased and unverified
-        let (stored_hash, stored_email, stored_verified): (String, Option<String>, i64) =
-            sqlx::query_as("SELECT password_hash, email, email_verified FROM users WHERE username = 'alice_1'")
+        let (alice_id, stored_hash, stored_email, stored_verified): (String, String, Option<String>, i64) =
+            sqlx::query_as("SELECT id, password_hash, email, email_verified FROM users WHERE username = 'alice_1'")
                 .fetch_one(&state.pool)
                 .await
                 .unwrap();
@@ -1703,29 +1924,31 @@ mod tests {
         assert_eq!(stored_verified, 0);
 
         // Duplicate email (case-insensitive) -> 409 Conflict
-        let dup = register(
-            State(state.clone()),
-            ConnectInfo(addr),
+        let dup = register_impl(
+            state.clone(),
+            addr,
             HeaderMap::new(),
-            Json(RegisterRequest {
+            RegisterRequest {
                 username: "bob_2".to_string(),
                 email: Some("ALICE.TEST@gmail.com".to_string()),
                 password: "another_password".to_string(),
-            }),
+            },
+            None,
         )
         .await;
         assert_eq!(dup.unwrap_err().0, StatusCode::CONFLICT);
 
         // Invalid email -> 400 Bad Request
-        let bad_email = register(
-            State(state.clone()),
-            ConnectInfo(addr),
+        let bad_email = register_impl(
+            state.clone(),
+            addr,
             HeaderMap::new(),
-            Json(RegisterRequest {
+            RegisterRequest {
                 username: "charlie_3".to_string(),
                 email: Some("not-an-email".to_string()),
                 password: "another_password".to_string(),
-            }),
+            },
+            None,
         )
         .await;
         assert_eq!(bad_email.unwrap_err().0, StatusCode::BAD_REQUEST);
@@ -1743,7 +1966,52 @@ mod tests {
         .await;
         assert_eq!(wrong_ws.unwrap_err().0, StatusCode::UNAUTHORIZED);
 
-        // Login with email and exact password (including spaces) succeeds
+        // Login while unverified returns verification_required and still creates zero sessions
+        let unverified_login = login(
+            State(state.clone()),
+            ConnectInfo(addr),
+            HeaderMap::new(),
+            Json(LoginRequest {
+                login: "ALICE.TEST@gmail.com".to_string(),
+                password: "  secret_pass  ".to_string(),
+            }),
+        )
+        .await
+        .unwrap();
+        let ul_bytes = to_bytes(unverified_login.into_body(), 1024 * 64).await.unwrap();
+        let ul_json: Value = serde_json::from_slice(&ul_bytes).unwrap();
+        assert_eq!(ul_json["status"], "verification_required");
+        assert!(ul_json.get("token").is_none());
+        let sessions_still_zero: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_sessions")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions_still_zero, 0);
+
+        // Completing email verification with pending token issues a real session and cookie
+        let now = chrono::Utc::now().timestamp();
+        seed_verification_code(&state, &alice_id, "alice.test@gmail.com", "135790", now + 600, 0, now).await;
+        let verified_resp = verify_email_code(
+            State(state.clone()),
+            ConnectInfo(addr),
+            pending_headers,
+            Json(VerifyEmailCodeRequest { code: "135790".to_string() }),
+        )
+        .await
+        .unwrap();
+        let verified_cookie = verified_resp
+            .headers()
+            .get(axum::http::header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(verified_cookie.contains("recro_auth_token=rs_"));
+        let v_bytes = to_bytes(verified_resp.into_body(), 1024 * 64).await.unwrap();
+        let v_json: Value = serde_json::from_slice(&v_bytes).unwrap();
+        assert_eq!(v_json["status"], "verified");
+        assert_eq!(v_json["email_verified"], true);
+        assert!(v_json["token"].as_str().unwrap().starts_with("rs_"));
+
+        // Login after verification issues a full session token
         let ok = login(
             State(state),
             ConnectInfo(addr),
@@ -1753,23 +2021,27 @@ mod tests {
                 password: "  secret_pass  ".to_string(),
             }),
         )
-        .await;
-        assert!(ok.is_ok());
+        .await
+        .unwrap();
+        let ok_bytes = to_bytes(ok.into_body(), 1024 * 64).await.unwrap();
+        let ok_json: Value = serde_json::from_slice(&ok_bytes).unwrap();
+        assert!(ok_json["token"].as_str().unwrap().starts_with("rs_"));
     }
 
     #[tokio::test]
     async fn test_login_transparently_migrates_legacy_bcrypt_to_argon2id() {
+        use axum::body::to_bytes;
+
         let state = make_test_state().await;
         let addr: SocketAddr = "127.0.0.1:22222".parse().unwrap();
         let legacy_hash = bcrypt::hash("old_password_99", 4).unwrap();
 
         sqlx::query(
-            "INSERT INTO users (id, username, password_hash, email, email_verified, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+            "INSERT INTO users (id, username, password_hash, email, email_verified, created_at) VALUES (?, ?, ?, NULL, 0, ?)",
         )
         .bind("u-legacy")
         .bind("legacy_user")
         .bind(&legacy_hash)
-        .bind("legacy@gmail.com")
         .bind(0i64)
         .execute(&state.pool)
         .await
@@ -1793,7 +2065,7 @@ mod tests {
             .unwrap();
         assert_eq!(unchanged, legacy_hash);
 
-        // Correct password logs in AND migrates hash to Argon2id
+        // Legacy username-only account (email IS NULL) logs in directly AND migrates hash to Argon2id
         let ok = login(
             State(state.clone()),
             ConnectInfo(addr),
@@ -1803,8 +2075,11 @@ mod tests {
                 password: "old_password_99".to_string(),
             }),
         )
-        .await;
-        assert!(ok.is_ok());
+        .await
+        .unwrap();
+        let ok_bytes = to_bytes(ok.into_body(), 1024 * 64).await.unwrap();
+        let ok_json: Value = serde_json::from_slice(&ok_bytes).unwrap();
+        assert!(ok_json["token"].as_str().unwrap().starts_with("rs_"));
 
         let upgraded: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = 'u-legacy'")
             .fetch_one(&state.pool)
@@ -1992,7 +2267,7 @@ mod tests {
         assert_eq!(wrong.unwrap_err().1 .0["remaining_attempts"], 4);
 
         // Correct code succeeds, marks verified, and removes pending code
-        let ok = verify_email_code(
+        let ok_resp = verify_email_code(
             State(state.clone()),
             ConnectInfo(addr),
             headers.clone(),
@@ -2000,7 +2275,9 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(ok.0["email_verified"], true);
+        let ok_bytes = axum::body::to_bytes(ok_resp.into_body(), 1024 * 64).await.unwrap();
+        let ok: Value = serde_json::from_slice(&ok_bytes).unwrap();
+        assert_eq!(ok["email_verified"], true);
 
         let verified_flag: i64 = sqlx::query_scalar("SELECT email_verified FROM users WHERE id = 'u-ev1'")
             .fetch_one(&state.pool)

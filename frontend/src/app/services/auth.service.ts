@@ -23,6 +23,19 @@ export interface AuthResponse {
   user: UserInfo;
 }
 
+export type AuthSubmitResult =
+  | { status: 'authenticated'; user: UserInfo }
+  | {
+      status: 'verification_required';
+      user: UserInfo;
+      verification_token: string;
+      code_sent: boolean;
+      cooldown_secs?: number;
+      retry_after_secs?: number;
+      email_error?: string;
+    }
+  | { status: 'error' };
+
 export interface TopTrackItem {
   track_id: string;
   title: string;
@@ -81,6 +94,7 @@ export class AuthService {
 
   readonly token = signal<string | null>(null);
   readonly currentUser = signal<UserInfo | null>(null);
+  readonly pendingVerificationToken = signal<string | null>(null);
   readonly isAuthenticated = computed(() => !!this.currentUser() && this.currentUser()?.id !== 'guest');
   readonly isAuthLoading = signal<boolean>(false);
   readonly authError = signal<string | null>(null);
@@ -120,6 +134,7 @@ export class AuthService {
   }
 
   private persistSession(token: string, user: UserInfo) {
+    this.pendingVerificationToken.set(null);
     this.token.set(token);
     this.currentUser.set(user);
     if (typeof localStorage !== 'undefined') {
@@ -132,6 +147,31 @@ export class AuthService {
     this.deleteCookie('recro_jwt_token');
     // Do not mirror large user profile JSON into cookies (4KB limit & header bloat)
     this.deleteCookie('recro_user_data');
+  }
+
+  private clearAuthTokensOnly() {
+    this.token.set(null);
+    this.currentUser.set(null);
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(this.TOKEN_STORAGE_KEY);
+        localStorage.removeItem(this.USER_STORAGE_KEY);
+      } catch {}
+    }
+    this.deleteCookie('recro_jwt_token');
+    this.deleteCookie('recro_user_data');
+  }
+
+  clearPendingVerification() {
+    this.pendingVerificationToken.set(null);
+  }
+
+  private getEmailVerifyAuthHeaders(): Record<string, string> {
+    const pending = this.pendingVerificationToken();
+    if (pending) {
+      return { Authorization: `Bearer ${pending}` };
+    }
+    return this.getAuthHeaders();
   }
 
   private restoreSession() {
@@ -295,7 +335,7 @@ export class AuthService {
     return base || this.defaultBackendUrl;
   }
 
-  async login(backendUrl: string, login: string, password: string): Promise<boolean> {
+  async login(backendUrl: string, login: string, password: string): Promise<AuthSubmitResult> {
     this.isAuthLoading.set(true);
     this.authError.set(null);
 
@@ -304,19 +344,19 @@ export class AuthService {
     if (!cleanLogin) {
       this.authError.set('Введите имя пользователя или email');
       this.isAuthLoading.set(false);
-      return false;
+      return { status: 'error' };
     }
 
     if (!password) {
       this.authError.set('Введите пароль');
       this.isAuthLoading.set(false);
-      return false;
+      return { status: 'error' };
     }
 
     if (this.hasWhitespace(cleanLogin)) {
       this.authError.set('Логин или email не должен содержать пробелы');
       this.isAuthLoading.set(false);
-      return false;
+      return { status: 'error' };
     }
 
     const base = this.getEffectiveBackendUrl(backendUrl);
@@ -330,22 +370,41 @@ export class AuthService {
       });
 
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.token || !data?.user) {
+      if (!res.ok || !data?.user) {
         this.authError.set(data?.error || 'Ошибка входа в систему');
-        return false;
+        return { status: 'error' };
+      }
+
+      if (data.status === 'verification_required' && data.verification_token) {
+        this.clearAuthTokensOnly();
+        this.pendingVerificationToken.set(data.verification_token);
+        return {
+          status: 'verification_required',
+          user: data.user,
+          verification_token: data.verification_token,
+          code_sent: Boolean(data.code_sent),
+          cooldown_secs: typeof data.cooldown_secs === 'number' ? data.cooldown_secs : undefined,
+          retry_after_secs: typeof data.retry_after_secs === 'number' ? data.retry_after_secs : undefined,
+          email_error: typeof data.email_error === 'string' ? data.email_error : undefined,
+        };
+      }
+
+      if (!data.token) {
+        this.authError.set(data?.error || 'Ошибка входа в систему');
+        return { status: 'error' };
       }
 
       this.persistSession(data.token, data.user);
-      return true;
+      return { status: 'authenticated', user: data.user };
     } catch {
       this.authError.set('Не удалось подключиться к серверу');
-      return false;
+      return { status: 'error' };
     } finally {
       this.isAuthLoading.set(false);
     }
   }
 
-  async register(backendUrl: string, username: string, password: string, email?: string): Promise<boolean> {
+  async register(backendUrl: string, username: string, password: string, email: string): Promise<AuthSubmitResult> {
     this.isAuthLoading.set(true);
     this.authError.set(null);
 
@@ -355,38 +414,41 @@ export class AuthService {
     if (!cleanUser) {
       this.authError.set('Введите имя пользователя');
       this.isAuthLoading.set(false);
-      return false;
+      return { status: 'error' };
     }
 
     if (this.hasWhitespace(cleanUser)) {
       this.authError.set('Имя пользователя не должно содержать пробелы');
       this.isAuthLoading.set(false);
-      return false;
+      return { status: 'error' };
     }
 
     if (!this.isValidUsername(cleanUser)) {
       this.authError.set('Имя пользователя должно быть от 3 до 30 символов (латиница, цифры, _ и -)');
       this.isAuthLoading.set(false);
-      return false;
+      return { status: 'error' };
     }
 
-    if (cleanEmail && !this.isValidEmail(cleanEmail)) {
+    if (!cleanEmail) {
+      this.authError.set('Введите email для регистрации и подтверждения аккаунта');
+      this.isAuthLoading.set(false);
+      return { status: 'error' };
+    }
+
+    if (!this.isValidEmail(cleanEmail)) {
       this.authError.set('Введите корректный email (например, name@gmail.com)');
       this.isAuthLoading.set(false);
-      return false;
+      return { status: 'error' };
     }
 
     if (!this.isValidPassword(password)) {
       this.authError.set('Пароль должен содержать от 6 до 128 символов');
       this.isAuthLoading.set(false);
-      return false;
+      return { status: 'error' };
     }
 
     const base = this.getEffectiveBackendUrl(backendUrl);
-    const payload: Record<string, string> = { username: cleanUser, password };
-    if (cleanEmail) {
-      payload['email'] = cleanEmail;
-    }
+    const payload = { username: cleanUser, password, email: cleanEmail };
 
     try {
       const res = await fetch(`${base}/api/auth/register`, {
@@ -397,16 +459,35 @@ export class AuthService {
       });
 
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.token || !data?.user) {
+      if (!res.ok || !data?.user) {
         this.authError.set(data?.error || 'Ошибка регистрации');
-        return false;
+        return { status: 'error' };
+      }
+
+      if (data.status === 'verification_required' && data.verification_token) {
+        this.clearAuthTokensOnly();
+        this.pendingVerificationToken.set(data.verification_token);
+        return {
+          status: 'verification_required',
+          user: data.user,
+          verification_token: data.verification_token,
+          code_sent: Boolean(data.code_sent),
+          cooldown_secs: typeof data.cooldown_secs === 'number' ? data.cooldown_secs : undefined,
+          retry_after_secs: typeof data.retry_after_secs === 'number' ? data.retry_after_secs : undefined,
+          email_error: typeof data.email_error === 'string' ? data.email_error : undefined,
+        };
+      }
+
+      if (!data.token) {
+        this.authError.set(data?.error || 'Ошибка регистрации');
+        return { status: 'error' };
       }
 
       this.persistSession(data.token, data.user);
-      return true;
+      return { status: 'authenticated', user: data.user };
     } catch {
       this.authError.set('Не удалось подключиться к серверу');
-      return false;
+      return { status: 'error' };
     } finally {
       this.isAuthLoading.set(false);
     }
@@ -483,6 +564,7 @@ export class AuthService {
   async sendEmailVerificationCode(backendUrl?: string): Promise<{
     ok: boolean;
     status?: string;
+    httpStatus?: number;
     error?: string;
     cooldown_secs?: number;
     retry_after_secs?: number;
@@ -492,7 +574,7 @@ export class AuthService {
       const res = await fetch(`${base}/api/auth/email/send-code`, {
         method: 'POST',
         headers: {
-          ...this.getAuthHeaders(),
+          ...this.getEmailVerifyAuthHeaders(),
         },
         credentials: 'include',
       });
@@ -500,6 +582,7 @@ export class AuthService {
       if (!res.ok) {
         return {
           ok: false,
+          httpStatus: res.status,
           error: data?.error || 'Не удалось отправить код подтверждения',
           retry_after_secs: typeof data?.retry_after_secs === 'number' ? data.retry_after_secs : undefined,
         };
@@ -531,16 +614,18 @@ export class AuthService {
 
   async verifyEmailCode(code: string, backendUrl?: string): Promise<{
     ok: boolean;
+    httpStatus?: number;
     error?: string;
     user?: UserInfo;
   }> {
     const base = this.getEffectiveBackendUrl(backendUrl);
+    const hadPendingToken = Boolean(this.pendingVerificationToken());
     try {
       const res = await fetch(`${base}/api/auth/email/verify-code`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...this.getAuthHeaders(),
+          ...this.getEmailVerifyAuthHeaders(),
         },
         credentials: 'include',
         body: JSON.stringify({ code: code.trim() }),
@@ -549,11 +634,19 @@ export class AuthService {
       if (!res.ok) {
         return {
           ok: false,
+          httpStatus: res.status,
           error: data?.error || 'Неверный код подтверждения',
         };
       }
       const user: UserInfo | undefined = data?.user;
-      if (user) {
+      if (data?.token && user) {
+        this.persistSession(data.token, { ...user, email_verified: true });
+      } else if (hadPendingToken) {
+        return {
+          ok: false,
+          error: 'Сервер не вернул токен сессии после подтверждения. Попробуйте войти.',
+        };
+      } else if (user) {
         const cur = this.currentUser();
         const merged: UserInfo = { ...(cur || {}), ...user, email_verified: true };
         this.currentUser.set(merged);
@@ -675,16 +768,8 @@ export class AuthService {
   }
 
   private clearSession(callBackend = true) {
-    this.token.set(null);
-    this.currentUser.set(null);
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.removeItem(this.TOKEN_STORAGE_KEY);
-        localStorage.removeItem(this.USER_STORAGE_KEY);
-      } catch {}
-    }
-    this.deleteCookie('recro_jwt_token');
-    this.deleteCookie('recro_user_data');
+    this.pendingVerificationToken.set(null);
+    this.clearAuthTokensOnly();
     if (callBackend && typeof window !== 'undefined') {
       fetch(`${this.getEffectiveBackendUrl()}/api/auth/logout`, {
         method: 'POST',

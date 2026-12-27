@@ -3298,9 +3298,10 @@
             </div>
 
             <div class="input-field">
-              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Email (Gmail, необязательно)' : 'Email (Gmail, optional)' }}</label>
+              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Email' : 'Email' }}</label>
               <input 
                 type="email" 
+                required
                 [placeholder]="i18n.currentLang() === 'ru' ? 'you@gmail.com' : 'you@gmail.com'" 
                 [ngModel]="authEmailInput()"
                 (ngModelChange)="authEmailInput.set($event)"
@@ -3311,7 +3312,7 @@
                 spellcheck="false"
                 class="form-text-input"
               />
-              <span class="field-hint">{{ i18n.currentLang() === 'ru' ? 'На эту почту придёт 6-значный код подтверждения' : 'A 6-digit verification code will be sent to this email' }}</span>
+              <span class="field-hint">{{ i18n.currentLang() === 'ru' ? 'Обязательно: на эту почту придёт 6-значный код для входа' : 'Required: a 6-digit verification code will be sent here' }}</span>
             </div>
 
             <div class="input-field">
@@ -3409,9 +3410,9 @@
               <button
                 type="button"
                 class="btn-text-sm font-mono"
-                (click)="skipVerifyEmail()"
+                (click)="cancelPendingVerification()"
               >
-                {{ i18n.currentLang() === 'ru' ? 'Позже' : 'Later' }}
+                {{ i18n.currentLang() === 'ru' ? 'Назад ко входу' : 'Back to sign in' }}
               </button>
             </div>
           }
@@ -3431,8 +3432,8 @@
 
         <div class="modal-footer auth-modal-footer">
           @if (authModalTab() === 'verify') {
-            <button type="button" class="btn-cancel" (click)="skipVerifyEmail()">
-              {{ i18n.currentLang() === 'ru' ? 'Позже' : 'Later' }}
+            <button type="button" class="btn-cancel" (click)="cancelPendingVerification()">
+              {{ i18n.currentLang() === 'ru' ? 'Назад' : 'Back' }}
             </button>
             <button
               type="button"
@@ -3466,7 +3467,7 @@
               <button 
                 type="button" 
                 class="btn-confirm-action" 
-                [disabled]="!authUsernameInput().trim() || !authPasswordInput() || authService.isAuthLoading()"
+                [disabled]="!authUsernameInput().trim() || !authEmailInput().trim() || !authPasswordInput() || authService.isAuthLoading()"
                 (click)="submitAuth()"
               >
                 @if (authService.isAuthLoading()) {

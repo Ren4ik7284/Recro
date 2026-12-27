@@ -69,7 +69,16 @@ cat << 'EOF' > "$DEPLOY_DIR/vercel.json"
   ],
   "headers": [
     {
-      "source": "/(index.html|sw.js)",
+      "source": "/(.*\\.(?:js|css|woff2|svg|png|jpg|webp))",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
       "headers": [
         {
           "key": "Cache-Control",
@@ -78,11 +87,11 @@ cat << 'EOF' > "$DEPLOY_DIR/vercel.json"
       ]
     },
     {
-      "source": "/(.*\\.(?:js|css|woff2|svg|png|jpg|webp))",
+      "source": "/sw.js",
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
+          "value": "no-cache, no-store, must-revalidate"
         }
       ]
     }

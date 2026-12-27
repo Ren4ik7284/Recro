@@ -3,10 +3,19 @@ use argon2::{
     Algorithm, Argon2, Params, Version,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use hmac::{Hmac, Mac};
+use jsonwebtoken::{
+    decode, encode, Algorithm as JwtAlgorithm, DecodingKey, EncodingKey, Header, Validation,
+};
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 use std::fmt;
 use zeroize::Zeroize;
+
+type HmacSha256 = Hmac<Sha256>;
+
+pub const PENDING_EMAIL_VERIFY_PURPOSE: &str = "email_verification";
+pub const PENDING_EMAIL_VERIFY_TTL_SECS: i64 = 1800;
 
 /// OWASP-recommended Argon2id baseline parameters (safe for 512 MB containers).
 pub const ARGON2_MEMORY_KIB: u32 = 19_456; // 19 MiB
@@ -149,6 +158,34 @@ pub struct AuthResponse {
     pub user: UserInfo,
 }
 
+#[derive(Debug, Serialize)]
+pub struct VerificationRequiredResponse {
+    pub status: &'static str,
+    pub verification_token: String,
+    pub user: UserInfo,
+    pub code_sent: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooldown_secs: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_error: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PendingEmailVerifyClaims {
+    pub sub: String,
+    pub email: String,
+    pub purpose: String,
+    pub exp: usize,
+}
+
+#[derive(Debug, Clone)]
+pub enum EmailVerifyPrincipal {
+    Pending { user_id: String, email: String },
+    Authenticated { user_id: String },
+}
+
 static DYNAMIC_JWT_SECRET: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
 static DUMMY_ARGON2_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
@@ -245,13 +282,88 @@ pub fn create_jwt(user_id: &str, username: &str) -> Result<String, String> {
 }
 
 pub fn verify_jwt(token: &str) -> Result<Claims, String> {
+    let mut validation = Validation::new(JwtAlgorithm::HS256);
+    validation.validate_exp = true;
     decode::<Claims>(
         token,
         &DecodingKey::from_secret(get_jwt_secret()),
-        &Validation::default(),
+        &validation,
     )
     .map(|data| data.claims)
     .map_err(|_| "Invalid token".to_string())
+}
+
+fn derive_pending_email_verify_key() -> [u8; 32] {
+    let mut mac = HmacSha256::new_from_slice(get_jwt_secret())
+        .expect("HMAC-SHA256 accepts keys of any length");
+    mac.update(b"recro:email-verify-token-key:v1");
+    let result = mac.finalize().into_bytes();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&result);
+    out
+}
+
+/// Creates a short-lived domain-separated token that only grants access to
+/// email verification endpoints (`/api/auth/email/send-code` and `/verify-code`).
+pub fn create_pending_verification_token(user_id: &str, email: &str) -> Result<String, String> {
+    let exp = chrono::Utc::now()
+        .checked_add_signed(chrono::Duration::seconds(PENDING_EMAIL_VERIFY_TTL_SECS))
+        .ok_or_else(|| "Timestamp overflow".to_string())?
+        .timestamp() as usize;
+    let claims = PendingEmailVerifyClaims {
+        sub: user_id.to_string(),
+        email: email.trim().to_ascii_lowercase(),
+        purpose: PENDING_EMAIL_VERIFY_PURPOSE.to_string(),
+        exp,
+    };
+    let key = derive_pending_email_verify_key();
+    encode(
+        &Header::new(JwtAlgorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(&key),
+    )
+    .map_err(|e| e.to_string())
+}
+
+pub fn verify_pending_verification_token(token: &str) -> Result<PendingEmailVerifyClaims, ()> {
+    let mut validation = Validation::new(JwtAlgorithm::HS256);
+    validation.validate_exp = true;
+    let key = derive_pending_email_verify_key();
+    let data = decode::<PendingEmailVerifyClaims>(
+        token,
+        &DecodingKey::from_secret(&key),
+        &validation,
+    )
+    .map_err(|_| ())?;
+    if data.claims.purpose != PENDING_EMAIL_VERIFY_PURPOSE
+        || data.claims.sub.trim().is_empty()
+        || data.claims.email.trim().is_empty()
+    {
+        return Err(());
+    }
+    Ok(data.claims)
+}
+
+/// Accepts either a pending email-verification token (from register/login gate)
+/// or a full authenticated session (for users verifying email from Profile).
+pub async fn authenticate_email_verify_request(
+    pool: &crate::db::DbPool,
+    headers: &HeaderMap,
+) -> Result<EmailVerifyPrincipal, (StatusCode, &'static str)> {
+    let token = extract_token_from_headers(headers)
+        .ok_or((StatusCode::UNAUTHORIZED, "Missing Authorization header or cookie"))?;
+
+    if let Ok(claims) = verify_pending_verification_token(token) {
+        return Ok(EmailVerifyPrincipal::Pending {
+            user_id: claims.sub,
+            email: claims.email,
+        });
+    }
+
+    let claims = authenticate_request(pool, headers).await?;
+    Ok(EmailVerifyPrincipal::Authenticated {
+        user_id: claims.sub,
+    })
 }
 
 pub fn extract_token_from_cookie(headers: &HeaderMap) -> Option<&str> {
@@ -751,5 +863,54 @@ mod tests {
 
         delete_session(&pool, &token).await;
         assert!(authenticate_request(&pool, &headers).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_pending_verification_token_is_strictly_scoped() {
+        use sqlx::sqlite::SqlitePoolOptions;
+
+        let pool = SqlitePoolOptions::new()
+            .connect("sqlite::memory:")
+            .await
+            .expect("in-memory sqlite");
+
+        sqlx::query(
+            "CREATE TABLE user_sessions (
+                token TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                username TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let pending = create_pending_verification_token("user-p1", "Pending@Gmail.com").unwrap();
+
+        // Must never verify as a normal session JWT or authenticate protected endpoints
+        assert!(verify_jwt(&pending).is_err());
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {}", pending).parse().unwrap(),
+        );
+        assert!(authenticate_request(&pool, &headers).await.is_err());
+
+        // Must authenticate email verification endpoints with normalized email scope
+        match authenticate_email_verify_request(&pool, &headers).await.unwrap() {
+            EmailVerifyPrincipal::Pending { user_id, email } => {
+                assert_eq!(user_id, "user-p1");
+                assert_eq!(email, "pending@gmail.com");
+            }
+            EmailVerifyPrincipal::Authenticated { .. } => {
+                panic!("Expected pending verification principal");
+            }
+        }
+
+        // Normal session JWT must not verify as a pending verification token
+        let session_jwt = create_jwt("user-p1", "pending_user").unwrap();
+        assert!(verify_pending_verification_token(&session_jwt).is_err());
     }
 }
