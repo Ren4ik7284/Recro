@@ -116,4 +116,44 @@ describe('AuthService mandatory email verification gate', () => {
     expect(res.ok).toBe(false);
     expect(authService.isAuthenticated()).toBe(false);
   });
+
+  it('sends mode=register when signing up with Google and reports isNewUser', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          token: 'rs_google_new',
+          is_new_user: true,
+          user: { id: 'ug1', username: 'Alex', email: 'alex@gmail.com', email_verified: true },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const res = await authService.loginWithGoogle('https://example.test', 'id_tok_abc', 'register');
+    expect(res).toEqual({ ok: true, isNewUser: true });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://example.test/api/auth/google',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ credential: 'id_tok_abc', mode: 'register' }),
+      })
+    );
+    expect(authService.isAuthenticated()).toBe(true);
+  });
+
+  it('returns ACCOUNT_NOT_FOUND code when Google login hits an unknown account', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: 'Такого аккаунта ещё нет.',
+          code: 'ACCOUNT_NOT_FOUND',
+        }),
+        { status: 404, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const res = await authService.loginWithGoogle('https://example.test', 'id_tok_missing', 'login');
+    expect(res).toEqual({ ok: false, code: 'ACCOUNT_NOT_FOUND' });
+    expect(authService.isAuthenticated()).toBe(false);
+  });
 });

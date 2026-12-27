@@ -3178,7 +3178,7 @@
               type="button"
               class="modal-tab-btn" 
               [class.active]="authModalTab() === 'login'"
-              (click)="authModalTab.set('login'); authService.authError.set(null)"
+              (click)="switchAuthTab('login')"
             >
               {{ i18n.currentLang() === 'ru' ? 'Вход' : 'Sign In' }}
             </button>
@@ -3186,7 +3186,7 @@
               type="button"
               class="modal-tab-btn" 
               [class.active]="authModalTab() === 'register'"
-              (click)="authModalTab.set('register'); authService.authError.set(null)"
+              (click)="switchAuthTab('register')"
             >
               {{ i18n.currentLang() === 'ru' ? 'Регистрация' : 'Register' }}
             </button>
@@ -3218,7 +3218,7 @@
             </div>
             @if (err.includes('уже существует') || err.toLowerCase().includes('already exists')) {
               <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-                <button type="button" class="btn-text-sm" (click)="authModalTab.set('login'); authService.authError.set(null)">
+                <button type="button" class="btn-text-sm" (click)="switchAuthTab('login')">
                   {{ i18n.currentLang() === 'ru' ? 'Перейти ко входу' : 'Go to Sign In' }}
                 </button>
               </div>

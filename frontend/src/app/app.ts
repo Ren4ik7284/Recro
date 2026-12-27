@@ -1204,6 +1204,15 @@ export class App implements OnInit, OnDestroy {
     this.navService.closeOverlay('auth');
   }
 
+  private googleInitializedClientId: string | null = null;
+
+  switchAuthTab(tab: 'login' | 'register') {
+    if (this.authModalTab() === tab) return;
+    this.authModalTab.set(tab);
+    this.authService.authError.set(null);
+    this.renderGoogleButtonSlot();
+  }
+
   async renderGoogleButton() {
     const backendUrl = this.libraryService.getBackendUrl();
     await this.authService.fetchAuthConfig(backendUrl);
@@ -1217,48 +1226,70 @@ export class App implements OnInit, OnDestroy {
     }
 
     try {
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        callback: async (response: any) => {
-          if (response && response.credential) {
-            const ok = await this.authService.loginWithGoogle(
+      if (this.googleInitializedClientId !== clientId) {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async (response: any) => {
+            if (!response?.credential || this.authModalTab() === 'verify') return;
+            const mode: 'login' | 'register' = this.authModalTab() === 'register' ? 'register' : 'login';
+            const res = await this.authService.loginWithGoogle(
               this.libraryService.getBackendUrl(),
-              response.credential
+              response.credential,
+              mode
             );
-            if (ok) {
+            if (res.ok) {
               this.closeAuthModal();
               const username = this.authService.currentUser()?.username || 'пользователь';
-              this.showToast(`Вход выполнен! С возвращением, ${username}!`);
+              this.showToast(
+                res.isNewUser
+                  ? `Аккаунт создан! Добро пожаловать, ${username}!`
+                  : `Вход выполнен! С возвращением, ${username}!`
+              );
               this.audioService.resetSessionAudio();
               await this.libraryService.onUserLoggedIn();
+            } else if (mode === 'login' && res.code === 'ACCOUNT_NOT_FOUND') {
+              this.authModalTab.set('register');
+              this.authService.authError.set(
+                this.i18n.currentLang() === 'ru'
+                  ? 'Аккаунт ещё не создан — нажмите кнопку Google ниже ещё раз для регистрации.'
+                  : 'No account found yet — click the Google button below to register.'
+              );
+              this.renderGoogleButtonSlot();
             }
-          }
-        },
-        auto_select: false,
-        cancel_on_tap_outside: true,
-        ux_mode: 'popup',
-        context: 'signin',
-      });
+          },
+          auto_select: false,
+          cancel_on_tap_outside: true,
+          ux_mode: 'popup',
+          context: 'signin',
+        });
+        this.googleInitializedClientId = clientId;
+      }
 
-      setTimeout(() => {
-        const slot = document.getElementById('google-btn-slot');
-        if (slot && window.google?.accounts?.id) {
-          slot.innerHTML = '';
-          const buttonWidth = typeof window !== 'undefined' ? Math.min(320, window.innerWidth - 64) : 280;
-          window.google.accounts.id.renderButton(slot, {
-            type: 'standard',
-            theme: 'filled_black',
-            size: 'large',
-            text: 'signin_with',
-            shape: 'rectangular',
-            logo_alignment: 'left',
-            width: buttonWidth,
-          });
-        }
-      }, 60);
+      this.renderGoogleButtonSlot();
     } catch (err) {
       console.warn('[Recro GSI] Ошибка инициализации кнопки Google:', err);
     }
+  }
+
+  private renderGoogleButtonSlot() {
+    setTimeout(() => {
+      if (!this.isAuthModalOpen() || this.authModalTab() === 'verify') return;
+      const slot = document.getElementById('google-btn-slot');
+      if (slot && window.google?.accounts?.id) {
+        slot.innerHTML = '';
+        const buttonWidth = typeof window !== 'undefined' ? Math.min(320, window.innerWidth - 64) : 280;
+        const isRegister = this.authModalTab() === 'register';
+        window.google.accounts.id.renderButton(slot, {
+          type: 'standard',
+          theme: 'filled_black',
+          size: 'large',
+          text: isRegister ? 'signup_with' : 'signin_with',
+          shape: 'rectangular',
+          logo_alignment: 'left',
+          width: buttonWidth,
+        });
+      }
+    }, 60);
   }
 
   private ensureGoogleScriptLoaded(): Promise<boolean> {

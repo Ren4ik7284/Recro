@@ -1439,10 +1439,164 @@ struct GoogleTokenInfo {
     email: Option<String>,
     #[serde(default)]
     email_verified: Option<Value>,
-    #[allow(dead_code)]
     name: Option<String>,
     picture: Option<String>,
     exp: Option<Value>,
+}
+
+fn parse_google_register_mode(mode: Option<&str>) -> Result<bool, (StatusCode, Json<Value>)> {
+    match mode.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(false),
+        Some(m) if m.eq_ignore_ascii_case("login") => Ok(false),
+        Some(m) if m.eq_ignore_ascii_case("register") => Ok(true),
+        Some(_) => Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Некорректный режим авторизации Google" })),
+        )),
+    }
+}
+
+fn sanitize_google_username_base(name: Option<&str>, email: Option<&str>, google_id: &str) -> String {
+    let from_name = name
+        .map(|n| {
+            let cleaned: String = n
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+                .collect();
+            let trimmed = cleaned.trim_matches('_');
+            if trimmed.len() >= 3 {
+                trimmed[..trimmed.len().min(20)].to_string()
+            } else {
+                String::new()
+            }
+        })
+        .unwrap_or_default();
+
+    if !from_name.is_empty() {
+        return from_name;
+    }
+
+    if let Some(email) = email {
+        let prefix = email.split('@').next().unwrap_or("user");
+        let cleaned: String = prefix
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+            .collect();
+        let trimmed = cleaned.trim_matches('_');
+        if trimmed.len() >= 3 {
+            return trimmed[..trimmed.len().min(20)].to_string();
+        }
+    }
+
+    format!("user_{}", &google_id[..6.min(google_id.len())])
+}
+
+async fn create_google_user(
+    state: &AppState,
+    google_id: String,
+    name_opt: Option<String>,
+    email_opt: Option<String>,
+    avatar_opt: Option<String>,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let base_name = sanitize_google_username_base(
+        name_opt.as_deref(),
+        email_opt.as_deref(),
+        &google_id,
+    );
+
+    let mut chosen_username = base_name.clone();
+    let mut counter = 1;
+    loop {
+        let exists = sqlx::query("SELECT id FROM users WHERE LOWER(username) = LOWER(?)")
+            .bind(&chosen_username)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка базы данных" }))))?;
+
+        if exists.is_none() {
+            break;
+        }
+
+        chosen_username = format!("{}_{}", &base_name[..base_name.len().min(16)], counter);
+        counter += 1;
+        if counter > 100 {
+            chosen_username = format!("user_{}", &Uuid::new_v4().to_string()[..8]);
+            break;
+        }
+    }
+
+    let random_pass = Zeroizing::new(format!(
+        "goog_{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    ));
+    let password_hash = tokio::task::spawn_blocking(move || hash_password(&random_pass))
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Ошибка хэширования" }))))?
+        .map_err(|_| {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Не удалось сгенерировать хэш" })))
+        })?;
+
+    let user_id = Uuid::new_v4().to_string();
+    let now = chrono::Utc::now().timestamp();
+    let email_verified_int = if email_opt.is_some() { 1i64 } else { 0i64 };
+
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, google_id, email, email_verified, avatar_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&user_id)
+    .bind(&chosen_username)
+    .bind(&password_hash)
+    .bind(&google_id)
+    .bind(&email_opt)
+    .bind(email_verified_int)
+    .bind(&avatar_opt)
+    .bind(now)
+    .execute(&state.pool)
+    .await
+    .map_err(|e| {
+        if is_unique_constraint_error(&e) {
+            return (StatusCode::CONFLICT, Json(json!({ "error": "Аккаунт с таким логином или email уже существует" })));
+        }
+        eprintln!("Google auth user creation DB error code: {}", db_error_code(&e));
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Не удалось создать аккаунт Google" })))
+    })?;
+
+    crate::turso::execute_write(
+        "INSERT INTO users (id, username, password_hash, google_id, email, email_verified, avatar_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        vec![
+            crate::turso::TursoValue::text(&user_id),
+            crate::turso::TursoValue::text(&chosen_username),
+            crate::turso::TursoValue::text(&password_hash),
+            crate::turso::TursoValue::text(&google_id),
+            crate::turso::TursoValue::text_opt(email_opt.clone()),
+            crate::turso::TursoValue::int(email_verified_int),
+            crate::turso::TursoValue::text_opt(avatar_opt.clone()),
+            crate::turso::TursoValue::int(now),
+        ],
+    );
+
+    let token = create_session(&state.pool, &user_id, &chosen_username).await.map_err(|_| {
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Не удалось сгенерировать токен" })))
+    })?;
+
+    let cookie_header = build_auth_cookie_header(&token, 365 * 24 * 3600);
+    let mut resp = Json(json!({
+        "token": token,
+        "is_new_user": true,
+        "user": UserInfo {
+            id: user_id,
+            username: chosen_username,
+            email_verified: email_opt.as_ref().map(|_| true),
+            email: email_opt,
+            avatar_url: avatar_opt,
+            banner_url: None,
+            profile_tags: None,
+        },
+    }))
+    .into_response();
+    resp.headers_mut().insert(axum::http::header::SET_COOKIE, cookie_header);
+    Ok(resp)
 }
 
 pub async fn google_login(
@@ -1473,6 +1627,8 @@ pub async fn google_login(
             }
         }
     }
+
+    let allow_register = parse_google_register_mode(payload.mode.as_deref())?;
 
     let expected_client_id = match std::env::var("GOOGLE_CLIENT_ID") {
         Ok(val) if !val.trim().is_empty() => val.trim().to_string(),
@@ -1756,12 +1912,16 @@ pub async fn google_login(
         ));
     }
 
-    // Only allow Google sign-in for existing accounts (matched by google_id or verified email).
-    // Do not auto-create accounts for unknown Google users.
+    if allow_register {
+        return create_google_user(&state, google_id, info.name, email_opt, avatar_opt).await;
+    }
+
+    // On Login tab, never auto-create accounts for unknown Google users.
     Err((
         StatusCode::NOT_FOUND,
         Json(json!({
-            "error": "Такого аккаунта в системе нет. Сначала зарегистрируйтесь."
+            "error": "Такого аккаунта ещё нет. Перейдите во вкладку «Регистрация» и нажмите Google ещё раз.",
+            "code": "ACCOUNT_NOT_FOUND"
         })),
     ))
 }
@@ -2352,5 +2512,44 @@ mod tests {
         )
         .await;
         assert_eq!(unauth.unwrap_err().0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn test_parse_google_register_mode_validation() {
+        assert_eq!(parse_google_register_mode(None).unwrap(), false);
+        assert_eq!(parse_google_register_mode(Some("")).unwrap(), false);
+        assert_eq!(parse_google_register_mode(Some("login")).unwrap(), false);
+        assert_eq!(parse_google_register_mode(Some("LOGIN")).unwrap(), false);
+        assert_eq!(parse_google_register_mode(Some("register")).unwrap(), true);
+        assert_eq!(parse_google_register_mode(Some(" Register ")).unwrap(), true);
+        assert_eq!(
+            parse_google_register_mode(Some("admin")).unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn test_create_google_user_uniqueness_and_verified_email() {
+        let state = make_test_state().await;
+        let _ = seed_user_with_session(&state, "u-existing", "Alex", "existing@gmail.com", true).await;
+
+        let resp = create_google_user(
+            &state,
+            "goog-sub-123".to_string(),
+            Some("Alex".to_string()),
+            Some("alex.new@gmail.com".to_string()),
+            None,
+        )
+        .await
+        .expect("google user creation should succeed");
+
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 16 * 1024).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["is_new_user"], true);
+        assert_eq!(json["user"]["username"], "Alex_1");
+        assert_eq!(json["user"]["email"], "alex.new@gmail.com");
+        assert_eq!(json["user"]["email_verified"], true);
+        assert!(json["token"].as_str().unwrap_or("").starts_with("rs_"));
     }
 }

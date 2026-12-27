@@ -110,6 +110,8 @@ pub struct UpdateProfileRequest {
 #[derive(Deserialize)]
 pub struct GoogleAuthRequest {
     pub credential: String,
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 impl fmt::Debug for GoogleAuthRequest {
@@ -773,6 +775,7 @@ mod tests {
 
         let google = GoogleAuthRequest {
             credential: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.secret_token".to_string(),
+            mode: None,
         };
         let google_dbg = format!("{:?}", google);
         assert!(!google_dbg.contains("secret_token"));

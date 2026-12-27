@@ -531,7 +531,11 @@ export class AuthService {
     }
   }
 
-  async loginWithGoogle(backendUrl: string, credential: string): Promise<boolean> {
+  async loginWithGoogle(
+    backendUrl: string,
+    credential: string,
+    mode: 'login' | 'register' = 'login'
+  ): Promise<{ ok: boolean; code?: string; isNewUser?: boolean }> {
     this.isAuthLoading.set(true);
     this.authError.set(null);
 
@@ -542,20 +546,20 @@ export class AuthService {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ credential }),
+        body: JSON.stringify({ credential, mode }),
       });
 
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.token || !data?.user) {
         this.authError.set(data?.error || 'Ошибка входа через Google');
-        return false;
+        return { ok: false, code: typeof data?.code === 'string' ? data.code : undefined };
       }
 
       this.persistSession(data.token, data.user);
-      return true;
+      return { ok: true, isNewUser: Boolean(data.is_new_user) };
     } catch {
       this.authError.set('Не удалось подключиться к серверу для авторизации через Google');
-      return false;
+      return { ok: false };
     } finally {
       this.isAuthLoading.set(false);
     }
