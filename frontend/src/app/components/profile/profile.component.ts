@@ -100,15 +100,6 @@ export class ProfileComponent {
   readonly editAvatarFrame = signal<string>('default');
   readonly editVibe = signal<string>('');
 
-  readonly emailDraft = signal<string>('');
-  readonly emailCodeInput = signal<string>('');
-  readonly emailCodeSent = signal<boolean>(false);
-  readonly emailCooldown = signal<number>(0);
-  readonly isEmailBusy = signal<boolean>(false);
-  readonly emailError = signal<string | null>(null);
-  readonly emailSuccess = signal<string | null>(null);
-  private emailCooldownTimer: ReturnType<typeof setInterval> | null = null;
-
   readonly avatarPresets: AvatarPreset[] = AVATAR_PRESETS;
   readonly bannerPresets: BannerPreset[] = BANNER_PRESETS;
   readonly avatarFrames: AvatarFrame[] = AVATAR_FRAMES;
@@ -969,155 +960,11 @@ export class ProfileComponent {
   }
 
   handleLogout() {
-    this.stopEmailCooldown();
     this.audioService.resetSessionAudio();
     this.authService.logout();
     this.libraryService.onUserLoggedOut();
     if (this.showCloseButton()) {
       this.close.emit();
-    }
-  }
-
-  private startEmailCooldown(seconds: number) {
-    this.stopEmailCooldown();
-    const initial = Math.max(1, Math.floor(seconds));
-    this.emailCooldown.set(initial);
-    this.emailCooldownTimer = setInterval(() => {
-      const next = this.emailCooldown() - 1;
-      if (next <= 0) {
-        this.stopEmailCooldown();
-      } else {
-        this.emailCooldown.set(next);
-      }
-    }, 1000);
-  }
-
-  private stopEmailCooldown() {
-    if (this.emailCooldownTimer) {
-      clearInterval(this.emailCooldownTimer);
-      this.emailCooldownTimer = null;
-    }
-    this.emailCooldown.set(0);
-  }
-
-  async saveProfileEmail() {
-    const raw = this.emailDraft().trim().toLowerCase();
-    this.emailError.set(null);
-    this.emailSuccess.set(null);
-    if (!raw || !raw.includes('@') || !raw.includes('.')) {
-      this.emailError.set(
-        this.i18n.currentLang() === 'ru'
-          ? 'Укажите корректный email'
-          : 'Enter a valid email address'
-      );
-      return;
-    }
-    this.isEmailBusy.set(true);
-    try {
-      const ok = await this.authService.updateProfile(
-        { email: raw, email_verified: false },
-        this.libraryService.getBackendUrl()
-      );
-      if (ok) {
-        this.emailDraft.set('');
-        this.emailCodeSent.set(false);
-        this.emailCodeInput.set('');
-        this.emailSuccess.set(
-          this.i18n.currentLang() === 'ru'
-            ? 'Email сохранён. Нажмите «Отправить код» для подтверждения.'
-            : 'Email saved. Click "Send code" to verify.'
-        );
-      } else {
-        this.emailError.set(
-          this.i18n.currentLang() === 'ru'
-            ? 'Не удалось сохранить email'
-            : 'Failed to save email'
-        );
-      }
-    } finally {
-      this.isEmailBusy.set(false);
-    }
-  }
-
-  async sendVerificationCode() {
-    this.emailError.set(null);
-    this.emailSuccess.set(null);
-    this.isEmailBusy.set(true);
-    try {
-      const res = await this.authService.sendEmailVerificationCode(
-        this.libraryService.getBackendUrl()
-      );
-      if (res.ok) {
-        if (res.status === 'already_verified') {
-          this.emailCodeSent.set(false);
-          this.emailSuccess.set(
-            this.i18n.currentLang() === 'ru'
-              ? 'Email уже подтверждён'
-              : 'Email is already verified'
-          );
-          return;
-        }
-        this.emailCodeSent.set(true);
-        this.startEmailCooldown(res.cooldown_secs ?? 60);
-        this.emailSuccess.set(
-          this.i18n.currentLang() === 'ru'
-            ? 'Код отправлен на вашу почту (проверьте «Входящие» и «Спам»)'
-            : 'Code sent to your email (check Inbox and Spam)'
-        );
-      } else {
-        if (res.retry_after_secs) {
-          this.emailCodeSent.set(true);
-          this.startEmailCooldown(res.retry_after_secs);
-        }
-        this.emailError.set(
-          res.error ||
-            (this.i18n.currentLang() === 'ru'
-              ? 'Не удалось отправить код'
-              : 'Failed to send code')
-        );
-      }
-    } finally {
-      this.isEmailBusy.set(false);
-    }
-  }
-
-  async submitVerificationCode() {
-    const code = this.emailCodeInput().replace(/\D/g, '').slice(0, 6);
-    this.emailError.set(null);
-    this.emailSuccess.set(null);
-    if (code.length !== 6) {
-      this.emailError.set(
-        this.i18n.currentLang() === 'ru'
-          ? 'Введите 6-значный код из письма'
-          : 'Enter the 6-digit code from the email'
-      );
-      return;
-    }
-    this.isEmailBusy.set(true);
-    try {
-      const res = await this.authService.verifyEmailCode(
-        code,
-        this.libraryService.getBackendUrl()
-      );
-      if (res.ok) {
-        this.stopEmailCooldown();
-        this.emailCodeSent.set(false);
-        this.emailCodeInput.set('');
-        this.emailSuccess.set(
-          this.i18n.currentLang() === 'ru'
-            ? 'Почта успешно подтверждена!'
-            : 'Email verified successfully!'
-        );
-      } else {
-        this.emailError.set(
-          res.error ||
-            (this.i18n.currentLang() === 'ru'
-              ? 'Неверный код'
-              : 'Invalid code')
-        );
-      }
-    } finally {
-      this.isEmailBusy.set(false);
     }
   }
 }
