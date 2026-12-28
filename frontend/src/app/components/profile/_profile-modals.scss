@@ -919,7 +919,6 @@
     overflow: hidden !important;
     animation: sheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
 
-    // Drag / swipe handle bar at the top of the sheet
     &::before {
       content: '';
       display: block;

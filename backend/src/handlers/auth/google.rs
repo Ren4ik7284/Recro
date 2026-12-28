@@ -399,7 +399,6 @@ pub async fn google_login(
                 }
             }
 
-            // Prevent pre-hijacking: never auto-link a verified Google identity to an unverified manual email.
             let existing_email_verified = parse_email_verified_flag(&row);
             if existing_google_id.as_deref() != Some(google_id.as_str()) && !existing_email_verified {
                 log_security_event("google_login_conflict", &ip, &mask_identifier(email), "unverified_manual_account");
@@ -510,7 +509,6 @@ pub async fn google_login(
         return create_google_user(&state, google_id, info.name, email_opt, avatar_opt).await;
     }
 
-    // On Login tab, never auto-create accounts for unknown Google users.
     Err((
         StatusCode::NOT_FOUND,
         Json(json!({

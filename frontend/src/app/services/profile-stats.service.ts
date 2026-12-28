@@ -39,22 +39,18 @@ export class ProfileStatsService {
   private authService = inject(AuthService);
   readonly i18n = inject(I18nService);
 
-  // v2: Честная IRL телеметрия со сбросом старых моковых данных в 0
   private readonly STORAGE_STATS_KEY = 'recro_stats_v2_irl_';
   private readonly STORAGE_BADGES_KEY = 'recro_badges_v2_irl_';
 
-  // Counters
   readonly totalListeningSeconds = signal<number>(0);
   readonly completedTracksCount = signal<number>(0);
   readonly nightTracksCount = signal<number>(0);
   readonly currentNoSkipStreak = signal<number>(0);
   readonly maxNoSkipStreak = signal<number>(0);
 
-  // Claimed & equipped badges
   readonly claimedBadges = signal<string[]>([]);
   readonly equippedBadges = signal<string[]>([]);
 
-  // Pinned playlists IDs
   readonly pinnedPlaylistIds = signal<string[]>([]);
 
   private lastTrackId: string | null = null;
@@ -66,7 +62,6 @@ export class ProfileStatsService {
   constructor() {
     this.loadState();
 
-    // Run 1s live tracking timer ONLY while audio is actually playing
     effect(() => {
       const playing = this.audioService.isPlaying();
       if (playing) {
@@ -76,7 +71,6 @@ export class ProfileStatsService {
       }
     });
 
-    // Cross-device auto sync: реагируем на обновление пользователя с бэкенда (телефон / браузер)
     effect(() => {
       const u = this.authService.currentUser();
       if (u) {
@@ -84,7 +78,6 @@ export class ProfileStatsService {
       }
     });
 
-    // Автоматическое отслеживание смены трека для честной серии без скипов
     effect(() => {
       const curTrack = this.audioService.currentTrack();
       this.handleTrackChanged(curTrack?.id || null);
@@ -99,7 +92,6 @@ export class ProfileStatsService {
     if (typeof localStorage === 'undefined') return;
     const uid = this.getUserId();
 
-    // 1. Try local storage v2
     try {
       const savedStats = localStorage.getItem(`${this.STORAGE_STATS_KEY}${uid}`);
       if (savedStats) {
@@ -129,7 +121,6 @@ export class ProfileStatsService {
       }
     } catch {}
 
-    // 2. Hydrate from user profile_tags (cross-device sync with phone/other browser)
     this.hydrateFromProfileData();
   }
 
@@ -141,7 +132,6 @@ export class ProfileStatsService {
       const parsed = JSON.parse(user.profile_tags);
       if (parsed && typeof parsed === 'object') {
         if (parsed.stats && typeof parsed.stats === 'object' && parsed.stats.v === 2) {
-          // Merge stats taking higher values so listening on multiple devices accumulates
           if ((parsed.stats.totalSeconds || 0) > this.totalListeningSeconds()) {
             this.totalListeningSeconds.set(parsed.stats.totalSeconds);
           }
@@ -190,7 +180,6 @@ export class ProfileStatsService {
           badges: badgesObj,
           pinnedPlaylists: this.pinnedPlaylistIds(),
         };
-        // Avoid spamming POST /api/auth/profile 400 when backend caps profile_tags at 512 chars
         if (JSON.stringify(nextMeta).length > 500) {
           return;
         }
@@ -223,7 +212,6 @@ export class ProfileStatsService {
       localStorage.setItem(`recro_pinned_pl_${uid}`, JSON.stringify(this.pinnedPlaylistIds()));
     } catch {}
 
-    // Cloud push to account for cross-device synchronization (Phone / Tablet / PC)
     if (this.authService.isAuthenticated()) {
       this.syncStatsToCloud(statsObj, badgesObj);
     }
@@ -259,17 +247,14 @@ export class ProfileStatsService {
         const timeDiff = Math.abs(curTime - this.lastObservedCurrentTime);
         const wallDiff = (now - this.lastObservedTimestamp) / 1000;
 
-        // Честный подсчет в IRL: секунда засчитывается только если аудио реально воспроизводится и двигается
         if (this.lastObservedCurrentTime >= 0 && (timeDiff > 0.1 || (wallDiff >= 0.8 && wallDiff <= 1.5))) {
           this.totalListeningSeconds.update((s) => s + 1);
 
-          // Честное завершение трека в IRL: прослушано не менее 85% длительности (при длине трека > 15с)
           if (dur > 15 && curTime >= dur * 0.85 && !this.hasTrackCompletedThisPlay) {
             this.hasTrackCompletedThisPlay = true;
             this.registerTrackCompleted(curTrack);
           }
 
-          // Периодическое автосохранение раз в 15 реальных секунд прослушивания
           if (this.totalListeningSeconds() % 15 === 0) {
             this.saveState();
           }
@@ -285,7 +270,6 @@ export class ProfileStatsService {
 
   handleTrackChanged(newTrackId: string | null) {
     if (this.lastTrackId && this.lastTrackId !== newTrackId) {
-      // Честная серия без скипов: если прошлый трек играл более 7с и был переключен без завершения — сброс серии
       if (!this.hasTrackCompletedThisPlay && this.audioService.currentTime() > 7) {
         this.currentNoSkipStreak.set(0);
         this.saveState();
@@ -299,13 +283,11 @@ export class ProfileStatsService {
   private registerTrackCompleted(track: any) {
     this.completedTracksCount.update((c) => c + 1);
     
-    // Ночной эфир: только реальное прослушивание в интервале 01:00 — 05:00
     const hour = new Date().getHours();
     if (hour >= 1 && hour < 5) {
       this.nightTracksCount.update((n) => n + 1);
     }
 
-    // Инкремент серии без скипов
     const newStreak = this.currentNoSkipStreak() + 1;
     this.currentNoSkipStreak.set(newStreak);
     if (newStreak > this.maxNoSkipStreak()) {
@@ -315,7 +297,6 @@ export class ProfileStatsService {
     this.saveState();
   }
 
-  // Badges Definitions
   readonly allBadges = computed<BadgeItem[]>(() => {
     const hours = +(this.totalListeningSeconds() / 3600).toFixed(1);
     const completed = this.completedTracksCount();
@@ -405,7 +386,6 @@ export class ProfileStatsService {
 
     if (!this.claimedBadges().includes(badgeId)) {
       this.claimedBadges.update((list) => [...list, badgeId]);
-      // Auto-equip if less than 3 equipped
       if (this.equippedBadges().length < 3) {
         this.equippedBadges.update((list) => [...list, badgeId]);
       }
@@ -421,7 +401,6 @@ export class ProfileStatsService {
       this.equippedBadges.set(currentEquipped.filter((id) => id !== badgeId));
     } else {
       if (currentEquipped.length >= 3) {
-        // Replace oldest
         this.equippedBadges.set([...currentEquipped.slice(1), badgeId]);
       } else {
         this.equippedBadges.set([...currentEquipped, badgeId]);
@@ -444,7 +423,6 @@ export class ProfileStatsService {
     return this.pinnedPlaylistIds().includes(playlistId);
   }
 
-  // Summary stats
   readonly statsSummary = computed<ProfileStatsSummary>(() => {
     const totalSec = this.totalListeningSeconds();
     const hours = Math.floor(totalSec / 3600);
@@ -466,7 +444,6 @@ export class ProfileStatsService {
     const tracksList = this.libraryService.tracks();
     const totalTracks = tracksList.length;
 
-    // Artists count
     const artists = new Set(
       tracksList
         .map((t) => (t && t.artist ? t.artist.trim().toLowerCase() : ''))

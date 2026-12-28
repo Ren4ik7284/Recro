@@ -238,7 +238,6 @@ pub async fn get_library(
         }));
     }
 
-
     let station_rows = sqlx::query(
         r#"
         SELECT id, name, stream_url, genre, country, bitrate, favicon, is_custom
@@ -578,7 +577,6 @@ pub async fn save_library(
         )
     })?;
 
-    // Replicate changes to Turso cloud
     crate::turso::execute_write(
         r#"
         INSERT INTO user_sync_meta (user_id, updated_at, mix_settings, disliked_tracks)

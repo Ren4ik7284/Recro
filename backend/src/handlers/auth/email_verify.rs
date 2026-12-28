@@ -317,7 +317,6 @@ pub async fn verify_email_code(
         ));
     }
 
-    // Consume an attempt atomically before verifying to block concurrent brute-force races.
     let attempt_res = sqlx::query(
         "UPDATE email_verification_codes SET attempts = attempts + 1 WHERE user_id = ? AND code_hash = ? AND attempts < ?",
     )

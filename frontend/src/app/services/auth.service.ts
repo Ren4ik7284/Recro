@@ -143,9 +143,7 @@ export class AuthService {
         localStorage.setItem(this.USER_STORAGE_KEY, JSON.stringify(user));
       } catch {}
     }
-    // Remove legacy non-HttpOnly JS token cookie; backend sets HttpOnly Secure SameSite=Lax cookie.
     this.deleteCookie('recro_jwt_token');
-    // Do not mirror large user profile JSON into cookies (4KB limit & header bloat)
     this.deleteCookie('recro_user_data');
   }
 
@@ -232,10 +230,8 @@ export class AuthService {
         }
       }
     } catch {
-      // Do not destroy session on parse error
     }
 
-    // Фоновая проверка сессии на бэкенде
     if (typeof window !== 'undefined') {
       setTimeout(() => this.verifyRemoteSession(), 50);
     }
@@ -272,7 +268,6 @@ export class AuthService {
   }
 
   isValidPassword(password: string): boolean {
-    // Do not trim passwords so leading/trailing spaces are preserved consistently with backend.
     const len = Array.from(password).length;
     return len >= 6 && len <= 128;
   }
@@ -314,7 +309,6 @@ export class AuthService {
           localStorage.setItem(this.USER_STORAGE_KEY, JSON.stringify(merged));
         } catch {}
 
-        // If local device has an existing avatar/banner but server doesn't have it yet, push to cloud:
         if ((!user.avatar_url && merged.avatar_url) || (!user.banner_url && merged.banner_url)) {
           this.updateProfile({
             avatar_url: merged.avatar_url,

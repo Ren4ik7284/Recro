@@ -30,7 +30,6 @@ use crate::auth::{
 };
 use crate::AppState;
 
-
 pub(super) fn is_unique_constraint_error(err: &sqlx::Error) -> bool {
     if let Some(db_err) = err.as_database_error() {
         if let Some(code) = db_err.code() {
@@ -99,7 +98,6 @@ pub(super) async fn issue_verification_code_for_user(
     let code_hash = crate::email::hash_verification_code(user_id, email, &code, get_jwt_secret());
     let expires_at = now + crate::email::CODE_TTL_SECS;
 
-    // Atomically claim the send slot to prevent concurrent duplicate sends and enforce cooldown.
     let upsert_res = sqlx::query(
         r#"
         INSERT INTO email_verification_codes (user_id, email, code_hash, expires_at, attempts, last_sent_at, created_at)
@@ -153,7 +151,6 @@ pub(super) async fn issue_verification_code_for_user(
 
     if let Err(err) = crate::email::send_verification_email(mailer_cfg, email, username, &code).await
     {
-        // Roll back only our own row so a failed upstream send doesn't trap the user in cooldown.
         let _ = sqlx::query(
             "DELETE FROM email_verification_codes WHERE user_id = ? AND code_hash = ?",
         )

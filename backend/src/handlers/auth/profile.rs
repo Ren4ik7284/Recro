@@ -51,9 +51,7 @@ pub async fn get_me(
             (id, username, email, email_verified, avatar_url, banner_url, profile_tags)
         }
         None => {
-            // Если в локальном SQLite на Render контейнере пользователь еще не появился, запрашиваем Turso напрямую
             if let Some((cid, cname, cmail, cverified, cavatar, cbanner, ctags)) = crate::turso::query_user_by_id(&claims.sub).await {
-                // Кэшируем в локальный SQLite без затирания password_hash
                 let _ = sqlx::query(
                     "INSERT INTO users (id, username, password_hash, email, email_verified, avatar_url, banner_url, profile_tags, created_at)
                      VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)

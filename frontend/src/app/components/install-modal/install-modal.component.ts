@@ -23,8 +23,11 @@ export class InstallModalComponent {
   readonly installPlatformTab = this.pwaService.activeInstallTab;
 
   readonly selectedLinuxDistro = signal<'pwa' | 'deb' | 'rpm' | 'appimage' | 'aur'>('pwa');
+  readonly selectedWindowsDistro = signal<'setup' | 'portable' | 'pwa'>('setup');
   readonly selectedAndroidDistro = signal<'pwa' | 'apk'>('pwa');
   readonly selectedIosDistro = signal<'pwa' | 'ipa'>('pwa');
+
+  private readonly windowsReleaseBase = 'https://github.com/Ren4ik7284/Recro/releases/latest/download';
 
   getDownloadButtonLabel(): string {
     const tab = this.installPlatformTab();
@@ -55,7 +58,14 @@ export class InstallModalComponent {
       }
       return isRu ? 'Скачать IPA' : 'Download IPA';
     }
-    if (tab === 'windows' || tab === 'macos') {
+    if (tab === 'windows') {
+      const distro = this.selectedWindowsDistro();
+      if (distro === 'setup') return isRu ? 'Скачать Setup (.exe)' : 'Download Setup (.exe)';
+      if (distro === 'portable') return isRu ? 'Скачать Portable (.exe)' : 'Download Portable (.exe)';
+      if (this.pwaService.isStandalone()) return isRu ? 'Уже установлено' : 'Already installed';
+      return isRu ? 'Установить PWA' : 'Install PWA';
+    }
+    if (tab === 'macos') {
       if (this.pwaService.isStandalone()) return isRu ? 'Уже установлено' : 'Already installed';
       return isRu ? 'Установить PWA' : 'Install PWA';
     }
@@ -121,7 +131,18 @@ export class InstallModalComponent {
       } else {
         this.triggerDownload('/recro.ipa', 'recro.ipa');
       }
-    } else if (tab === 'windows' || tab === 'macos') {
+    } else if (tab === 'windows') {
+      const distro = this.selectedWindowsDistro();
+      if (distro === 'setup') {
+        this.triggerDownload(`${this.windowsReleaseBase}/Recro-Setup.exe`, 'Recro-Setup.exe');
+      } else if (distro === 'portable') {
+        this.triggerDownload(`${this.windowsReleaseBase}/Recro-Portable.exe`, 'Recro-Portable.exe');
+      } else if (this.canInstallPwa()) {
+        this.pwaService.promptInstall();
+      } else {
+        this.notify.emit(this.i18n.currentLang() === 'ru' ? 'Нажмите иконку установки в адресной строке браузера' : 'Click the install icon in your browser address bar');
+      }
+    } else if (tab === 'macos') {
       if (this.canInstallPwa()) {
         this.pwaService.promptInstall();
       } else {

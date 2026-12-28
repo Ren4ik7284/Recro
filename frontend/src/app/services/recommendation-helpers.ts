@@ -405,7 +405,6 @@ export function extractAllArtists(artist?: string, title?: string): string[] {
   }
 
   if (title && title.trim()) {
-    // 1. Explicit feat markers in title (feat, ft, при уч, с участием, фит)
     const featMatches = title.match(/(?:feat\.?|ft\.?|при\s+уч(?:\.|астии)?|с\s+участием|фит\.?)\s+([^()\[\]\-,]+)/giu);
     if (featMatches) {
       for (const fm of featMatches) {
@@ -417,7 +416,6 @@ export function extractAllArtists(artist?: string, title?: string): string[] {
       }
     }
 
-    // 2. Title "х / x / &" co-artist (e.g. "Телепорт х Онда Андар", "Track & OtherArtist")
     const titleCollabMatches = title.match(/\s+[-–—xх&]\s+([^\(\)\[\]]+)/giu);
     if (titleCollabMatches) {
       for (const tcm of titleCollabMatches) {
@@ -429,7 +427,6 @@ export function extractAllArtists(artist?: string, title?: string): string[] {
       }
     }
 
-    // 3. Parentheses co-artist: e.g. "(x Онда Андар)", "(онда андар)"
     const parenMatches = title.match(/\(([^)]+)\)|\[([^\]]+)\]/gu);
     if (parenMatches) {
       for (const pm of parenMatches) {
@@ -585,7 +582,6 @@ export function resolveEffectiveLanguage(
 ): MixLanguage {
   if (configuredLang === 'ru') return 'ru';
   if (configuredLang === 'en') return 'en';
-  // If configured as 'all' (default), respect 'all' so multilingual & Latin-titled tracks by CIS/underground artists aren't blocked!
   return 'all';
 }
 

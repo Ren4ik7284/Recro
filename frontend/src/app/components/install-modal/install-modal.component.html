@@ -189,13 +189,37 @@
             </div>
           }
         } @else if (installPlatformTab() === 'windows') {
-          <div class="dotify-row selected">
+          <div class="dotify-row" [class.selected]="selectedWindowsDistro() === 'setup'" (click)="selectedWindowsDistro.set('setup')">
             <div class="dotify-info">
-              <span class="dotify-title">Recro Desktop App</span>
-              <span class="dotify-sub">Windows 10 / 11 (PWA)</span>
+              <span class="dotify-title">{{ i18n.currentLang() === 'ru' ? 'Установщик (.exe)' : 'Installer (.exe)' }}</span>
+              <span class="dotify-sub">Windows 10 / 11, x64 (NSIS)</span>
             </div>
             <div class="dotify-check">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              @if (selectedWindowsDistro() === 'setup') {
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              }
+            </div>
+          </div>
+          <div class="dotify-row" [class.selected]="selectedWindowsDistro() === 'portable'" (click)="selectedWindowsDistro.set('portable')">
+            <div class="dotify-info">
+              <span class="dotify-title">{{ i18n.currentLang() === 'ru' ? 'Портативная версия (.exe)' : 'Portable (.exe)' }}</span>
+              <span class="dotify-sub">{{ i18n.currentLang() === 'ru' ? 'Без установки, запуск сразу' : 'No install required' }}</span>
+            </div>
+            <div class="dotify-check">
+              @if (selectedWindowsDistro() === 'portable') {
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              }
+            </div>
+          </div>
+          <div class="dotify-row" [class.selected]="selectedWindowsDistro() === 'pwa'" (click)="selectedWindowsDistro.set('pwa')">
+            <div class="dotify-info">
+              <span class="dotify-title">Recro Web App (PWA)</span>
+              <span class="dotify-sub">{{ i18n.currentLang() === 'ru' ? 'Установка через браузер' : 'Install via browser' }}</span>
+            </div>
+            <div class="dotify-check">
+              @if (selectedWindowsDistro() === 'pwa') {
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              }
             </div>
           </div>
         } @else if (installPlatformTab() === 'macos') {

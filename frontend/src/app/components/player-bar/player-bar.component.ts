@@ -64,7 +64,6 @@ export class PlayerBarComponent {
     const isMobileOrTablet = window.innerWidth <= 1024 || this.pwaService.isMobile();
     if (!isMobileOrTablet) return;
 
-    // Do not trigger full sheet if clicking directly on a button, slider or control
     const target = event.target as HTMLElement;
     if (target && target.closest('button, input, a, .vol-slider-wrap, .scrub-slider-container')) {
       return;
@@ -97,7 +96,6 @@ export class PlayerBarComponent {
     }
   }
 
-  // Scrubber Dragging State
   readonly isScrubbing = signal<boolean>(false);
   readonly scrubTime = signal<number>(0);
 

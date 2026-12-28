@@ -270,7 +270,6 @@ pub(crate) fn get_jwt_secret() -> &'static [u8] {
             }
         }
 
-        // Try reading persistent secret from disk so restarts do not invalidate tokens
         for path_str in &["/app/data/.jwt_secret", "/data/.jwt_secret", ".jwt_secret", "backend/.jwt_secret"] {
             let secret_path = std::path::Path::new(path_str);
             if let Ok(existing) = std::fs::read_to_string(secret_path) {
@@ -281,7 +280,6 @@ pub(crate) fn get_jwt_secret() -> &'static [u8] {
             }
         }
 
-        // If no secret file exists, generate a strong CSPRNG 64-char hex key (256 bits) and persist it with 0o600
         let new_secret = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
         {
             use std::io::Write;
@@ -297,7 +295,6 @@ pub(crate) fn get_jwt_secret() -> &'static [u8] {
                 return new_secret.into_bytes();
             }
         }
-        // If another thread/process created .jwt_secret concurrently, try reading it back before overwriting
         if let Ok(existing) = std::fs::read_to_string(".jwt_secret") {
             let trimmed = existing.trim();
             if trimmed.len() >= 32 {
@@ -529,7 +526,6 @@ pub async fn authenticate_request(
 
     let now = chrono::Utc::now().timestamp();
 
-    // 1. Check local SQLite user_sessions
     if let Ok(Some(row)) = sqlx::query_as::<_, (String, String, i64)>(
         "SELECT user_id, username, expires_at FROM user_sessions WHERE token = ? LIMIT 1",
     )
@@ -550,8 +546,6 @@ pub async fn authenticate_request(
         }
     }
 
-    // 2. Fallback to Turso cloud user_sessions (handles multi-node / container restarts).
-    // Stateless JWT fallback is intentionally disabled so revoked/logged-out tokens cannot be reused.
     if let Some((user_id, username, expires_at)) = crate::turso::query_session_by_token(token).await {
         if expires_at > now {
             let _ = sqlx::query(
@@ -891,7 +885,6 @@ mod tests {
         assert_eq!(claims.sub, "user-42");
         assert_eq!(claims.username, "ren4ik");
 
-        // Also verify an opaque/non-JWT token stored in user_sessions authenticates
         let now = chrono::Utc::now().timestamp();
         sqlx::query(
             "INSERT INTO user_sessions (token, user_id, username, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
@@ -943,7 +936,6 @@ mod tests {
 
         let pending = create_pending_verification_token("user-p1", "Pending@Gmail.com").unwrap();
 
-        // Must never verify as a normal session JWT or authenticate protected endpoints
         assert!(verify_jwt(&pending).is_err());
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -952,7 +944,6 @@ mod tests {
         );
         assert!(authenticate_request(&pool, &headers).await.is_err());
 
-        // Must authenticate email verification endpoints with normalized email scope
         match authenticate_email_verify_request(&pool, &headers).await.unwrap() {
             EmailVerifyPrincipal::Pending { user_id, email } => {
                 assert_eq!(user_id, "user-p1");
@@ -963,7 +954,6 @@ mod tests {
             }
         }
 
-        // Normal session JWT must not verify as a pending verification token
         let session_jwt = create_jwt("user-p1", "pending_user").unwrap();
         assert!(verify_pending_verification_token(&session_jwt).is_err());
     }

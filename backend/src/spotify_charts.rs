@@ -99,14 +99,12 @@ fn parse_kworb_html(html: &str) -> Vec<ParsedRawArtist> {
             continue;
         }
 
-        // Cell 0: Rank (position)
         let pos_str = cells[0].trim();
         let position = match pos_str.parse::<usize>() {
             Ok(p) => p,
             Err(_) => continue,
         };
 
-        // Cell 1: Artist name and Spotify link
         let cell1 = cells[1];
         let spotify_id = if let Some(href_pos) = cell1.find("href=\"") {
             let after_href = &cell1[href_pos + 6..];
@@ -145,7 +143,6 @@ fn parse_kworb_html(html: &str) -> Vec<ParsedRawArtist> {
             continue;
         }
 
-        // Cell 2: Monthly listeners
         let listeners = if cells.len() > 2 {
             let l = strip_tags(cells[2]).trim().to_string();
             if l.is_empty() { None } else { Some(l) }
@@ -153,7 +150,6 @@ fn parse_kworb_html(html: &str) -> Vec<ParsedRawArtist> {
             None
         };
 
-        // Cell 3: Daily diff
         let daily_diff = if cells.len() > 3 {
             let d = strip_tags(cells[3]).trim().to_string();
             if d.is_empty() { None } else { Some(d) }
@@ -161,7 +157,6 @@ fn parse_kworb_html(html: &str) -> Vec<ParsedRawArtist> {
             None
         };
 
-        // Cell 4: Peak
         let peak = if cells.len() > 4 {
             let p = strip_tags(cells[4]).trim().to_string();
             if p.is_empty() { None } else { Some(p) }
@@ -334,7 +329,6 @@ pub async fn update_spotify_charts() -> Result<Vec<ChartArtist>, String> {
         raw_artists.len()
     );
 
-    // Map existing pictures from cache to minimize network calls
     let mut existing_pictures = HashMap::new();
     {
         let guard = CHARTS_CACHE.read().await;
@@ -363,7 +357,6 @@ pub async fn update_spotify_charts() -> Result<Vec<ChartArtist>, String> {
         let picture = if let Some(existing) = existing_pictures.get(&name_lower) {
             Some(existing.clone())
         } else {
-            // Fetch picture: try Spotify embed first, then Deezer
             let sp_pic = if let Some(ref sp_id) = raw.spotify_id {
                 fetch_spotify_image(&client, sp_id).await
             } else {
@@ -388,7 +381,6 @@ pub async fn update_spotify_charts() -> Result<Vec<ChartArtist>, String> {
         });
     }
 
-    // Save to cache
     {
         let mut guard = CHARTS_CACHE.write().await;
         *guard = Some(final_artists.clone());
@@ -408,7 +400,6 @@ pub async fn update_spotify_charts() -> Result<Vec<ChartArtist>, String> {
 }
 
 pub async fn get_cached_spotify_top_artists(force: bool) -> Vec<ChartArtist> {
-    // 1. If not force, check in-memory cache
     if !force {
         let guard = CHARTS_CACHE.read().await;
         if let Some(cached) = &*guard {
@@ -418,7 +409,6 @@ pub async fn get_cached_spotify_top_artists(force: bool) -> Vec<ChartArtist> {
         }
     }
 
-    // 2. Check disk cache if in-memory empty and not force
     if !force {
         if let Some(from_disk) = load_cache_from_disk() {
             let mut guard = CHARTS_CACHE.write().await;
@@ -429,8 +419,6 @@ pub async fn get_cached_spotify_top_artists(force: bool) -> Vec<ChartArtist> {
         }
     }
 
-    // 3. Needs fetch (either force or cache is completely empty)
-    // Non-blocking: spawn update in background so HTTP client never hangs on Kworb/network latency
     tokio::spawn(async {
         if let Err(e) = update_spotify_charts().await {
             eprintln!("[SpotifyCharts] Background fetch error: {}", e);
@@ -447,14 +435,12 @@ pub async fn get_cached_spotify_top_artists(force: bool) -> Vec<ChartArtist> {
 pub async fn start_spotify_charts_worker() {
     println!("[SpotifyCharts] Background service initialized.");
 
-    // Load from disk immediately on boot
     if let Some(disk_data) = load_cache_from_disk() {
         let mut guard = CHARTS_CACHE.write().await;
         *guard = Some(disk_data);
         println!("[SpotifyCharts] Pre-warmed cache with persisted data from disk.");
     }
 
-    // Wait 3 seconds to let server boot, then check if we need initial fetch
     tokio::time::sleep(Duration::from_secs(3)).await;
 
     let needs_update = {
@@ -472,7 +458,6 @@ pub async fn start_spotify_charts_worker() {
         }
     }
 
-    // Scheduled background refresh every 6 hours
     loop {
         tokio::time::sleep(Duration::from_secs(CACHE_TTL_SECS)).await;
         println!("[SpotifyCharts] Running scheduled 6-hour daily update...");

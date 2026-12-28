@@ -15,7 +15,6 @@ export interface ExtractedResult {
   hasChapters?: boolean;
 }
 
-
 @Injectable({
   providedIn: 'root',
 })
@@ -32,8 +31,6 @@ export class LibraryService implements OnDestroy {
   readonly authService = inject(AuthService);
 
   // --- Ключи localStorage изолированы по user_id ---
-  // Гость использует 'guest', авторизованный — свой UUID.
-  // Это гарантирует что два пользователя на одном браузере видят только своё.
   private get storageUserId(): string {
     return this.authService.currentUser()?.id || 'guest';
   }
@@ -181,7 +178,6 @@ export class LibraryService implements OnDestroy {
           const key = `${trackObj.artist.trim().toLowerCase()}::${trackObj.title.trim().toLowerCase()}`;
           next.add(key);
         }
-        // Blacklist artist so they never play in recommendation mixes
         const artKey = `artist:${trackObj.artist.trim().toLowerCase()}`;
         next.add(artKey);
       }
@@ -335,7 +331,6 @@ export class LibraryService implements OnDestroy {
     this.initLibrary();
     if (typeof window !== 'undefined') {
       setTimeout(() => {
-        // Cold start race: detect in 15-30ms if user is in RU without VPN or using VPN in Europe
         this.checkBackendHealth(true).then((winner) => {
           this.syncWithBackendOnStartup();
           this.startAutoSync();
@@ -468,8 +463,6 @@ export class LibraryService implements OnDestroy {
     this.networkMonitorAbort = new AbortController();
     const signal = this.networkMonitorAbort.signal;
 
-    // Фоновый сторож кластера (каждые 45 секунд):
-    // Быстро проверяет активный узел, и только при сбое или редкой рекалибровке опрашивает резервы.
     let ticksSinceFullProbe = 0;
     this.edgeNodeMonitorInterval = setInterval(async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -481,7 +474,6 @@ export class LibraryService implements OnDestroy {
       } catch {}
     }, 45_000);
 
-    // Мгновенные триггеры при изменении состояния сети (VPN toggle, смена интерфейса, возврат во вкладку):
     const handleNetworkStateChange = (resetUnreachable = false) => {
       console.log('[Cluster] Network state change event detected. Probing cluster in real-time...');
       this.lastClusterDownAt = 0;
@@ -609,7 +601,6 @@ export class LibraryService implements OnDestroy {
   startAutoSync() {
     if (this.syncPollInterval || typeof window === 'undefined') return;
 
-    // Регулярная авто-синхронизация как резерв для SSE (раз в 2 минуты если SSE отключен)
     this.syncPollInterval = setInterval(() => {
       if (!this.isSseOpen) {
         this.syncAllWithBackend();
@@ -646,11 +637,9 @@ export class LibraryService implements OnDestroy {
       savedTracks = [];
     }
 
-    // Строгая изоляция по текущему storageUserId — никогда не подгружаем треки других аккаунтов или устаревшие гостевые ключи!
     if (typeof localStorage !== 'undefined') {
       const candidateMap = new Map<string, Track>(savedTracks.map((t) => [t.id, t]));
 
-      // Восстанавливаем только оффлайн-треки, принадлежащие текущему пользователю
       try {
         const offlineList = this.offlineService.getOfflineTracksForUser(this.storageUserId);
         if (offlineList && offlineList.length > 0) {
@@ -696,7 +685,6 @@ export class LibraryService implements OnDestroy {
       savedStations = [];
     }
 
-    // Очищаем любые устаревшие демонстрационные треки
     const rawTracksBefore = savedTracks;
     savedTracks = (savedTracks || []).filter((t) => !t.id.startsWith('default-track-') && !t.id.startsWith('starter-'));
     savedTracks = this.sanitizeTracks(savedTracks);
@@ -830,8 +818,6 @@ export class LibraryService implements OnDestroy {
 
   getDirectStreamNode(): string {
     const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
-    // Route production web audio streams through Vercel Edge (recro-player.vercel.app)
-    // instead of Cloudflare-proxied api.recro-player.ru, which stalls/resets at ~16 KB in RU.
     const isProdWebHost =
       currentHost === 'recro-player.ru' ||
       currentHost === 'www.recro-player.ru' ||
@@ -944,7 +930,6 @@ export class LibraryService implements OnDestroy {
     this.activeHealthCheckPromise = (async () => {
       try {
         const current = this.getBackendUrl();
-        // 1. Быстрая проверка текущего активного узла через легкий /api/health (без прокачки 21KB /api/home)
         if (!force && current) {
           try {
             const pingTimeoutMs = isCloudColdStartNode(current) ? 15000 : 3500;
@@ -959,7 +944,6 @@ export class LibraryService implements OnDestroy {
           } catch {}
         }
 
-        // 2. Проверяем доступные узлы кластера (пропускаем недавно отвалившиеся узлы, если есть живые кандидаты)
         const currentHostForCluster = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
         const rawCandidates = getClusterCandidates().filter((u) => {
           if (u.includes('vercel.app') && u !== VERCEL_NODE && !currentHostForCluster.includes('vercel.app')) return false;
@@ -1018,7 +1002,6 @@ export class LibraryService implements OnDestroy {
           const probePromises = candidates.map((u) =>
             pingNode(u).then((res) => {
               successful.push(res);
-              // Give same-origin sibling nodes a 40ms window, then immediately abort slow/dead tails
               if (!abortTimer) {
                 abortTimer = setTimeout(() => raceAbort.abort(), 40);
               }
@@ -1044,7 +1027,6 @@ export class LibraryService implements OnDestroy {
         this.lastClusterDownAt = 0;
         let winner = successful[0].url;
 
-        // Prefer official Vercel proxy over recro-player.ru because /api/health (27B) cannot detect 16KB stream stalls on recro-player.ru.
         const currentOrigin = (typeof window !== 'undefined' && window.location.origin) ? window.location.origin.replace(/\/+$/, '') : '';
         const preferredNode = successful.find((s) => s.url === VERCEL_NODE || (currentOrigin.includes('vercel.app') && s.url === currentOrigin));
         if (preferredNode) {
@@ -1743,7 +1725,6 @@ export class LibraryService implements OnDestroy {
             : [...this.defaultRadioStations]
         );
 
-        // If cloud library has never been populated (new account) and local device has tracks, upload them
         if (cloudTracks.length === 0 && localTracks.length > 0 && cloudUpdatedAt === 0) {
           await this.pushLibraryToBackend();
           this.isCloudSynced.set(true);
@@ -1752,7 +1733,6 @@ export class LibraryService implements OnDestroy {
 
         const localUpdatedAt = parseInt(localStorage.getItem(this.STORAGE_KEY_UPDATED_AT) || '0', 10);
 
-        // Bidirectional smart merge between local and cloud tracks
         const { merged: finalTracks, hasNewLocal } = this.mergeTrackLists(localTracks, cloudTracks);
         const { mergedPlaylists, hasNewLocalPlaylists } = this.mergePlaylistLists(this.playlists(), cloudPlaylists);
 
@@ -1784,7 +1764,6 @@ export class LibraryService implements OnDestroy {
         } catch {}
 
         if (hasNewLocal || hasNewLocalPlaylists || (finalTracks.length > cloudTracks.length && !forceCloud)) {
-          // Device had tracks or playlists that cloud lacked - push merged state to cloud
           await this.pushLibraryToBackend();
           try {
             localStorage.removeItem(this.STORAGE_KEY_CLOUD_UPDATED_AT);
@@ -2230,7 +2209,6 @@ export class LibraryService implements OnDestroy {
     this.persistTracks();
     this.persistPlaylists();
 
-    // Clean up only current user's storage keys (never touch other users' cached data)
     if (typeof localStorage !== 'undefined') {
       try {
         const purgeKeys = [this.STORAGE_KEY_TRACKS, this.STORAGE_KEY_FAVORITES];
@@ -2303,7 +2281,6 @@ export class LibraryService implements OnDestroy {
     this.persistPlaylists();
     this.pushLibraryToBackend();
   }
-
 
   deletePlaylist(playlistId: string) {
     const pl = this.playlists().find((p) => p.id === playlistId);
@@ -2562,7 +2539,6 @@ export class LibraryService implements OnDestroy {
       return fromIdb;
     }
 
-    // One-time migration from legacy localStorage
     if (typeof localStorage !== 'undefined') {
       try {
         const saved = localStorage.getItem(key);
@@ -2586,7 +2562,6 @@ export class LibraryService implements OnDestroy {
     const key = this.STORAGE_KEY_HISTORY;
     const cached = this.historyCache.get(key);
     if (cached) return cached;
-    // Trigger async hydration for subsequent calls
     void this.loadLocalHistoryAsync();
     if (typeof localStorage !== 'undefined') {
       try {
@@ -2618,16 +2593,13 @@ export class LibraryService implements OnDestroy {
       played_at: nowSec,
     };
 
-    // 1. Всегда надежно сохраняем в локальную историю устройства (IndexedDB)
     const currentList = await this.loadLocalHistoryAsync();
-    // Исключаем дубликаты за последние 3 секунды (защита от дребезга)
     const filtered = currentList.filter(
       (item) => !(item.track_id === track.id && Math.abs(item.played_at - nowSec) < 3)
     );
     filtered.unshift(newItem);
     this.saveLocalHistory(filtered);
 
-    // 2. Если авторизован и бэкенд на связи, синхронизируем с бэкендом
     if (this.isBackendOnline() && this.authService.isAuthenticated()) {
       try {
         await fetch(`${this.getBackendUrl()}/api/history`, {
@@ -2664,7 +2636,6 @@ export class LibraryService implements OnDestroy {
       });
       if (res.ok) {
         const remote: HistoryItem[] = await res.json();
-        // Объединяем удаленные и локальные данные
         const map = new Map<string, HistoryItem>();
         for (const item of [...remote, ...local]) {
           const key = `${item.track_id}_${item.played_at}`;
@@ -2703,7 +2674,6 @@ export class LibraryService implements OnDestroy {
   }
 
   async getWrappedStats(): Promise<WrappedStats | null> {
-    // 1. Пробуем бэкенд для авторизованного пользователя
     if (this.isBackendOnline() && this.authService.isAuthenticated()) {
       try {
         const res = await fetch(`${this.getBackendUrl()}/api/stats/wrapped`, {
@@ -2720,7 +2690,6 @@ export class LibraryService implements OnDestroy {
       } catch {}
     }
 
-    // 2. Если бэкенд не вернул данные, рассчитываем Музыкальный итог на клиенте из локальной истории!
     const history = await this.getHistory();
     const username = this.authService.currentUser()?.username || (typeof localStorage !== 'undefined' && localStorage.getItem('signal_custom_username')) || 'Слушатель';
 
@@ -2751,7 +2720,6 @@ export class LibraryService implements OnDestroy {
     const genreCounts = new Map<string, number>();
 
     for (const h of history) {
-      // Tracks
       const trackKey = h.track_id || `${h.track_artist} - ${h.track_title}`;
       const tEntry = trackCounts.get(trackKey);
       if (tEntry) {
@@ -2760,13 +2728,11 @@ export class LibraryService implements OnDestroy {
         trackCounts.set(trackKey, { item: h, count: 1 });
       }
 
-      // Artists
       if (h.track_artist && h.track_artist.trim()) {
         const a = h.track_artist.trim();
         artistCounts.set(a, (artistCounts.get(a) || 0) + 1);
       }
 
-      // Genres
       if (h.track_genre && h.track_genre.trim() && h.track_genre.toLowerCase() !== 'unknown') {
         const g = h.track_genre.trim();
         genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
@@ -2989,14 +2955,12 @@ export class LibraryService implements OnDestroy {
     }
   }
 
-
   async onUserLoggedIn() {
     this.revokeBlobUrlsForRemovedTracks(this.tracks(), []);
     this.tracks.set([]);
     this.playlists.set([]);
     this.activePlaylistId.set(null);
 
-    // 1. Проверяем наличие треков, добавленных до авторизации (в гостевом режиме)
     let guestTracks: Track[] = [];
     let guestPlaylists: Playlist[] = [];
     let guestFavs: string[] = [];
@@ -3011,7 +2975,6 @@ export class LibraryService implements OnDestroy {
 
     guestTracks = (guestTracks || []).filter((t) => !t.id.startsWith('default-track-'));
 
-    // 2. Загружаем локальный кэш, настройки микса и дизлайки вошедшего пользователя
     this.lastAuthUserId = this.storageUserId;
     this.mixConfig.set(this.loadInitialMixConfig());
     this.dislikedTrackIds.set(this.loadInitialDislikes());
@@ -3020,7 +2983,6 @@ export class LibraryService implements OnDestroy {
       window.dispatchEvent(new CustomEvent('recro:user-session-changed', { detail: { userId: this.storageUserId } }));
     }
 
-    // 3. Если были гостевые треки, мигрируем их в профиль пользователя
     if (guestTracks.length > 0) {
       const existingIds = new Set(this.tracks().map((t) => t.id));
       const existingUrls = new Set(this.tracks().map((t) => t.audioUrl));
@@ -3043,7 +3005,6 @@ export class LibraryService implements OnDestroy {
       }
     }
 
-    // 4. Очищаем гостевой кэш, чтобы при выходе из аккаунта музыка не оставалась
     try {
       localStorage.removeItem('signal_tracks_guest');
       localStorage.removeItem('signal_tracks');
@@ -3053,10 +3014,8 @@ export class LibraryService implements OnDestroy {
       localStorage.removeItem('signal_playlists');
     } catch {}
 
-    // 5. Синхронизируем с облачной базой данных
     await this.syncWithBackendOnStartup(true);
 
-    // 6. Если появились новые треки, сохраняем в облако
     if (this.tracks().length > 0) {
       await this.pushLibraryToBackend();
     }

@@ -17,7 +17,6 @@ export function resolveDefaultBackend(): string {
     return `http://${host}:8085`;
   }
 
-  // Host-specific origins that serve both frontend and backend directly
   if (host.includes('onrender.com')) {
     return window.location.origin.replace(/\/+$/, '');
   }
@@ -26,7 +25,6 @@ export function resolveDefaultBackend(): string {
     return MONOBLOCK_NODE;
   }
 
-  // Check if we have a valid saved healthy backend (purge dead/legacy nodes)
   if (typeof localStorage !== 'undefined') {
     try {
       const saved = localStorage.getItem('recro_fastest_backend');

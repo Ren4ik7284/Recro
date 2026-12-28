@@ -102,7 +102,6 @@ export class App implements OnInit, OnDestroy {
   get timerMoods() { return this.timerService.localizedMoods(); }
   readonly Math = Math;
 
-  // Сигналы первоначального экрана загрузки плеера (пока подгружаются обои и интерфейс)
   readonly isInitialLoading = signal<boolean>(true);
   readonly isInitialLoadingFading = signal<boolean>(false);
   readonly isMobileViewport = signal<boolean>(true);
@@ -193,7 +192,6 @@ export class App implements OnInit, OnDestroy {
   }
 
   constructor() {
-    // Отслеживание готовности фона/обоев для плавного завершения экрана загрузки
     effect(() => {
       const isBgReady = this.bgService.isBackgroundReady();
       if (isBgReady && this.isInitialLoading() && !this.isInitialLoadingFading()) {
@@ -201,7 +199,6 @@ export class App implements OnInit, OnDestroy {
       }
     });
 
-    // Динамический заголовок вкладки в браузере (Track - Artist | Recro)
     effect(() => {
       if (typeof document === 'undefined') return;
       const track = this.audioService.currentTrack();
@@ -214,7 +211,6 @@ export class App implements OnInit, OnDestroy {
       }
     });
 
-    // Toast notice listener
     effect(() => {
       const notice = this.audioService.toastNotice();
       if (notice) {
@@ -222,7 +218,6 @@ export class App implements OnInit, OnDestroy {
       }
     });
 
-    // Reset virtual scroll viewport offset when list filters change so list never renders scrolled past short results
     let lastFilterKey = '';
     effect(() => {
       const key = `${this.libraryService.selectedView()}|${this.libraryService.selectedGenre()}|${this.libraryService.searchQuery()}|${this.libraryService.activePlaylistId() || ''}`;
@@ -555,7 +550,6 @@ export class App implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
-    // Гарантированное снятие сплэш-экрана по таймауту безопасности (400мс)
     const initTimer = setTimeout(() => {
       if (this.isInitialLoading()) {
         this.dismissInitialLoading(0);
@@ -570,7 +564,6 @@ export class App implements OnInit, OnDestroy {
       if (cachedHome.charts && cachedHome.charts.length > 0) {
         this.charts.set(cachedHome.charts);
       }
-      // Silently revalidate home data in background without showing loading screen
       this.refreshHomeDataSilently();
     } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       this.homeLoadError.set(true);
@@ -580,8 +573,6 @@ export class App implements OnInit, OnDestroy {
 
     this.authService.fetchAuthConfig(this.libraryService.getBackendUrl());
 
-    // Prewarm the single My Wave starter on the server disk cache (returns 204 No Content:
-    // 0 MB client RAM, 0% client CPU) once initial UI render settles.
     const prewarmTimer = setTimeout(() => {
       if (!this.audioService.isPlaying() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
         this.audioService.prewarmSmartWaveStarter().catch(() => {});
@@ -589,7 +580,6 @@ export class App implements OnInit, OnDestroy {
     }, 1500);
     this.pendingTimeouts.push(prewarmTimer);
 
-    // Background auto-refresh of charts and popular music catalog every 20 minutes (only when tab is visible)
     this.homeRefreshIntervalId = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       this.refreshHomeDataSilently();
@@ -600,39 +590,30 @@ export class App implements OnInit, OnDestroy {
 
       const o = state.overlay;
 
-      // Lyrics
       if (o === 'lyrics') {
         this.lyricsService.openLyrics(false);
       } else if (this.lyricsService.isLyricsOpen()) {
         this.lyricsService.closeLyrics(false);
       }
 
-      // Visualizer
       if (o === 'visualizer') {
         this.audioService.openVisualizer(false);
       } else if (this.audioService.isVisualizerOpen()) {
         this.audioService.closeVisualizer(false);
       }
 
-      // Mobile player
       this.isMobilePlayerExpanded.set(o === 'player');
 
-      // Queue drawer
       this.isQueueDrawerOpen.set(o === 'queue');
 
-      // Add modal
       this.isAddModalOpen.set(o === 'add');
 
-      // Mobile playlists
       this.isMobilePlaylistsOpen.set(o === 'playlists');
 
-      // Create playlist
       this.isPlaylistModalOpen.set(o === 'playlist-new');
 
-      // Add to playlist
       this.isAddToPlaylistModalOpen.set(o === 'playlist-add');
 
-      // History
       if (o === 'history') {
         if (!this.isHistoryModalOpen()) {
           this.openHistoryModal(false);
@@ -641,13 +622,10 @@ export class App implements OnInit, OnDestroy {
         this.isHistoryModalOpen.set(false);
       }
 
-      // Mix settings
       this.isMixSettingsModalOpen.set(o === 'mix-settings');
 
-      // Auth
       this.isAuthModalOpen.set(o === 'auth');
 
-      // Wrapped
       if (o === 'wrapped') {
         if (!this.isWrappedModalOpen()) {
           this.openWrappedModal(false);
@@ -656,14 +634,12 @@ export class App implements OnInit, OnDestroy {
         this.isWrappedModalOpen.set(false);
       }
 
-      // PWA
       if (o === 'pwa') {
         this.pwaService.openInstallModal();
       } else if (this.isPwaModalOpen()) {
         this.pwaService.closeInstallModal();
       }
 
-      // Chart overlay
       if (o !== 'chart' && this.selectedChart()) {
         this.selectedChart.set(null);
       }
@@ -711,7 +687,6 @@ export class App implements OnInit, OnDestroy {
       return;
     }
     const sheet = e.currentTarget as HTMLElement;
-    // Only allow swipe-down to close if the sheet is at the top of its scroll container
     if (sheet && sheet.scrollTop > 6) {
       this.sheetTouchStartY = 0;
       this.sheetTouchCurrentY = 0;
@@ -1144,7 +1119,6 @@ export class App implements OnInit, OnDestroy {
   }
 
   showToast(msg: string) {
-    // Отменяем предыдущий таймаут чтобы новый тост не обнулился раньше времени
     if (this.toastTimeoutId !== null) {
       clearTimeout(this.toastTimeoutId);
     }
@@ -1170,7 +1144,6 @@ export class App implements OnInit, OnDestroy {
       : 'Войдите в аккаунт для этого действия';
     this.showToast(toastMsg);
 
-    // Легкая вибрация на смартфонах при блокировке действия
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
       try { navigator.vibrate(30); } catch {}
     }
@@ -1249,7 +1222,6 @@ export class App implements OnInit, OnDestroy {
     this.googleScriptFailed.set(false);
     const backendUrl = this.libraryService.getBackendUrl();
 
-    // Refresh auth config in the background so a slow config fetch never hides or delays the Google button
     this.authService.fetchAuthConfig(backendUrl).then(() => {
       const updatedId = this.authService.googleClientId();
       if (updatedId && updatedId !== this.googleInitializedClientId && this.isAuthModalOpen()) {
@@ -2010,7 +1982,6 @@ export class App implements OnInit, OnDestroy {
         this.lastHomeFetchTime = Date.now();
       }
     } catch {
-      // silent background refresh failure is non-fatal
     }
   }
 
@@ -2079,7 +2050,6 @@ export class App implements OnInit, OnDestroy {
       }
       this.cdr.markForCheck();
     } catch {
-      // silent non-fatal enrichment
     } finally {
       this.isLoadingHomeTopTracks = false;
     }
@@ -2813,7 +2783,6 @@ export class App implements OnInit, OnDestroy {
     this.showToast(`Плейлист "${pl.title}" удален`);
   }
 
-  // Playlist Track Drag and Drop (PC)
   readonly draggedTrackId = signal<string | null>(null);
   readonly dragOverTrackId = signal<string | null>(null);
   readonly dragOverPosition = signal<'top' | 'bottom' | null>(null);

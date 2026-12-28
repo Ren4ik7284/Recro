@@ -328,7 +328,6 @@ pub async fn fetch_deezer_artist_radio(artist_name: &str, limit: usize, base_url
         Ok(r) if r.status().is_success() => {
             if let Ok(data) = r.json::<serde_json::Value>().await {
                 if let Some(arr) = data["data"].as_array() {
-                    // Exact name match first to avoid picking completely wrong artists with higher fan counts
                     arr.iter()
                         .find(|a| {
                             a["name"].as_str().map(|n| n.trim().eq_ignore_ascii_case(canonical)).unwrap_or(false)

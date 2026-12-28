@@ -48,7 +48,6 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
   @Output() scrubStart = new EventEmitter<void>();
   @Output() scrubEnd = new EventEmitter<void>();
 
-  // Internal state
   isHovered = false;
   isDragging = false;
   hoverTime = 0;
@@ -68,7 +67,6 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
   private cachedActiveColor = '#ffffff';
   private cachedRemainingColor = 'rgba(255, 255, 255, 0.2)';
 
-  // Bound window listener references for safe removal
   private onWindowPointerMoveRef = (e: PointerEvent) => this.onWindowPointerMove(e);
   private onWindowPointerUpRef = (e: PointerEvent) => this.onWindowPointerUp(e);
 
@@ -185,7 +183,6 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
         this.lastTimestamp = timestamp - (delta % frameInterval);
 
         if (this.isVisible()) {
-          // Phase cycle speed: 2*PI radians in waveDuration ms
           const phaseSpeed = (Math.PI * 2) / Math.max(200, this.waveDuration);
           this.wavePhase = (this.wavePhase + delta * phaseSpeed) % (Math.PI * 2);
           this.draw();
@@ -307,7 +304,6 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    // Fast cached colors without getComputedStyle layout recalculation
     const activeColor = this.color || this.cachedActiveColor;
     const remainingColor = this.cachedRemainingColor;
 
@@ -319,13 +315,11 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
     const handleHeight = this.isDragging ? 18 : this.isHovered ? 16 : 14;
     const halfHandle = handleWidth / 2;
 
-    // Usable track bounds
     const startX = 2;
     const endX = width - 4;
     const availableWidth = endX - startX;
     const progressX = startX + pct * availableWidth;
 
-    // 1. Draw remaining unplayed track line (от бегунка до конца трека)
     const remainingStartX = Math.min(endX, progressX + halfHandle + 3);
     const remainingEndX = endX - 6;
 
@@ -339,14 +333,12 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
       ctx.shadowBlur = 0;
       ctx.stroke();
 
-      // Caelestia Shell signature endpoint dot at the far right
       ctx.beginPath();
       ctx.arc(endX - 2, centerY, 2.5, 0, Math.PI * 2);
       ctx.fillStyle = activeColor;
       ctx.fill();
     }
 
-    // 2. Draw animated Wavy line for played progress (от начала до бегунка)
     const waveEndX = Math.max(startX, progressX - (this.showHandle ? halfHandle + 2 : 0));
     const playedLength = waveEndX - startX;
 
@@ -362,12 +354,10 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
         const distFromStart = x - startX;
         const distFromEnd = waveEndX - x;
 
-        // Smooth envelope fade-in at start and fade-out at handle
         const envelopeIn = Math.min(1, distFromStart / 14);
         const envelopeOut = Math.min(1, distFromEnd / 14);
         const curAmp = baseAmp * envelopeIn * envelopeOut;
 
-        // Traveling sine wave formula (Caelestia Shell squiggly snake)
         const angle = ((x - startX) / wLen) * Math.PI * 2 - this.wavePhase;
         const y = centerY + Math.sin(angle) * curAmp;
         ctx.lineTo(x, y);
@@ -379,7 +369,6 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
       ctx.lineJoin = 'round';
       ctx.strokeStyle = activeColor;
 
-      // Apply glow only during interactive hover/drag to save software shadowBlur per 30fps frame
       if (this.isHovered || this.isDragging) {
         ctx.shadowColor = activeColor;
         ctx.shadowBlur = this.isDragging ? 8 : 6;
@@ -389,7 +378,6 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
       ctx.stroke();
     }
 
-    // 3. Draw Handle / Thumb (Pill/Capsule in Caelestia Shell style)
     if (this.showHandle) {
       const hx = Math.max(startX + halfHandle, Math.min(endX - halfHandle, progressX));
       const hy = centerY - handleHeight / 2;
@@ -504,7 +492,6 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
     window.removeEventListener('pointercancel', this.onWindowPointerUpRef);
   }
 
-  // Keyboard accessibility
   @HostListener('keydown', ['$event'])
   onKeyDown(e: KeyboardEvent): void {
     if (this.disabled || !this.max) return;

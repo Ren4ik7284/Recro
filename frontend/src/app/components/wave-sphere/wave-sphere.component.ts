@@ -71,8 +71,6 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
   private rx = 0.38;
   private ry = 0.25;
   private burst = 0;
-  // 0 = tightly assembled almost-whole sphere (paused/idle)
-  // 1 = scattered orbiting shards & particles (playing)
   private scatter = 0;
   private smoothSpeed = 0.0022;
   private reducedMotion = false;
@@ -128,7 +126,6 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
         this.rafId = null;
         return;
       }
-      // Idle paused sphere gently rotates at ~20fps instead of burning 60fps
       const targetScatter = this.isPlaying ? 1 : 0;
       const isSettledIdle = !this.isPlaying && Math.abs(this.scatter - targetScatter) < 0.004 && this.burst < 0.005;
       const minInterval = isSettledIdle ? 50 : 0;
@@ -229,11 +226,9 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
     const rate = Math.max(0.5, Math.min(2.0, this.audioService.playbackSpeed?.() || 1));
     const bpmFactor = Math.max(0.55, Math.min(1.65, bpm / 120));
 
-    // Smoothly assemble when paused, scatter outward when playing
     const targetScatter = this.isPlaying ? 1 : 0;
     this.scatter += (targetScatter - this.scatter) * 0.045;
 
-    // Gentle steady rotation scaled calmly by track speed when playing
     const targetSpeed = this.isPlaying ? 0.0055 * bpmFactor * rate : 0.0022;
     this.smoothSpeed += (targetSpeed - this.smoothSpeed) * 0.05;
 
@@ -244,14 +239,12 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
 
     ctx.clearRect(0, 0, 600, 600);
 
-    // Subtle soft ambient halo
     const glow = ctx.createRadialGradient(300, 300, 24, 300, 300, 245);
     glow.addColorStop(0, `rgba(255,255,255,${(0.06 + this.scatter * 0.08).toFixed(3)})`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, 600, 600);
 
-    // 3D Orbiting Particles: pulled close on pause, scattered outward on play
     for (const p of this.dust) {
       const rp = this.rot(
         [p.x, p.y, p.z],
@@ -267,7 +260,6 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
       ctx.fill();
     }
 
-    // Inner counter-rotating geodesic lattice
     const innerR = 96 + this.scatter * 12;
     for (const f of this.geo80) {
       if (f.seed > 0.55) continue;
@@ -284,7 +276,6 @@ export class WaveSphereComponent implements AfterViewInit, OnChanges, OnDestroy 
       ctx.stroke();
     }
 
-    // Outer 80-facet shell: almost whole sphere on pause -> scattered shards orbiting on play
     const sorted = this.geo80
       .map((f) => {
         const rc = this.rot(f.c, this.rx, this.ry);

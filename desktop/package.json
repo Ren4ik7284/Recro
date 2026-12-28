@@ -8,13 +8,37 @@
   "scripts": {
     "start": "electron .",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder --linux AppImage deb --x64"
+    "dist": "electron-builder --linux AppImage deb --x64",
+    "dist:win": "electron-builder --win nsis portable --x64"
   },
   "build": {
     "appId": "com.recro.musicplayer",
     "productName": "Recro",
     "directories": {
       "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "Recro-Setup.exe"
+    },
+    "portable": {
+      "artifactName": "Recro-Portable.exe"
     },
     "linux": {
       "target": [

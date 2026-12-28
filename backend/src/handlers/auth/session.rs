@@ -140,7 +140,6 @@ pub(super) async fn register_impl(
         ));
     }
 
-    // Preserve exact password bytes (do not trim whitespace) and wipe plaintext on drop.
     let password_raw = Zeroizing::new(payload.password.clone());
     let password_hash = tokio::task::spawn_blocking(move || hash_password(&password_raw))
         .await
@@ -289,7 +288,6 @@ pub async fn login(
     }
 
     let login = payload.login.trim();
-    // Preserve exact password bytes (do not trim whitespace).
     let password = payload.password.as_str();
 
     if login.is_empty() {
@@ -370,7 +368,6 @@ pub async fn login(
             (uid, uname, phash, umail, uverified, uavatar, ubanner, utags)
         }
         None => {
-            // Если локальный SQLite не содержит пользователя, проверяем Turso cloud
             if let Some((cid, cname, cpass, cmail, cverified, cavatar, cbanner, ctags)) = crate::turso::query_user_for_login(login).await {
                 let _ = sqlx::query(
                     "INSERT INTO users (id, username, password_hash, email, email_verified, avatar_url, banner_url, profile_tags, created_at)
@@ -438,7 +435,6 @@ pub async fn login(
         ));
     }
 
-    // Transparently migrate legacy bcrypt or weaker Argon2 hashes to Argon2id on successful login.
     if should_upgrade_hash {
         let password_for_rehash = Zeroizing::new(password.to_string());
         if let Ok(Ok(new_hash)) = tokio::task::spawn_blocking(move || hash_password(&password_for_rehash)).await {
@@ -472,7 +468,6 @@ pub async fn login(
         log_security_event("login_success", &ip, &masked_login, "ok");
     }
 
-    // Block session issuance until an attached email address is verified.
     if let Some(ref email) = user_email {
         let normalized_email = email.trim().to_ascii_lowercase();
         if !normalized_email.is_empty() && !user_email_verified {

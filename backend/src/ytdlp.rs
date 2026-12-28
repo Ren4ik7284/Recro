@@ -67,7 +67,6 @@ pub fn clean_youtube_title_and_artist(
     raw_title: &str,
     uploader: Option<&str>,
 ) -> (String, String) {
-    // 1. Приоритет официальным метаданным Content ID / YouTube Music
     if let (Some(t), Some(a)) = (raw_track, raw_artist) {
         let ct = t.trim();
         let ca = a.trim();
@@ -79,7 +78,6 @@ pub fn clean_youtube_title_and_artist(
     let mut artist = raw_artist.unwrap_or("").trim().to_string();
     let mut title = raw_track.unwrap_or("").trim().to_string();
 
-    // 2. Если название не задано через Content ID — парсим raw_title
     if title.is_empty() {
         let mut s = raw_title.trim().to_string();
 
@@ -100,7 +98,6 @@ pub fn clean_youtube_title_and_artist(
                     let mut final_artist = cand_artist.to_string();
                     let mut final_title = parts[1..].join(sep).trim().to_string();
 
-                    // Если cand_artist это лейбл/канал — смотрим, нет ли настоящего артиста внутри final_title
                     if is_curator_or_label(cand_artist) {
                         for sub_sep in separators {
                             if final_title.contains(sub_sep) {
@@ -134,14 +131,12 @@ pub fn clean_youtube_title_and_artist(
         }
     }
 
-    // 3. Fallback артиста на uploader
     if artist.is_empty() {
         if let Some(u) = uploader {
             artist = u.trim().to_string();
         }
     }
 
-    // 4. Очистка артиста от суффиксов каналов
     let artist_noise = [" - Topic", " Topic", "VEVO", " Vevo", " Official", " Records", " Music", " Channel", " Label"];
     for suf in artist_noise {
         if artist.ends_with(suf) {
@@ -149,10 +144,8 @@ pub fn clean_youtube_title_and_artist(
         }
     }
 
-    // 5. Очистка названия от шума видеоклипов
     title = strip_video_title_noise(&title);
 
-    // 6. Очистка кавычек
     title = title.trim_matches(|c| c == '«' || c == '»' || c == '"' || c == '\'').trim().to_string();
 
     if title.is_empty() {

@@ -2,9 +2,10 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, globalShortcut, ipcMain, sh
 const path = require('path');
 const fs = require('fs');
 
-// Native Linux optimizations: Wayland auto-detection, hardware acceleration, smooth audio playback
-app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
-app.commandLine.appendSwitch('enable-features', 'WaylandWindowDecorations');
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  app.commandLine.appendSwitch('enable-features', 'WaylandWindowDecorations');
+}
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
@@ -112,7 +113,8 @@ function registerMediaShortcuts(win) {
 }
 
 function createWindow() {
-  const iconPath = path.join(__dirname, '../assets/icon-512.png');
+  const iconFile = process.platform === 'win32' ? '../assets/icon.ico' : '../assets/icon-512.png';
+  const iconPath = path.join(__dirname, iconFile);
   const appIcon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : undefined;
 
   mainWindow = new BrowserWindow({
@@ -128,7 +130,7 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
-      backgroundThrottling: false, // Do not throttle background audio playback!
+      backgroundThrottling: false,
       webSecurity: true
     }
   });
@@ -136,7 +138,6 @@ function createWindow() {
   createTray(mainWindow);
   registerMediaShortcuts(mainWindow);
 
-  // Determine URL to load
   const targetUrl = process.env.RECRO_URL || process.env.APP_URL || 'https://recro-player.vercel.app';
   const localDist = path.join(__dirname, '../../dist_frontend/index.html');
 
@@ -150,7 +151,6 @@ function createWindow() {
     });
   }
 
-  // Intercept close to minimize to tray instead of quitting
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
       event.preventDefault();
@@ -179,7 +179,6 @@ function createWindow() {
     }
   });
 
-  // Handle external links safely
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
@@ -204,7 +203,6 @@ function isTrustedSender(event) {
   }
 }
 
-// IPC handlers from Web App
 ipcMain.on('recro:playback-state', (event, state) => {
   if (!isTrustedSender(event)) return;
   currentTrackMeta.isPlaying = state === 'playing';
@@ -226,7 +224,6 @@ ipcMain.on('recro:minimize-tray', (event) => {
   updateTrayMenu();
 });
 
-// Single instance lock
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.quit();

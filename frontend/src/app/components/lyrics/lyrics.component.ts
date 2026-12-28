@@ -78,7 +78,6 @@ export class LyricsComponent {
   private lastScrolledIndex = -1;
 
   constructor() {
-    // Автоскролл к активной строке караоке
     effect(() => {
       const activeIdx = this.lyricsService.activeLineIndex();
       const isLocked = this.lyricsService.isAutoScrollLocked();
@@ -89,7 +88,6 @@ export class LyricsComponent {
       }
     });
 
-    // Сброс прокрутки при смене трека
     effect(() => {
       const track = this.audioService.currentTrack();
       if (track) {
@@ -105,7 +103,6 @@ export class LyricsComponent {
   handleKeyDown(event: KeyboardEvent) {
     if (!this.lyricsService.isLyricsOpen()) return;
 
-    // Do not trigger hotkeys if user is focused on an input or textarea
     const targetTag = (event.target as HTMLElement)?.tagName?.toLowerCase();
     if (targetTag === 'input' || targetTag === 'textarea') return;
 
@@ -118,7 +115,6 @@ export class LyricsComponent {
     if (!this.scrollContainer) return;
     const container = this.scrollContainer.nativeElement;
 
-    // Во время вступительного проигрыша (до первой строчки вокала) держим прокрутку вверху
     if (index < 0) {
       if (this.lastScrolledIndex !== -1) {
         this.lastScrolledIndex = -1;
@@ -134,7 +130,6 @@ export class LyricsComponent {
     if (lineElement) {
       this.lastScrolledIndex = index;
 
-      // Стабильный расчет смещения элемента относительно контейнера, не подверженный гонкам промежуточных кадров
       let elTop = 0;
       let curr: HTMLElement | null = lineElement;
       while (curr && curr !== container) {

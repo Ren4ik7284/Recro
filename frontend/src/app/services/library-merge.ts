@@ -23,7 +23,6 @@ deletedIds: Set<string>
   const mergedMap = new Map<string, Track>();
   const titleArtistMap = new Map<string, string>();
 
-  // 1. Сначала добавляем локальные треки, чтобы сохранить их точный порядок (треки больше никогда не прыгают!)
   for (const lt of localTracks) {
     if (
       !lt ||
@@ -46,7 +45,6 @@ deletedIds: Set<string>
   const cloudIds = new Set(cloudTracks.map((t) => t.id));
   const hasNewLocal = localTracks.some((t) => t && t.id && !cloudIds.has(t.id) && !t.id.startsWith('default-track-') && !t.id.startsWith('radio-'));
 
-  // 2. Добавляем обновления из облака и прикрепляем новые облачные треки в конец
   for (const ct of cloudTracks) {
     if (
       !ct ||
@@ -170,7 +168,6 @@ export function sanitizeStationsPure(stations: RadioStation[], defaultRadioStati
     })
     .filter((st) => !isBroken(st.streamUrl));
 
-  // Ensure all default radio stations exist
   for (const def of defaultRadioStations) {
     const existing = sanitized.find((s) => s.id === def.id || (s.name && s.name.toLowerCase() === def.name.toLowerCase()));
     if (!existing) {
@@ -209,8 +206,6 @@ export function sanitizeTracksPure(tracks: Track[], backendUrl: string): Track[]
       audioUrl = `${backendUrl || ''}/api/stream?title=${cleanTitle}&artist=${cleanArtist}${idParam}`;
     }
 
-    // Rewrites all /api/ endpoints (e.g. /api/stream, /api/cover) to current backendUrl,
-    // regardless of whether they were originally stored with localhost, raw IP (80.87.202.157), or another domain
     if (backendUrl) {
       const idx = audioUrl.indexOf('/api/');
       if (idx !== -1) {

@@ -1,7 +1,6 @@
 
 use crate::security::{replace_case_insensitive, truncate_before_case_insensitive};
 
-
 pub fn clean_title(title: &str) -> String {
     let mut s = title.to_string();
     while let Some(open) = s.find('[') {
@@ -249,7 +248,6 @@ pub(super) fn calc_match_score(
         return 0.0;
     }
 
-    // 1. Duration check: generous tolerance with progressive penalty, bonus for close match
     let mut dur_penalty = 0.0;
     let mut dur_bonus = 0.0;
     if let (Some(ed), Some(cd)) = (exp_dur, cand_dur) {
@@ -270,7 +268,6 @@ pub(super) fn calc_match_score(
         }
     }
 
-    // 2. Title matching
     let is_swapped = (!exp_a.is_empty() && (cand_t.contains(&exp_a) || exp_a.contains(&cand_t)))
         && (cand_a.contains(&exp_t) || exp_t.contains(&cand_a));
 
@@ -306,7 +303,6 @@ pub(super) fn calc_match_score(
         title_ratio * 45.0
     };
 
-    // 3. Artist matching
     let mut artist_matched = false;
     let mut artist_score = 0.0;
 
@@ -339,12 +335,9 @@ pub(super) fn calc_match_score(
     }
 
     if !artist_matched {
-        // If 1-word title, artist match is strictly required to avoid mixing up distinct songs
         if exp_words.len() <= 1 {
             return 0.0;
         }
-        // If multi-word title has high match (>= 70% or exact), allow candidate with lower artist score
-        // (e.g. YouTube uploader channel name often differs from actual metadata artist)
         if title_ratio >= 0.70 {
             artist_score = 10.0;
         } else {

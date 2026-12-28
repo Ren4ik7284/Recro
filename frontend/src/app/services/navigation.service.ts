@@ -98,19 +98,16 @@ export class NavigationService {
 
     const parts = clean.split('/').filter(Boolean);
 
-    // Прямой оверлей без префикса вкладки (например #/lyrics)
     if (KNOWN_OVERLAYS.has(parts[0])) {
       return { tab: this.currentTab() || 'all', overlay: parts[0] as AppOverlay };
     }
 
-    // Вкладка плейлиста: #/playlist/:id или #/playlist/:id/lyrics
     if (parts[0] === 'playlist') {
       const plId = parts[1] || null;
       const overlay = parts[2] && KNOWN_OVERLAYS.has(parts[2]) ? (parts[2] as AppOverlay) : null;
       return { tab: 'playlist', playlistId: plId, overlay };
     }
 
-    // Обычная вкладка: #/favorites или #/favorites/lyrics
     if (KNOWN_TABS.has(parts[0])) {
       const overlay = parts[1] && KNOWN_OVERLAYS.has(parts[1]) ? (parts[1] as AppOverlay) : null;
       return { tab: parts[0] as AppTab, overlay };

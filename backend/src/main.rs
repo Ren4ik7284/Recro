@@ -123,7 +123,6 @@ async fn main() {
         http_client,
     };
 
-    // Periodic in-memory cache & rate-limit eviction to keep long-running VPS RAM flat
     {
         let cleanup_state = state.clone();
         tokio::spawn(async move {
@@ -307,7 +306,6 @@ async fn main() {
     let addr = SocketAddr::from((ip, port));
     println!("Server running on http://{}:{}", ip, port);
 
-    // Start background auto-refresher for all charts, viral trends and popular catalogs
     handlers::charts::spawn_charts_background_refresher();
 
     let listener = match tokio::net::TcpListener::bind(addr).await {

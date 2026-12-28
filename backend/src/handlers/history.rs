@@ -112,7 +112,6 @@ pub async fn record_play(
         .execute(&state.pool)
         .await;
 
-    // Prune history periodically (1 out of ~10 plays) to avoid running subquery count on every track
     if fastrand::u8(..10) == 0 {
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM listening_history WHERE user_id = ?")
             .bind(&claims.sub)

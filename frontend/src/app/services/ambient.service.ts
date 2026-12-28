@@ -61,7 +61,6 @@ export class AmbientService {
 
   private cancelCurrentImage() {
     if (this.currentImg) {
-      // Обнуляем handlers и src — браузер прекратит загрузку
       this.currentImg.onload = null;
       this.currentImg.onerror = null;
       this.currentImg.src = '';
@@ -70,7 +69,6 @@ export class AmbientService {
   }
 
   private updateColorsForTrack(title: string, artist: string, coverUrl?: string | null) {
-    // Сначала мгновенно выставляем текстовый фоллбэк — без ожидания картинки
     const textFallback = this.generatePaletteFromText(`${title} ${artist}`);
     this.palette.set(textFallback);
 
@@ -96,7 +94,6 @@ export class AmbientService {
   }
 
   private extractPaletteFromImage(url: string) {
-    // Отменяем предыдущую загрузку — предотвращает накопление Image объектов
     this.cancelCurrentImage();
 
     const img = new Image();
@@ -105,14 +102,12 @@ export class AmbientService {
     img.referrerPolicy = 'no-referrer';
 
     img.onerror = () => {
-      // Ошибка CORS или 404 — просто очищаем, текстовый фоллбэк уже выставлен
       if (this.currentImg === img) {
         this.currentImg = null;
       }
     };
 
     img.onload = () => {
-      // Проверяем что этот Image всё ещё актуален (трек не сменился пока грузился)
       if (this.currentImg !== img) return;
       this.currentImg = null;
 
@@ -161,7 +156,6 @@ export class AmbientService {
           });
         }
       } catch {
-        // Silent fallback to text-generated palette on CORS restrictions
       }
     };
 

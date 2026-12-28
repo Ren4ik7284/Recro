@@ -81,7 +81,6 @@ async fn get_recommendations_inner(
         let is_russian = is_russian_artist(artist);
         let feat_query = format!("{} feat", artist);
 
-        // Run Deezer radio, feat search, and SoundCloud search concurrently in parallel!
         let (dz_tracks, dz_feats, sc_res) = tokio::join!(
             fetch_deezer_artist_radio(artist, limit * 2, &base_url),
             execute_deezer_search(&feat_query, 6, &base_url),
@@ -272,7 +271,6 @@ async fn get_similar_tracks_inner(
         let is_russian = is_russian_artist(artist);
         let feat_query = format!("{} feat", artist);
 
-        // Run Deezer radio, feat search, and SoundCloud search concurrently in parallel!
         let (dz_tracks, dz_feats, sc_res) = tokio::join!(
             fetch_deezer_artist_radio(artist, limit * 2, &base_url),
             execute_deezer_search(&feat_query, 6, &base_url),
@@ -384,7 +382,6 @@ async fn get_similar_tracks_inner(
 
     fastrand::shuffle(&mut tracks);
 
-    // Cache all collected tracks
     if !tracks.is_empty() {
         insert_search_cache(&state, cache_key, tracks.clone());
     }
@@ -593,7 +590,6 @@ pub async fn discover_wave(
         }
     }
 
-    // Mix in breakout / rapidly rising candidates (up to ~35% of the requested limit).
     let max_breakout = ((limit as f32) * 0.35).ceil() as usize;
     let mut added_breakout = 0usize;
     for (track, score) in momentum_candidates {
@@ -610,7 +606,6 @@ pub async fn discover_wave(
         added_breakout += 1;
     }
 
-    // Light momentum-weighted shuffle so rising tracks surface higher without deterministic loops.
     let mut keyed: Vec<(f32, WaveTrack)> = collected
         .into_iter()
         .map(|wt| {
@@ -675,7 +670,6 @@ pub(super) async fn fetch_artist_latest_albums(client: &reqwest::Client, artist_
     let mut albums = Vec::new();
     let encoded = urlencoding::encode(artist_name);
 
-    // 1. Deezer: resolve artist ID -> get artist discography
     let search_url = format!("https://api.deezer.com/search/artist?q={}&limit=1", encoded);
     if let Ok(resp) = client.get(&search_url).header("User-Agent", "Mozilla/5.0").send().await {
         if let Ok(json) = resp.json::<serde_json::Value>().await {
@@ -721,7 +715,6 @@ pub(super) async fn fetch_artist_latest_albums(client: &reqwest::Client, artist_
         }
     }
 
-    // 2. Fallback to iTunes if Deezer returned nothing
     if albums.is_empty() {
         let itunes_url = format!("https://itunes.apple.com/search?term={}&entity=album&attribute=artistTerm&limit=6", encoded);
         if let Ok(resp) = client.get(&itunes_url).header("User-Agent", "Mozilla/5.0").send().await {

@@ -87,11 +87,9 @@ pub fn is_private_or_restricted_ip(ip: IpAddr) -> bool {
                 return is_restricted_ipv4(v4);
             }
             let seg = v6.segments();
-            // Deprecated IPv4-compatible ::/96, ::, ::1
             if seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0 {
                 return true;
             }
-            // NAT64 well-known prefix 64:ff9b::/96
             if seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0 {
                 let v4 = Ipv4Addr::new(
                     (seg[6] >> 8) as u8,
@@ -305,7 +303,6 @@ pub fn get_client_ip(
         .unwrap_or_else(|_| crate::config::is_cloud_env());
 
     if trust_proxy {
-        // Parse X-Forwarded-For right-to-left: trusted proxies append on the right, attacker controls the left.
         let mut fallback_private_ip: Option<IpAddr> = None;
         if let Some(forwarded) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
             let parsed_ips: Vec<IpAddr> = forwarded
@@ -321,8 +318,6 @@ pub fn get_client_ip(
             }
             fallback_private_ip = parsed_ips.last().copied();
         }
-        // If X-Forwarded-For contained only loopback/private proxy hops (e.g. cloudflared -> Caddy),
-        // prefer a public IP from X-Real-IP / CF-Connecting-IP before falling back to loopback.
         for hdr in ["x-real-ip", "cf-connecting-ip"] {
             if let Some(val) = headers.get(hdr).and_then(|v| v.to_str().ok()) {
                 if let Ok(ip) = val.trim().parse::<IpAddr>() {

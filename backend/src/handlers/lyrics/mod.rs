@@ -23,7 +23,6 @@ use std::time::Instant;
 use crate::security::{check_rate_limit, get_client_ip};
 use crate::AppState;
 
-
 #[derive(Debug, Deserialize)]
 pub struct LyricsQuery {
     pub title: String,
@@ -43,7 +42,6 @@ pub struct LyricsResponse {
 }
 
 pub type LyricsCache = Arc<Mutex<HashMap<String, (LyricsResponse, Instant)>>>;
-
 
 fn insert_lyrics_cache(state: &AppState, key: String, resp: LyricsResponse) {
     if let Ok(mut cache) = state.lyrics_cache.lock() {
@@ -109,7 +107,6 @@ pub async fn get_lyrics(
 
     let client = state.http_client.clone();
 
-    // Быстрая студийная нормализация метаданных через Deezer API (чистые названия, студийный хрон)
     if let Some((d_title, d_artist, d_dur)) = fetch_deezer_metadata(&client, &clean_t, &clean_a).await {
         if clean_t.is_empty() || clean_t.len() > 60 {
             clean_t = d_title;
@@ -122,31 +119,26 @@ pub async fn get_lyrics(
         }
     }
 
-    // 1. Try LRCLIB (Clean studio metadata)
     if let Some(resp) = fetch_lrclib(&client, &clean_t, &clean_a, target_duration).await {
         insert_lyrics_cache(&state, cache_key, resp.clone());
         return Ok(Json(resp));
     }
 
-    // 2. Try NetEase Cloud Music (гигантская база караоке: русский рэп, поп, инди, мировые хиты)
     if let Some(resp) = fetch_netease(&client, &clean_t, &clean_a, target_duration).await {
         insert_lyrics_cache(&state, cache_key, resp.clone());
         return Ok(Json(resp));
     }
 
-    // 3. Try Kugou
     if let Some(resp) = fetch_kugou(&client, &clean_t, &clean_a, target_duration).await {
         insert_lyrics_cache(&state, cache_key, resp.clone());
         return Ok(Json(resp));
     }
 
-    // 4. Try Genius (Massive database: Russian rap/indie, Onda Andar, underground, world hits)
     if let Some(resp) = fetch_genius(&client, &clean_t, &clean_a).await {
         insert_lyrics_cache(&state, cache_key, resp.clone());
         return Ok(Json(resp));
     }
 
-    // 5. Try Lyrics.ovh (Plain text fallback)
     if let Some(resp) = fetch_lyrics_ovh(&client, &clean_t, &clean_a).await {
         insert_lyrics_cache(&state, cache_key, resp.clone());
         return Ok(Json(resp));

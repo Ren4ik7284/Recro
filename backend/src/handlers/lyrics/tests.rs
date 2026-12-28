@@ -2,7 +2,6 @@ use super::*;
 
     #[test]
     fn test_calc_match_score_rejects_wrong_artist() {
-        // "Cold" by "BoyWithUke" vs "Cold Water" by "Major Lazer"
         let score = calc_match_score(
             "Cold",
             "BoyWithUke",
@@ -45,9 +44,6 @@ use super::*;
 
     #[test]
     fn test_calc_match_score_accepts_multiword_title_with_uploader_channel() {
-        // Track: "люблю москву но снится london"
-        // Expected artist: "wastedheart" (YouTube channel)
-        // Candidate artist: "vers1zee" (Real artist on LRCLIB)
         let score = calc_match_score(
             "люблю москву но снится london",
             "wastedheart",

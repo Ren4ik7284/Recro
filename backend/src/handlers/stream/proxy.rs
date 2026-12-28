@@ -9,7 +9,6 @@ use std::time::Duration;
 use crate::config::CLOUD_FALLBACK_URL;
 use crate::models::StreamParams;
 
-
 pub(super) async fn proxy_direct_stream(
     client: &reqwest::Client,
     target: &str,
@@ -85,7 +84,6 @@ pub(super) async fn proxy_direct_stream(
     let body = Body::from_stream(upstream.bytes_stream());
     Ok((status, res_headers, body).into_response())
 }
-
 
 pub(super) fn get_streaming_http_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
@@ -171,7 +169,6 @@ pub(super) async fn try_cloud_stream(
 
     let expected_len = resp.content_length();
 
-    // If prefetch request and returned 200 OK, save full stream to disk cache!
     if is_prefetch {
         if status.is_success() && !cache_file_path.is_empty() {
             let tmp_path = format!("{}.tmp.{}", cache_file_path, fastrand::u64(..));
@@ -239,7 +236,6 @@ pub(super) async fn try_cloud_stream(
         res_headers.insert("X-Audio-Bitrate", header::HeaderValue::from_static("320k"));
     }
 
-    // Tee caching for full stream requests (200 OK without seeking)
     if status == StatusCode::OK && !cache_file_path.is_empty() && params.ss.unwrap_or(0) == 0 {
         let tmp_file_path = format!("{}.tmp.{}", cache_file_path, fastrand::u64(..));
         let file_opt = tokio::fs::File::create(&tmp_file_path).await.ok();

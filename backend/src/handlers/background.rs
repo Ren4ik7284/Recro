@@ -150,15 +150,12 @@ fn looks_like_allowed_video_or_gif(bytes: &[u8]) -> bool {
     if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         return true;
     }
-    // WebM / Matroska EBML header
     if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return true;
     }
-    // MP4 / MOV ISO Base Media File Format ('ftyp' at offset 4)
     if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
         return true;
     }
-    // AVI ('RIFF....AVI ')
     if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"AVI " {
         return true;
     }
@@ -298,7 +295,6 @@ pub async fn upload_background(
         }
         let _tmp_guard = TempFileGuard(tmp_input.clone());
 
-        // Transcode and compress video or GIF into lightweight web-ready MP4 (no network protocols allowed)
         let out_filename = format!("{}.mp4", file_id);
         let out_path = bg_dir.join(&out_filename);
 

@@ -10,7 +10,6 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio::process::Command;
 use tokio_util::io::ReaderStream;
 
-
 use super::helpers::*;
 
 pub(super) async fn serve_cached_audio_file(
@@ -275,7 +274,6 @@ pub(super) async fn remux_aac_hls_to_faststart(
     false
 }
 
-
 pub fn cleanup_orphaned_tmp_cache_files() {
     let cache_dir = std::env::var("CACHE_DIR").unwrap_or_else(|_| "/var/www/recro/cache".to_string());
     let path = std::path::Path::new(&cache_dir);
@@ -359,7 +357,6 @@ pub fn enforce_cache_lru_limit(cache_dir: &str, max_bytes: u64) -> (usize, u64) 
         return (0, 0);
     }
 
-    // Oldest modified/accessed files first
     files.sort_by_key(|(_, _, mtime)| *mtime);
 
     let mut removed = 0usize;

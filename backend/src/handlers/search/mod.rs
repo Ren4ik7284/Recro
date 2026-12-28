@@ -37,7 +37,6 @@ use crate::security::{check_rate_limit, check_url_ssrf, get_client_ip};
 use crate::ytdlp::{execute_cloud_search, execute_yt_dlp_search, parse_track_json};
 use crate::AppState;
 
-
 pub async fn search_music(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -96,7 +95,6 @@ pub async fn search_music(
         return Ok(Json(tracks));
     }
 
-    // Fast path: check shared FTS5 track catalog (SQLite + Turso) before calling external APIs
     let catalog_hits = search_catalog_fts(&state.pool, query, 20).await;
     let now_ts = chrono::Utc::now().timestamp();
     if catalog_hits.len() >= 8 && catalog_hits.iter().any(|(_, updated_at)| now_ts - *updated_at < 86_400) {
@@ -127,7 +125,6 @@ pub async fn search_music(
         .filter(|t| is_valid_duration(t.duration))
         .collect();
 
-    // Balanced interleave: official studio releases + soundcloud community gems
     let max_len = dz_filtered.len().max(sc_filtered.len());
     for i in 0..max_len {
         if i < dz_filtered.len() {
@@ -144,7 +141,6 @@ pub async fn search_music(
         }
     }
 
-    // Fallback: If both Deezer and SoundCloud had no hits, fallback to YouTube search
     if combined.is_empty() {
         if is_cloud_env() || is_frankfurt() {
             let yt_arg = format!("ytsearch8:{}", query);
@@ -155,8 +151,6 @@ pub async fn search_music(
                 }
             }
         } else if !CLOUD_FALLBACK_URL.is_empty() {
-            // В РФ YouTube замедлен/заблокирован, поэтому не висим на локальном yt-dlp,
-            // а сразу запрашиваем результаты у незаблокированного европейского узла во Франкфурте!
             let cloud_tracks = execute_cloud_search(query, &base_url).await;
             for t in cloud_tracks {
                 if seen_ids.insert(t.id.clone()) {

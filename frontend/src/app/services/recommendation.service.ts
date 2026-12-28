@@ -57,27 +57,19 @@ export class RecommendationService {
   readonly currentMood = computed<MixMood>(() => this.libraryService.mixConfig().mood);
   readonly isFetchingDiscovery = signal<boolean>(false);
 
-  // User Taste Vector in reactive state
   readonly tasteVector = signal<TasteVector>(this.loadSavedTasteVector());
 
-  // Recent starter history (persisted) to guarantee the first track is never the same across starts and sessions
   private recentStarterIds: string[] = [];
   private recentStarterArtists: string[] = [];
 
-  // Persistent play records to prevent repetition across sessions and days
-  // Map of trackId -> PlayRecord
   private readonly recentPlays = new Map<string, PlayRecord>();
 
-  // Normalized artist::title -> PlayRecord to prevent hearing alternate uploads or repeated tracks today
   private readonly recentTitles = new Map<string, PlayRecord>();
 
-  // In-memory cache for track feature vectors to prevent repeated regex and string operations
   private readonly vectorCache = new Map<string, TasteVector>();
 
-  // Disliked tracks (delegated to LibraryService with cloud sync)
   readonly dislikedTrackIds = this.libraryService.dislikedTrackIds;
 
-  // Active mix session history to strictly eliminate any track or alternate version repeat
   private readonly sessionPlayedIds = new Set<string>();
   private readonly sessionPlayedKeys = new Set<string>();
   private onlineDiscoveryPool: Track[] = [];
@@ -101,7 +93,6 @@ export class RecommendationService {
       pool = pool.filter((t) => isTrackLanguageMatch(t, lang));
     }
 
-    // Strict artist diversity: max 1 track per artist in any discovery batch!
     const diverse: Track[] = [];
     const seenArtists = new Set<string>();
     const seenTitles = new Set<string>();
@@ -118,7 +109,6 @@ export class RecommendationService {
       if (title) seenTitles.add(title);
     }
 
-    // Remove returned discoveries from buffer so they don't cycle
     const chosenIds = new Set(diverse.map((t) => t.id));
     this.onlineDiscoveryPool = this.onlineDiscoveryPool.filter((t) => !chosenIds.has(t.id));
 
@@ -231,17 +221,13 @@ export class RecommendationService {
     const idx = this.getLibraryLookupIndex();
     if (idx.idSet.size === 0 && idx.normalized.length === 0) return false;
 
-    // 1. Direct ID match
     if (track.id && idx.idSet.has(track.id)) return true;
 
-    // 2. Direct audio URL match (full valid url)
     if (track.audioUrl && track.audioUrl.length > 10 && idx.urlSet.has(track.audioUrl)) return true;
 
-    // 3. Exact artist::title key match
     const trackKey = this.getTitleKey(track);
     if (trackKey && idx.titleKeySet.has(trackKey)) return true;
 
-    // 4. Robust title & artist normalization matching (catches remixes, re-uploads, official video versions)
     const trackNormTit = normalizeTitle(track.title);
     if (!trackNormTit) return false;
     const trackNormArt = normalizeArtist(track.artist);
@@ -320,7 +306,6 @@ export class RecommendationService {
     this.loadSavedRecentStarters();
     this.cleanupOldPlays();
 
-    // Defer heavy taste calibration and discovery prewarm until Wave is actually used
     effect(() => {
       const tracks = this.libraryService.tracks();
       untracked(() => {
@@ -333,7 +318,6 @@ export class RecommendationService {
       });
     });
 
-    // Apply cloud-synced tasteVector whenever /api/sync updates mixConfig
     effect(() => {
       const cloudVec = this.libraryService.mixConfig()?.tasteVector;
       untracked(() => {
@@ -502,7 +486,6 @@ export class RecommendationService {
       const cutoff48h = now - 48 * 60 * 60 * 1000;
       const cutoff24h = now - 24 * 60 * 60 * 1000;
 
-      // 1. Load trackId records
       const rawPlays = localStorage.getItem(this.STORAGE_KEY_RECENT_PLAYS);
       if (rawPlays) {
         const parsed = JSON.parse(rawPlays);
@@ -525,7 +508,6 @@ export class RecommendationService {
         }
       }
 
-      // 2. Load normalized title::artist records
       const rawTitles = localStorage.getItem(this.STORAGE_KEY_RECENT_TITLES);
       if (rawTitles) {
         const parsed = JSON.parse(rawTitles);
@@ -697,7 +679,6 @@ export class RecommendationService {
         const playedMs = item.played_at * 1000;
         if (now - playedMs > cutoff48h) continue;
 
-        // 1. By ID
         const existing = this.recentPlays.get(item.track_id);
         if (!existing) {
           this.recentPlays.set(item.track_id, {
@@ -714,7 +695,6 @@ export class RecommendationService {
           changed = true;
         }
 
-        // 2. By Normalized Title & Artist
         const titleKey = this.getTitleKeyFromStrings(item.track_artist, item.track_title);
         if (titleKey) {
           const exTitle = this.recentTitles.get(titleKey);
@@ -827,7 +807,6 @@ export class RecommendationService {
     const cutoff48h = now - 48 * 60 * 60 * 1000;
     const cutoff24h = now - 24 * 60 * 60 * 1000;
 
-    // 1. By Track ID
     const existing = this.recentPlays.get(track.id);
     const validHistory = existing
       ? existing.history.filter((t) => t > cutoff48h)
@@ -841,7 +820,6 @@ export class RecommendationService {
       history: validHistory,
     });
 
-    // 2. By Normalized Title & Artist
     const titleKey = this.getTitleKey(track);
     if (titleKey) {
       const existingTitle = this.recentTitles.get(titleKey);
@@ -918,7 +896,6 @@ export class RecommendationService {
     let pop = 0.1;
     let chill = 0.1;
 
-    // Phonk / Trap / Hardstyle / Heavy Bass / Hyperpop
     if (PHONK_REGEX.test(text) || (text.includes('bass') && !text.includes('bass guitar'))) {
       energy += 0.42;
       tempo += 0.25;
@@ -928,7 +905,6 @@ export class RecommendationService {
     }
 
     const normArt = normalizeArtist(track.artist);
-    // Underground Hoodtrap / Jerk / Hyperpop / Soundcloud rap
     const HOODTRAP_ARTISTS = new Set([
       'onda andar', 'unda under', 'fortuna 812', '812', 'kristiee', 'kudokushi', 'odasu',
       'sh0tty', 'boogshi', 'villian', 'cynipal', 'ivycraft', 'locked23', 'snow strippers',
@@ -946,7 +922,6 @@ export class RecommendationService {
       acoustic -= 0.20;
     }
 
-    // Alternative Metal / Nu Metal / Shoegaze / Dark Rock
     const ALT_ROCK_METAL_ARTISTS = new Set([
       'deftones', 'tool', 'katatonia', 'pantera', 'team sleep', 'crosses', 'loathe',
       'narrow head', 'hum', 'failure', 'a perfect circle', 'chevelle', 'alice in chains',
@@ -960,7 +935,6 @@ export class RecommendationService {
       electronic += 0.15;
     }
 
-    // Post-Punk / Russian Indie / Midwest Emo / Alt Rock
     const INDIE_POSTPUNK_ARTISTS = new Set([
       'автоспорт', 'cupsize', 'молчат дома', 'сироткин', 'перемотка', 'буерак', 'дурной вкус',
       'увула', 'где фантом', 'ssshhhiiittt', 'щенки', 'свидетельство о смерти', 'дайте танк'
@@ -973,7 +947,6 @@ export class RecommendationService {
       chill += 0.25;
     }
 
-    // Hip-Hop / Rap / Drill / Trap / RnB / Soul
     if (HIPHOP_REGEX.test(text)) {
       energy += 0.18;
       tempo += 0.1;
@@ -981,7 +954,6 @@ export class RecommendationService {
       electronic += 0.15;
     }
 
-    // Rock / Metal / Punk / Alternative / Grunge / Guitar
     if (ROCK_REGEX.test(text)) {
       energy += 0.32;
       tempo += 0.18;
@@ -989,7 +961,6 @@ export class RecommendationService {
       acoustic += 0.1;
     }
 
-    // Electronic / Synthwave / EDM / House / Techno / DnB / Club / Trance
     if (ELECTRONIC_REGEX.test(text)) {
       energy += 0.3;
       tempo += 0.22;
@@ -997,7 +968,6 @@ export class RecommendationService {
       acoustic -= 0.25;
     }
 
-    // Chill / Lo-Fi / Ambient / Relax / Acoustic / Piano / Soft
     if (CHILL_REGEX.test(text)) {
       energy -= 0.25;
       tempo -= 0.2;
@@ -1005,7 +975,6 @@ export class RecommendationService {
       acoustic += 0.5;
     }
 
-    // Pop / Indie / Vocal / K-pop
     if (POP_REGEX.test(text)) {
       pop += 0.68;
       energy += 0.08;
@@ -1233,7 +1202,6 @@ export class RecommendationService {
     const sessionVec = this.getSessionVector();
 
     if (sessionVec) {
-      // Blend session vibe smoothly: 1 track -> 20%, 2 -> 32%, 3+ -> 45%.
       const count = this.sessionVibeVectors.length;
       const w = count >= 3 ? 0.45 : count === 2 ? 0.32 : 0.20;
       const b = 1 - w;
@@ -1261,7 +1229,6 @@ export class RecommendationService {
       base.chill = base.chill * cb + curVec.chill * cw;
     }
 
-    // Explicit mood parameters strictly dominate the final target vector:
     if (mood === 'energetic') {
       base.energy = Math.max(base.energy, 0.88);
       base.tempo = Math.max(base.tempo, 0.78);
@@ -1358,7 +1325,6 @@ export class RecommendationService {
 
     const scoringCtx = precomputedCtx || this.getPrecomputedScoringContext();
 
-    // Strict Junk/Incompatible Genre Rejector (Classical, Quiet Jazz, Ambient Sleep)
     if (!scoringCtx.hasJunkAffinity && JUNK_GENRES_REGEX.test(`${track.genre} ${track.title} ${track.artist} ${track.album || ''}`)) {
       return -9999;
     }
@@ -1369,7 +1335,6 @@ export class RecommendationService {
 
     const availablePool = poolSize ?? 50;
 
-    // Fatigue lookup across BOTH track.id and normalized title::artist
     const titleKey = this.getTitleKey(track);
     const titleRec = titleKey ? this.recentTitles.get(titleKey) : undefined;
     const playRec = this.recentPlays.get(track.id);
@@ -1378,14 +1343,10 @@ export class RecommendationService {
     const lastPlayedTime = Math.max(playRec?.lastPlayed ?? 0, titleRec?.lastPlayed ?? 0) || undefined;
     const now = Date.now();
 
-    // 1. HARD DAY CAP:
-    // Если трек уже звучал 2 или более раз сегодня — строго запрещаем ставить его в 3-й раз!
     if (playsToday >= 2 && availablePool >= 8) {
       return -9999;
     }
 
-    // 2. HARD SESSION COOLDOWN:
-    // Если трек играл менее 2.5 часов (150 мин) назад — строгий запрет на повтор при наличии других треков
     if (lastPlayedTime) {
       const minutesAgo = (now - lastPlayedTime) / (1000 * 60);
       if (minutesAgo < 150 && availablePool >= 10) {
@@ -1399,25 +1360,20 @@ export class RecommendationService {
     const trackVec = this.extractTrackVector(track);
     const similarity = this.cosineSimilarityFast(targetVec, targetNorm, trackVec);
 
-    // Если сходство с вайбом пользователя слишком низкое (< 0.40), полностью отвергаем
     if (similarity < 0.40) {
       return -9999;
     }
 
     let score = similarity * 60; // 0..60 очков за соответствие вкусовому профилю
 
-    // Breakout / rising momentum bonus (only after passing taste >= 0.40 & language & dislike gates)
     if (typeof track.momentum === 'number' && track.momentum > 0) {
       score += Math.min(28, track.momentum * 28);
     }
 
-    // Explicit user affinity
     if (track.isFavorite) {
       score += 10;
     }
 
-    // Freshness & Rediscovery bonus:
-    // Умеренный бонус свежести, не подавляющий разнообразие волны
     if (!lastPlayedTime || playsToday === 0) {
       if (!playRec && (!track.plays || track.plays === 0)) {
         score += 8;
@@ -1426,15 +1382,12 @@ export class RecommendationService {
       }
     }
 
-    // Небольшой случайный джиттер для избежания детерминированного зацикливания одних и тех же треков
     score += (Math.random() - 0.5) * 6;
 
-    // Штраф за повторное воспроизведение сегодня (2-й раз за день)
     if (playsToday === 1) {
       score -= 90;
     }
 
-    // Мягкий штраф за недавнее воспроизведение (от 2.5 до 12 часов)
     if (lastPlayedTime) {
       const minutesAgo = (now - lastPlayedTime) / (1000 * 60);
       if (minutesAgo < 360) {
@@ -1451,7 +1404,6 @@ export class RecommendationService {
     }
     score += 40;
 
-    // Artist Diversity & Anti-clustering Penalty
     const primaryArt = normalizeArtist(track.artist);
     const curPrimaryArt = normalizeArtist(currentTrack?.artist);
 
@@ -1500,7 +1452,6 @@ export class RecommendationService {
       score += 15;
     }
 
-    // BPM / Tempo Continuity
     if (currentTrack?.bpm && track.bpm && currentTrack.bpm > 40 && track.bpm > 40) {
       const bpmDiff = Math.abs(currentTrack.bpm - track.bpm);
       if (bpmDiff <= 6) {
@@ -1572,8 +1523,6 @@ export class RecommendationService {
       return available.slice(0, count);
     }
 
-    // Строгий приоритет свежести: если в библиотеке достаточно свежих треков (score > -100),
-    // полностью исключаем треки, уже игравшие сегодня!
     let eligible = scored;
     const freshCandidates = scored.filter((item) => item.score > -100);
     if (freshCandidates.length >= count) {
@@ -1586,7 +1535,6 @@ export class RecommendationService {
     }
     const baseShift = minScore <= 0 ? Math.abs(minScore) + 5 : 0;
 
-    // Efraimidis-Spirakis Weighted Reservoir Sampling with sharpened power curve:
     const weightedItems = eligible.map((item) => {
       const normalizedScore = Math.max(0.1, item.score + baseShift);
       const weight = Math.pow(normalizedScore, 2.2);
@@ -1601,7 +1549,6 @@ export class RecommendationService {
     const usedIds = new Set<string>();
     const pickedArtists = new Set<string>(contextArtists);
 
-    // Pass 1: Select top weighted candidates with STRICT artist diversity
     for (const item of weightedItems) {
       if (selected.length >= count) break;
       const art = normalizeArtist(item.track.artist);
@@ -1614,8 +1561,6 @@ export class RecommendationService {
       }
     }
 
-    // Pass 2: If available unique artists in library were fewer than count,
-    // fill remaining slots while strictly preventing consecutive duplicate artists
     if (selected.length < count) {
       for (const item of weightedItems) {
         if (selected.length >= count) break;
@@ -1630,7 +1575,6 @@ export class RecommendationService {
       }
     }
 
-    // Emergency Pass 3: If candidate pool has only 1 artist total
     if (selected.length < count) {
       for (const item of weightedItems) {
         if (selected.length >= count) break;
@@ -1652,7 +1596,6 @@ export class RecommendationService {
   private getDiscoveryQueries(mood: MixMood, lang: MixLanguage, userTopArtists: string[], userTaste: TasteVector): string[] {
     const queries: string[] = [];
 
-    // Filter seed artists by requested language
     const langFilteredArtists = userTopArtists.filter((artist) => {
       if (lang === 'all') return true;
       const isRu = isRussianArtist(artist);
@@ -1683,7 +1626,6 @@ export class RecommendationService {
         }
       }
     } else {
-      // Fallback seed artists if user library lacks artists in the requested language
       const defaultRuArtists = mood === 'energetic'
         ? ['Кино', 'Король и Шут', 'DVRST', 'Би-2', 'Shortparis', 'Три дня дождя', 'Порнофильмы']
         : mood === 'chill'
@@ -1708,7 +1650,6 @@ export class RecommendationService {
     const ruQueries: string[] = [];
     const enQueries: string[] = [];
 
-    // Mood & genre specific queries
     if (mood === 'energetic') {
       ruQueries.push('бодрый русский рэп', 'энергичный рок', 'дрифт фонк', 'русский фонк');
       enQueries.push('drift phonk', 'alternative metal', 'hard rock', 'underground trap');
@@ -1817,7 +1758,6 @@ export class RecommendationService {
       const seedArtists = effectiveSeed ? extractAllArtists(effectiveSeed.artist, effectiveSeed.title) : [];
       const primarySeedArtist = seedArtists[0] || effectiveSeed?.artist || '';
 
-      // ALWAYS strictly exclude all library and playlist tracks from recommendations
       for (const t of candidates) {
         excludeIds.add(t.id);
       }
@@ -1908,7 +1848,6 @@ export class RecommendationService {
           sampledArtists.push(list[(this.artistSeedOffset + i) % list.length]);
         }
       } else {
-        // 'all': ensure BOTH Russian taste and matching English/foreign underground & alt-rock taste are queried!
         const ruArtists = allUserTopArtists.filter((a) => isRussianArtist(a));
         const enArtists = allUserTopArtists.filter((a) => !isRussianArtist(a));
         const activeEnList = enArtists.length > 0 ? enArtists : fallbackEnScene;
@@ -2042,7 +1981,6 @@ export class RecommendationService {
         for (const [topArt, weight] of topArtistsMap.entries()) {
           if (candArtists.includes(topArt)) {
             isDirectCircleMatch = true;
-            // Strong affinity bonus: ensures user's favorite artists and scene are prioritized!
             artistAffinityBonus = Math.max(artistAffinityBonus, 0.16 + Math.min(0.12, weight * 0.025));
             if (candArtists.length > 1) {
               artistAffinityBonus += 0.08;
@@ -2050,13 +1988,11 @@ export class RecommendationService {
           }
         }
 
-        // Collaboration & feat detection across ALL user's favorite artists:
         const collabWithSeed = isCollaborationTrack(t, seedArtists);
         const collabWithAnyFavorite = isCollaborationTrack(t, userFavoriteArtistsList);
         let collabBonus = 0;
         if (collabWithSeed.isDirectSeedFeat || collabWithAnyFavorite.isDirectSeedFeat) {
           isDirectCircleMatch = true;
-          // Massive boost for direct features with any favorite artist
           collabBonus = 0.35;
           for (const ca of [...collabWithSeed.coArtists, ...collabWithAnyFavorite.coArtists]) {
             if (ca) activeSceneArtists.add(ca);
@@ -2066,25 +2002,21 @@ export class RecommendationService {
           candArtists.some((a) => activeSceneArtists.has(a)) ||
           collabWithAnyFavorite.coArtists.some((a) => activeSceneArtists.has(a))
         ) {
-          // Track from an artist collaborating within the same circle/scene
           isDirectCircleMatch = true;
           collabBonus = 0.20;
         }
 
-        // Penalty if this artist is already present in recentArtists or seenArtists
         if (candArtists.some((a) => a && (seenArtists.has(a) || this.isRecentlyPlayed(t, 240)))) {
           artistAffinityBonus -= 0.35;
         }
 
         const trackVec = this.extractTrackVector(t);
-        // Explicit mood enforcement:
         if (mood === 'energetic') {
           if (trackVec.energy < 0.52 || (trackVec.chill > 0.60 && trackVec.energy < 0.65)) continue;
         } else if (mood === 'chill') {
           if (trackVec.energy > 0.65 || (trackVec.chill < 0.35 && trackVec.acoustic < 0.35)) continue;
         }
 
-        // Style-based similarity: compare sonic profile to seed track & mood/taste target (independent of text genre)
         let styleSim: number;
         if (seedVec && seedNorm > 0) {
           const directSeedSim = this.cosineSimilarityFast(seedVec, seedNorm, trackVec);
@@ -2096,7 +2028,6 @@ export class RecommendationService {
 
         let sim = styleSim + artistAffinityBonus + collabBonus;
 
-        // Taste alignment threshold: preserves high musical relevance without dropping valid discovery tracks
         if (collabWithSeed.isDirectSeedFeat || collabWithAnyFavorite.isDirectSeedFeat || isDirectCircleMatch) {
           if (sim < 0.32) continue;
         } else {
@@ -2106,8 +2037,6 @@ export class RecommendationService {
         scoredCandidates.push({ track: t, sim });
       }
 
-      // Balanced jittered ranking: prioritizes high taste similarity and favorite artist affinity,
-      // while subtle jitter ensures fresh, non-repetitive track order
       const rankedCandidates = scoredCandidates
         .map((item) => {
           const jitter = (Math.random() - 0.5) * 0.12;
@@ -2140,7 +2069,6 @@ export class RecommendationService {
           if (art) seenArtists.add(art);
           if (title) seenTitles.add(title);
         } else {
-          // In discovery pool, limit any artist to maximum 2 tracks to guarantee variety
           if (art) {
             const countForArt = bufferArtistCounts.get(art) || 0;
             if (countForArt >= 2) continue;
@@ -2150,7 +2078,6 @@ export class RecommendationService {
         }
       }
 
-      // If strict diversity was starving the quota, fill remaining slots from buffer without duplicate titles or duplicate artists
       if (selectedTracks.length < count && bufferPool.length > 0) {
         for (const t of bufferPool) {
           if (selectedTracks.length >= count) break;
@@ -2165,14 +2092,12 @@ export class RecommendationService {
         }
       }
 
-      // Shuffle bufferPool so the same artist never bunches up next to each other
       for (let i = bufferPool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [bufferPool[i], bufferPool[j]] = [bufferPool[j], bufferPool[i]];
       }
       this.onlineDiscoveryPool = bufferPool.slice(0, 60);
 
-      // Only fall back to starter mix tracks if the user has a completely empty library (first-time user)
       if (selectedTracks.length < count && candidates.length === 0) {
         const starters = this.getStarterCandidates(mood, count * 3, effectiveLang);
         for (const st of starters) {
@@ -2210,7 +2135,6 @@ export class RecommendationService {
     const localCandidates = this.getAllLocalCandidates();
     const source = this.mixConfig().source;
 
-    // 1. If library is available and mode is balanced or library_only: pick from user library
     if ((source === 'balanced' || source === 'library_only') && localCandidates.length > 0) {
       const valid = localCandidates.filter((t) => {
         if (this.isDisliked(t) || this.libraryService.isArtistDisliked(t.artist)) return false;
@@ -2224,14 +2148,12 @@ export class RecommendationService {
       if (valid.length > 0) {
         const picked = this.pickFromLibraryPool(valid);
         if (picked) return picked;
-        // If all valid tracks in library were recently used as starters, pick the least recent one
         const nonRecent = valid.filter((t) => !this.isRecentStarter(t, 1));
         const pool = nonRecent.length > 0 ? nonRecent : valid;
         return pool[Math.floor(Math.random() * pool.length)];
       }
     }
 
-    // 2. Online Discovery Buffer: If pre-buffered discovery tracks exist
     const buffered = this.getBufferedDiscoveries(effectiveLang, 10)
       .filter((t) => !this.isLibraryTrack(t) && !this.isDisliked(t));
     if (buffered.length > 0) {
@@ -2244,7 +2166,6 @@ export class RecommendationService {
       return pool[Math.floor(Math.random() * pool.length)];
     }
 
-    // 3. Fallback: Curated STARTER_MIX_TRACKS if discovery buffer was empty
     const starters = this.getStarterCandidates(mood, 15, effectiveLang)
       .filter((t) => !this.isLibraryTrack(t));
     if (starters.length > 0) {
@@ -2265,8 +2186,6 @@ export class RecommendationService {
    * respecting recent starter history, artist cooldowns, and play fatigue.
    */
   private pickFromLibraryPool(valid: Track[]): Track | null {
-    // Pass 1: Strict freshness - not a recent starter (last 25), not a recent starter artist (last 10),
-    // not played in the last 4 hours (240 min), not session duplicate
     let strictPool = valid.filter((t) =>
       !this.isRecentStarter(t, 25) &&
       !this.isRecentStarterArtist(t.artist, 10) &&
@@ -2274,7 +2193,6 @@ export class RecommendationService {
       !this.isSessionDuplicate(t)
     );
 
-    // Pass 2: Relax artist cooldown if strictPool is too small
     if (strictPool.length === 0) {
       strictPool = valid.filter((t) =>
         !this.isRecentStarter(t, 15) &&
@@ -2283,7 +2201,6 @@ export class RecommendationService {
       );
     }
 
-    // Pass 3: Exclude only the last 3 starters and anything played in last 30 minutes
     if (strictPool.length === 0) {
       strictPool = valid.filter((t) =>
         !this.isRecentStarter(t, 3) &&
@@ -2291,7 +2208,6 @@ export class RecommendationService {
       );
     }
 
-    // Pass 4: Fallback to any valid track not being the immediate last starter
     if (strictPool.length === 0) {
       const lastStarterId = this.recentStarterIds[0];
       strictPool = valid.filter((t) => t.id !== lastStarterId);
@@ -2329,14 +2245,12 @@ export class RecommendationService {
     const unplayed = activePool.filter((t) => !this.isSessionDuplicate(t));
     const candidatePool = unplayed.length >= count ? unplayed : (unplayed.length > 0 ? unplayed : activePool);
 
-    // True Fisher-Yates shuffle
     const shuffled = [...candidatePool];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
 
-    // Strict priority: exclude recent starters (last 20) and recent starter artists (last 8)
     const freshNonStarters = shuffled.filter(
       (t) => !this.isRecentStarter(t, 20) && !this.isRecentStarterArtist(t.artist, 8) && !this.isRecentlyPlayed(t, 1440)
     );
@@ -2344,7 +2258,6 @@ export class RecommendationService {
       return freshNonStarters.slice(0, count).map((t) => ({ ...t }));
     }
 
-    // Deprioritize tracks played recently across 48 hours (2880 mins) so starter track NEVER repeats daily!
     const fresh48h = shuffled.filter((t) => !this.isRecentlyPlayed(t, 2880) && !this.isRecentStarter(t, 10));
     if (fresh48h.length >= count) {
       return fresh48h.slice(0, count).map((t) => ({ ...t }));
@@ -2355,7 +2268,6 @@ export class RecommendationService {
       return fresh24h.slice(0, count).map((t) => ({ ...t }));
     }
 
-    // If all starters were played recently, pick the least recently played tracks with random jitter:
     const sortedByOldest = [...shuffled].sort((a, b) => {
       const recA = this.recentPlays.get(a.id)?.lastPlayed || 0;
       const recB = this.recentPlays.get(b.id)?.lastPlayed || 0;

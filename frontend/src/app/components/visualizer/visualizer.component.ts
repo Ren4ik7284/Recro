@@ -55,7 +55,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly circleScale = signal<number>(1);
   private colorImg: HTMLImageElement | null = null;
 
-  // Динамически извлекаемый доминирующий цвет альбома
   readonly albumColor = signal<{ primary: string; secondary: string; glow: string; peak: string }>({
     primary: '#ffffff',
     secondary: '#3f3f46',
@@ -435,7 +434,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     const canvas = this.canvasRef?.nativeElement;
     if (!canvas) return;
 
-    // Автоматическое обновление цвета альбома и сброс позиции караоке при смене трека
     const curTrack = this.audioService.currentTrack();
     if (curTrack && curTrack.id !== this.lastTrackId) {
       this.lastActiveLyricsIndex = -1;
@@ -456,7 +454,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
       this.audioService.getAudioTimeDomainData(this.timeData);
     }
 
-    // Check if frequency data is active or zero
     let sum = 0;
     for (let i = 0; i < 32; i++) {
       sum += this.freqData[i];
@@ -469,7 +466,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
       this.zeroDataStreak = 0;
     }
 
-    // Organic procedural fallback if playing but audio stream CORS prevented analyser access
     if (isPlaying && this.zeroDataStreak > 10) {
       this.syntheticPhase += 0.05;
       const t = this.syntheticPhase;
@@ -478,12 +474,10 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
         const bass = Math.sin(t * 2.5 + i * 0.2) * 45 + 50;
         const rhythm = Math.cos(t * 1.2 - i * 0.15) * 35;
         const val = Math.max(0, Math.min(255, (bass + rhythm) * falloff * 1.5));
-        // Soft smoothing
         this.freqData[i] = Math.round(this.freqData[i] * 0.7 + val * 0.3);
         this.timeData[i] = Math.round(128 + Math.sin(t * 3 + (i / this.bufferLength) * Math.PI * 4) * (val * 0.4));
       }
     } else if (!isPlaying) {
-      // Gentle decay to 0 when paused
       let hasSignal = false;
       for (let i = 0; i < this.bufferLength; i++) {
         if (this.freqData[i] > 0 || Math.abs(this.timeData[i] - 128) > 1) {
@@ -494,7 +488,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
       }
 
       if (!hasSignal && this.peakCaps.every((c) => c <= 0.01)) {
-        // Draw one final idle frame, then stop render loop to save CPU & battery
         const type = this.mode() === 'mini' ? 'bars' : this.visualType();
         if (type === 'bars') {
           this.drawBars(ctx, w, h);
@@ -519,7 +512,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     } else if (type === 'circle') {
       this.drawCircle(ctx, w, h);
     } else if (type === 'lyrics') {
-      // Clear canvas in lyrics mode to provide a clean, modern readable view without background wave interference
       ctx.clearRect(0, 0, w, h);
       this.autoScrollVisualizerLyrics();
     }
@@ -592,7 +584,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
       const x = gap + i * (barWidth + gap);
       const y = h - barHeight;
 
-      // Peak Cap Logic
       if (this.peakCaps[i] === undefined) {
         this.peakCaps[i] = 0;
         this.capHoldFrames[i] = 0;
@@ -609,7 +600,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
         }
       }
 
-      // Draw Main Bar
       ctx.fillStyle = colors.gradient;
       if (ctx.roundRect) {
         ctx.beginPath();
@@ -619,7 +609,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
         ctx.fillRect(x, y, barWidth, barHeight);
       }
 
-      // Draw Peak Cap (only in full mode or if bar width is sufficient)
       if (!isMini && this.peakCaps[i] > 4) {
         const peakY = Math.max(0, h - this.peakCaps[i] - 3);
         ctx.fillStyle = colors.peak;
@@ -650,7 +639,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
       if (i === 0) {
         ctx.moveTo(x, y);
       } else {
-        // Smooth curve
         const prevX = x - sliceWidth;
         const prevV = ((this.timeData[i - 1] - 128) / 128) * sens;
         const prevY = h / 2 + prevV * (h * 0.42);
@@ -663,7 +651,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
     ctx.lineTo(w, h / 2);
     ctx.stroke();
 
-    // Fill under wave
     ctx.lineTo(w, h);
     ctx.lineTo(0, h);
     ctx.closePath();
@@ -674,7 +661,6 @@ export class VisualizerComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private drawCircle(ctx: CanvasRenderingContext2D, w: number, h: number) {
-    // В режиме КРУГА полоски автоматически окрашиваются в оттенки обложки альбома
     const alb = this.albumColor();
     const isMono = this.colorTheme() === 'mono';
     const isGreen = this.colorTheme() === 'green';

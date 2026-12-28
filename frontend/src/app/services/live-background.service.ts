@@ -45,7 +45,6 @@ export class LiveBackgroundService implements OnDestroy {
 
   readonly presets = BG_PRESETS;
 
-  // Реактивные сигналы состояния
   readonly activePreset = signal<string>(this.loadStorage('recro_bg_preset', 'default'));
   readonly customMediaUrl = signal<string | null>(this.getInitialCustomMediaUrl());
   readonly customMediaType = signal<'image' | 'video'>((this.loadStorage('recro_bg_custom_type', 'image') as any) || 'image');
@@ -75,7 +74,6 @@ export class LiveBackgroundService implements OnDestroy {
     return this.activePreset() === 'custom' && Boolean(this.customMediaUrl());
   });
 
-  // Сигналы готовности обоев для первоначального экрана загрузки
   readonly isBackgroundReady = signal<boolean>(false);
 
   readonly needsBackgroundLoading = computed<boolean>(() => {
@@ -91,28 +89,23 @@ export class LiveBackgroundService implements OnDestroy {
     }
   }
 
-  // Опции отображения
   readonly dimmerLevel = signal<number>(this.loadStorageNumber('recro_bg_dimmer', 45)); // 20 - 80%
   readonly blurLevel = signal<number>(this.loadStorageNumber('recro_bg_blur', 8)); // 0, 8, 16, 24px
   readonly syncThemeWithBg = signal<boolean>(this.loadStorageBool('recro_bg_sync_theme', true));
   readonly applyGlobally = signal<boolean>(this.loadStorageBool('recro_bg_global', true));
   readonly isGlassTinted = signal<boolean>(this.loadStorageBool('recro_bg_glass_tint', false)); // Тонированное стекло
 
-  // Панель настроек
   readonly isSettingsOpen = signal<boolean>(false);
 
-  // Настройки типографики караоке
   readonly fontSize = signal<'sm' | 'md' | 'lg' | 'xl'>((this.loadStorage('recro_lyrics_font_size', 'md') as any) || 'md');
   readonly fontFamily = signal<'sans' | 'serif' | 'mono'>((this.loadStorage('recro_lyrics_font_family', 'sans') as any) || 'sans');
   readonly textAlign = signal<'left' | 'center'>((this.loadStorage('recro_lyrics_text_align', 'left') as any) || 'left');
   readonly focusMode = signal<boolean>(this.loadStorageBool('recro_lyrics_focus_mode', true));
 
-  // Список сохранённых ссылок (Pinterest, GIF, MP4) для быстрого повторного использования
   readonly savedItems = signal<SavedMediaItem[]>(this.loadSavedItems());
   readonly isResolvingUrl = signal<boolean>(false);
   readonly resolveError = signal<string | null>(null);
 
-  // Авторитетность и защита от сетевых гонок / отката назад
   private localRevision = Number(this.loadStorage('recro_bg_rev', '0')) || 0;
   private lastUserActionTime = Number(this.loadStorage('recro_bg_last_action', '0')) || 0;
   private activeUploadToken = 0;
@@ -197,7 +190,6 @@ export class LiveBackgroundService implements OnDestroy {
         this.initIndexedDbAndRestore();
       }
 
-      // Гарантированный таймаут безопасности (2.5с), чтобы никогда не блокировать приложение
       setTimeout(() => {
         this.notifyBackgroundReady();
       }, 2500);
@@ -205,7 +197,6 @@ export class LiveBackgroundService implements OnDestroy {
       this.notifyBackgroundReady();
     }
 
-    // Синхронизация фонового оформления с облаком (только если в облаке реально более новая ревизия)
     effect(() => {
       const user = this.authService?.currentUser();
       if (!user || user.id === 'guest' || !user.profile_tags) return;
@@ -216,19 +207,15 @@ export class LiveBackgroundService implements OnDestroy {
         const bg = meta.background;
         const bgJson = JSON.stringify(bg);
 
-        // 1. Если сам объект фона в профиле не изменился — игнорируем (например, обновилась статистика треков)
         if (bgJson === this.lastAppliedCloudBgJson) return;
 
-        // 2. Cooldown защита: если пользователь менял фон локально менее 15с назад ИЛИ локальная ревизия новее/равна
         const cloudRev = typeof bg.rev === 'number' ? bg.rev : 0;
         const isLocallyLocked = (Date.now() - this.lastUserActionTime < 15000);
         if (isLocallyLocked || this.localRevision > cloudRev) {
-          // Локальное состояние пользователя авторитетно — не откатываем назад!
           this.lastAppliedCloudBgJson = bgJson;
           return;
         }
 
-        // 3. Применяем легитимное обновление из облака
         this.lastAppliedCloudBgJson = bgJson;
         this.localRevision = cloudRev;
 
@@ -455,7 +442,6 @@ export class LiveBackgroundService implements OnDestroy {
       const mediaType: 'image' | 'video' = data.media_type === 'video' ? 'video' : 'image';
       const title: string = data.title || (mediaType === 'video' ? 'Pinterest Video' : 'Pinterest Media');
 
-      // Применяем как активный фон
       this.customMediaUrl.set(mediaUrl);
       this.revokeUnusedBlobUrls();
       this.customMediaType.set(mediaType);
@@ -472,7 +458,6 @@ export class LiveBackgroundService implements OnDestroy {
       this.saveStorage('recro_bg_custom_type', mediaType);
       this.saveStorage('recro_bg_custom_name', title);
 
-      // Сохраняем в список сохраненных ссылок, чтобы не потерять
       this.addSavedItem({
         id: 'saved_' + Date.now(),
         rawUrl: trimmed,
@@ -482,7 +467,6 @@ export class LiveBackgroundService implements OnDestroy {
         addedAt: Date.now(),
       });
 
-      // Адаптируем цвета темы
       if (this.syncThemeWithBg()) {
         this.extractPaletteAndApply(mediaUrl, mediaType === 'video');
       }
@@ -496,7 +480,6 @@ export class LiveBackgroundService implements OnDestroy {
       }
       console.warn('[LiveBackgroundService] Error resolving media URL, trying direct fallback:', err);
 
-      // Прямой фолбек для прямых ссылок
       const isVideo = trimmed.toLowerCase().includes('.mp4') || trimmed.toLowerCase().includes('.webm');
       const mediaType: 'image' | 'video' = isVideo ? 'video' : 'image';
       const name = trimmed.split('/').pop()?.split('?')[0] || 'Web Media';
@@ -641,7 +624,6 @@ export class LiveBackgroundService implements OnDestroy {
 
     await this.saveToIndexedDb(file);
 
-    // Безопасно очищаем старый blob через таймаут, чтобы избежать мигания
     if (previousUrl && previousUrl.startsWith('blob:') && previousUrl !== objectUrl) {
       this.revokeUnusedBlobUrls(1500);
     }
@@ -652,7 +634,6 @@ export class LiveBackgroundService implements OnDestroy {
 
     this.syncBgToCloud();
 
-    // Upload to server storage (compressed via ffmpeg) for cross-device persistence
     const backendUrl = this.libraryService?.getBackendUrl() || '';
     const canUploadToServer = !this.authService || this.authService.isAuthenticated();
     if (backendUrl && canUploadToServer) {
@@ -762,7 +743,6 @@ export class LiveBackgroundService implements OnDestroy {
 
   private async initIndexedDbAndRestore() {
     try {
-      // Восстанавливаем локальный blob из IndexedDB ТОЛЬКО если пресет custom и нет активного веб-URL
       const curPreset = untracked(() => this.activePreset());
       const curUrl = untracked(() => this.customMediaUrl());
       if (curPreset !== 'custom') {
@@ -799,7 +779,6 @@ export class LiveBackgroundService implements OnDestroy {
             this.extractPaletteAndApply(url, isVideo);
           }
         } else {
-          // Нет сохраненного медиа в IndexedDB
           this.notifyBackgroundReady();
         }
       };

@@ -89,13 +89,11 @@ export class BpmService implements OnDestroy {
       if (!this.audioService.getAudioFrequencyData(this.freqData)) {
         this.unavailableFrames++;
         if (this.unavailableFrames >= 60) {
-          // Stop spinning if WebAudio frequency data is unavailable (e.g., opaque stream)
           this.stopDetection();
           return;
         }
       } else {
         this.unavailableFrames = 0;
-        // Focus on low frequencies / kick transients: bins 0, 1, 2 (~40Hz - 180Hz)
         const bassEnergy = (this.freqData[0] * 1.2 + this.freqData[1] * 1.5 + this.freqData[2] * 0.8) / 3.5;
 
         this.energyHistory.push(bassEnergy);
@@ -108,11 +106,9 @@ export class BpmService implements OnDestroy {
           sum += this.energyHistory[i];
         }
         const avgEnergy = sum / this.energyHistory.length;
-        // Peak detection: energy exceeds moving average by 30% and at least 260ms passed since last peak
         if (bassEnergy > 45 && bassEnergy > avgEnergy * 1.30 && (now - this.lastBeatTime > 260)) {
           if (this.lastBeatTime > 0) {
             const delta = now - this.lastBeatTime;
-            // Valid musical tempo range: 270ms (~222 BPM) to 1200ms (50 BPM)
             if (delta >= 270 && delta <= 1200) {
               this.beatIntervals.push(delta);
               if (this.beatIntervals.length > 20) {
@@ -142,7 +138,6 @@ export class BpmService implements OnDestroy {
 
   private calculateBpmFromIntervals(intervals: number[]): number | null {
     const bpms = intervals.map((dt) => 60000 / dt);
-    // Normalize octave divisions into 70..165 range
     const normalized = bpms.map((b) => {
       let val = b;
       if (!val || val <= 0 || !isFinite(val)) return 120;

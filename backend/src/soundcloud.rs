@@ -57,7 +57,6 @@ impl SoundCloudClient {
     }
 
     async fn fetch_fresh_client_id(&self) -> Option<String> {
-        // На узлах в РФ (Москва) SoundCloud заблокирован РКН — не тратим время на таймауты
         if !crate::config::is_frankfurt() && !crate::config::CLOUD_FALLBACK_URL.is_empty() {
             return None;
         }
@@ -128,9 +127,6 @@ impl SoundCloudClient {
     }
 
     pub async fn search_tracks(&self, query: &str, limit: usize, base_url: &str) -> Vec<SearchTrack> {
-        // В РФ (на московском VPS) SoundCloud заблокирован РКН.
-        // Запрашиваем треки напрямую через европейский узел кластера (Франкфурт),
-        // чтобы поиск и «Моя Волна» не зависали на 6 секунд по таймауту!
         if !crate::config::is_frankfurt() && !crate::config::CLOUD_FALLBACK_URL.is_empty() {
             let cloud_sc_url = format!(
                 "{}/api/search?q={}",
@@ -269,7 +265,6 @@ impl SoundCloudClient {
             }
         }
 
-        // Fallback: search by track ID directly
         self.search_and_resolve_stream(sc_id).await
     }
 
@@ -293,7 +288,6 @@ impl SoundCloudClient {
             }
         }
 
-        // Fallback: extract title/artist from permalink URL slug and search
         if let Some(path) = permalink_url.split("soundcloud.com/").nth(1) {
             let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
             if parts.len() >= 2 {
@@ -312,7 +306,6 @@ impl SoundCloudClient {
     ) -> Option<String> {
         let transcodings = track_json["media"]["transcodings"].as_array()?;
         
-        // Prioritize full HLS streams over progressive previews.
         let mut candidates: Vec<&serde_json::Value> = transcodings
             .iter()
             .filter(|t| t["format"]["protocol"].as_str() == Some("hls"))

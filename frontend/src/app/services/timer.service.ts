@@ -35,7 +35,6 @@ export class TimerService implements OnDestroy {
   readonly i18n = inject(I18nService);
 
   readonly localizedMoods = computed<TimerMoodOption[]>(() => {
-    // tracks currentLang for reactive translation
     const _lang = this.i18n.currentLang();
     return [
       { id: 'focus', title: this.i18n.t('timer.mood.focus.title', 'Фокус и учеба'), desc: this.i18n.t('timer.mood.focus.desc', 'Lo-Fi, инструментал и спокойный бит'), icon: 'brain' },

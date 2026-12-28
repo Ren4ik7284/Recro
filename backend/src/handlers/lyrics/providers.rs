@@ -59,7 +59,6 @@ pub(super) async fn fetch_lrclib(
         if let Ok(res) = req.send().await {
             let status = res.status();
             if status.as_u16() == 429 || status.as_u16() == 503 {
-                // Rate limited / overloaded by Cloudflare: break early to fall back to NetEase/Kugou
                 break;
             }
             if status.is_success() {
@@ -362,7 +361,6 @@ pub(super) async fn fetch_deezer_metadata(
         let norm_d_a = normalize_for_comparison(d_artist);
         let norm_d_t = normalize_for_comparison(d_title);
 
-        // Строгая проверка артиста, если он был задан
         if !norm_exp_a.is_empty() {
             let artist_matches = norm_d_a == norm_exp_a
                 || norm_d_a.contains(&norm_exp_a)
@@ -373,7 +371,6 @@ pub(super) async fn fetch_deezer_metadata(
             }
         }
 
-        // Проверка однословного названия: не брать коллаборации и ремиксы чужих артистов
         let exp_words: Vec<&str> = norm_exp_t.split_whitespace().collect();
         let d_words: Vec<&str> = norm_d_t.split_whitespace().collect();
         if exp_words.len() == 1 {
@@ -574,7 +571,6 @@ pub(super) fn extract_genius_lyrics(html_text: &str) -> Option<String> {
             None => break,
         };
 
-        // Track div depth to correctly find matching </div>
         let mut depth = 1;
         let mut curr = first_gt + 1;
         while curr < html_text.len() && depth > 0 {
@@ -604,7 +600,6 @@ pub(super) fn extract_genius_lyrics(html_text: &str) -> Option<String> {
 
         let container_html = &html_text[first_gt + 1..curr];
 
-        // Strip data-exclude-from-selection containers
         let mut clean_frag = String::with_capacity(container_html.len());
         let mut sub_idx = 0;
         while let Some(ex_pos) = container_html[sub_idx..].find("data-exclude-from-selection=\"true\"") {
@@ -616,7 +611,6 @@ pub(super) fn extract_genius_lyrics(html_text: &str) -> Option<String> {
         }
         clean_frag.push_str(&container_html[sub_idx..]);
 
-        // Replace <br...> with \n
         let br_replaced = clean_frag
             .replace("<br/>", "\n")
             .replace("<br />", "\n")
@@ -625,7 +619,6 @@ pub(super) fn extract_genius_lyrics(html_text: &str) -> Option<String> {
             .replace("<BR />", "\n")
             .replace("<BR>", "\n");
 
-        // Strip HTML tags
         let mut text = String::with_capacity(br_replaced.len());
         let mut in_tag = false;
         for c in br_replaced.chars() {

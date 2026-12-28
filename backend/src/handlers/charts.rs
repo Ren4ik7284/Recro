@@ -233,7 +233,6 @@ fn compute_momentum_from_snapshots(store: &RankHistoryStore, now_ts: i64) -> Has
         return scores;
     };
 
-    // Pick baseline snapshot: prefer one from 6..72h ago, otherwise oldest available before latest.
     let baseline = store
         .snapshots
         .iter()
@@ -266,7 +265,6 @@ fn compute_momentum_from_snapshots(store: &RankHistoryStore, now_ts: i64) -> Has
             if let Some(prev_map) = prev_ranks {
                 match prev_map.get(key) {
                     None => {
-                        // Brand-new entry into chart top-100.
                         *entry += if cur_rank <= 30 {
                             0.55
                         } else if cur_rank <= 60 {
@@ -309,7 +307,6 @@ pub async fn compute_combined_momentum_map(pool: &sqlx::SqlitePool) -> HashMap<S
         compute_momentum_from_snapshots(&store, chrono::Utc::now().timestamp())
     };
 
-    // Internal Recro play acceleration: last 24h vs previous 6 days daily average.
     let now = chrono::Utc::now().timestamp();
     let day_ago = now - 86_400;
     let week_ago = now - 7 * 86_400;
@@ -488,7 +485,6 @@ async fn fetch_tiktok_viral_chart(limit: usize, base_url: &str) -> Result<Vec<Se
     let mut global_items = Vec::new();
     let mut ru_items = Vec::new();
 
-    // 1. Fetch TikTok Songs - Viral Hits Chart (Topsify / Deezer playlist 6951615084)
     let global_url = "https://api.deezer.com/playlist/6951615084";
     if let Ok(resp) = client.get(global_url).send().await {
         if resp.status().is_success() {
@@ -512,7 +508,6 @@ async fn fetch_tiktok_viral_chart(limit: usize, base_url: &str) -> Result<Vec<Se
         }
     }
 
-    // 2. Fetch Russian TikTok Trends (Deezer playlist 8791706602)
     let ru_url = "https://api.deezer.com/playlist/8791706602";
     if let Ok(resp) = client.get(ru_url).send().await {
         if resp.status().is_success() {
@@ -757,7 +752,6 @@ pub async fn get_or_update_chart(chart_id: &str) -> Option<ChartDetail> {
     }
     let base_url = get_base_url();
 
-    // 1. Check in-memory cache
     {
         let guard = CHARTS_CACHE.read().await;
         if let Some((detail, cached_at)) = guard.get(chart_id) {
@@ -767,10 +761,8 @@ pub async fn get_or_update_chart(chart_id: &str) -> Option<ChartDetail> {
         }
     }
 
-    // 2. Check disk cache
     let disk_detail = load_chart_from_disk(chart_id);
 
-    // If disk cache exists, we can return it immediately and spawn background refresh if expired
     if let Some(ref detail) = disk_detail {
         let is_recent = {
             let guard = CHARTS_CACHE.read().await;
@@ -778,13 +770,11 @@ pub async fn get_or_update_chart(chart_id: &str) -> Option<ChartDetail> {
         };
 
         if !is_recent {
-            // Update in-memory with disk version so subsequent calls don't hit disk
             {
                 let mut guard = CHARTS_CACHE.write().await;
                 guard.insert(chart_id.to_string(), (detail.clone(), Instant::now()));
             }
 
-            // Spawn background refresh task (Stale-While-Revalidate) with deduplication
             let should_spawn = IN_FLIGHT_CHARTS
                 .lock()
                 .map(|mut s| s.insert(chart_id.to_string()))
@@ -811,7 +801,6 @@ pub async fn get_or_update_chart(chart_id: &str) -> Option<ChartDetail> {
         return Some(detail.clone());
     }
 
-    // 3. No cache at all: fetch online directly
     if let Ok(tracks) = fetch_chart_tracks(chart_id, &base_url).await {
         if !tracks.is_empty() {
             let detail = build_chart_detail(chart_id, tracks);
@@ -914,7 +903,6 @@ async fn fetch_popular_albums_online(base_url: &str) -> Vec<ReleaseItem> {
     let client = &*CHARTS_HTTP_CLIENT;
     let mut all_albums = Vec::new();
 
-    // 1. Global / Spotify Top Albums (80% - up to 16 albums)
     let us_url = "https://rss.applemarketingtools.com/api/v2/us/music/most-played/25/albums.json";
     if let Ok(resp) = client.get(us_url).send().await {
         if resp.status().is_success() {
@@ -950,7 +938,6 @@ async fn fetch_popular_albums_online(base_url: &str) -> Vec<ReleaseItem> {
         }
     }
 
-    // 2. Russian Top Albums (20% - up to 6 albums)
     let ru_url = "https://rss.applemarketingtools.com/api/v2/ru/music/most-played/20/albums.json";
     if let Ok(resp) = client.get(ru_url).send().await {
         if resp.status().is_success() {
@@ -993,7 +980,6 @@ async fn fetch_popular_albums_online(base_url: &str) -> Vec<ReleaseItem> {
 }
 
 pub async fn get_or_update_popular_albums(base_url: &str) -> Vec<ReleaseItem> {
-    // 1. In-memory cache
     {
         let guard = POPULAR_ALBUMS_CACHE.read().await;
         if let Some((ref albums, cached_at)) = *guard {
@@ -1003,7 +989,6 @@ pub async fn get_or_update_popular_albums(base_url: &str) -> Vec<ReleaseItem> {
         }
     }
 
-    // 2. Disk cache
     let path = get_charts_cache_dir().join("popular_albums.json");
     if path.exists() {
         if let Ok(content) = fs::read_to_string(&path) {
@@ -1012,7 +997,6 @@ pub async fn get_or_update_popular_albums(base_url: &str) -> Vec<ReleaseItem> {
                     let mut guard = POPULAR_ALBUMS_CACHE.write().await;
                     *guard = Some((albums.clone(), Instant::now()));
 
-                    // Background refresh if expired (deduplicated)
                     if IS_REFRESHING_ALBUMS
                         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                         .is_ok()
@@ -1038,7 +1022,6 @@ pub async fn get_or_update_popular_albums(base_url: &str) -> Vec<ReleaseItem> {
         }
     }
 
-    // 3. Fetch online
     let fresh = fetch_popular_albums_online(base_url).await;
     if !fresh.is_empty() {
         let path = get_charts_cache_dir().join("popular_albums.json");
@@ -1062,8 +1045,6 @@ pub async fn get_home_explore(
     check_rate_limit(&state.endpoint_rate_limits, &format!("home:{}", ip), 120, 60)?;
     let base_url = get_base_url();
 
-    // Fetch all explore sections concurrently with a bounded deadline so blocked upstream
-    // sources never stall cold-start responses past the browser timeout
     let (ru_res, global_res, world_res, editors_res, sc_res, viral_res, albums_res, artists_res) = tokio::time::timeout(
         Duration::from_secs(6),
         async {
@@ -1126,7 +1107,6 @@ pub async fn get_home_explore(
 
 pub fn spawn_charts_background_refresher() {
     tokio::spawn(async move {
-        // Initial warmup delay: 4 seconds after startup
         tokio::time::sleep(Duration::from_secs(4)).await;
 
         loop {
@@ -1147,10 +1127,8 @@ pub fn spawn_charts_background_refresher() {
                 tokio::time::sleep(Duration::from_millis(600)).await;
             }
 
-            // Record hourly snapshot for breakout / rising velocity scoring
             record_rank_snapshot_from_details(&refreshed_details);
 
-            // Also refresh popular albums
             let albums = fetch_popular_albums_online(&base_url).await;
             if !albums.is_empty() {
                 let path = get_charts_cache_dir().join("popular_albums.json");
@@ -1161,10 +1139,8 @@ pub fn spawn_charts_background_refresher() {
                 *guard = Some((albums, Instant::now()));
             }
 
-            // Also check Spotify top artists cache without duplicate force-scraping
             let _ = crate::spotify_charts::get_cached_spotify_top_artists(false).await;
 
-            // Automatically refresh every 1 hour in real-time
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }
     });

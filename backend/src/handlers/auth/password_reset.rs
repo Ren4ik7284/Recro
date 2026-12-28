@@ -69,7 +69,6 @@ pub async fn forgot_password(
         ));
     }
 
-    // Always return the same generic response to prevent email enumeration.
     let mailer_cfg = match crate::email::MailerConfig::from_env() {
         Ok(cfg) => cfg,
         Err(_) => {
@@ -144,7 +143,6 @@ pub async fn forgot_password(
         );
         let expires_at = now + crate::email::CODE_TTL_SECS;
 
-        // Atomically enforce the 60s resend cooldown and reset attempts for the fresh code.
         let upsert_res = sqlx::query(
             r#"
             INSERT INTO password_reset_codes (user_id, email, code_hash, expires_at, attempts, last_sent_at, created_at)
@@ -349,7 +347,6 @@ pub async fn reset_password(
         ));
     }
 
-    // Consume an attempt atomically before verifying to block concurrent brute-force races.
     let attempt_res = sqlx::query(
         "UPDATE password_reset_codes SET attempts = attempts + 1 WHERE user_id = ? AND code_hash = ? AND attempts < ?",
     )
@@ -432,7 +429,6 @@ pub async fn reset_password(
         )
     })?;
 
-    // Single-use guarantee: consume the exact code row inside the same transaction as updating the password.
     let del_res = sqlx::query("DELETE FROM password_reset_codes WHERE user_id = ? AND code_hash = ?")
         .bind(&user_id)
         .bind(&code_hash)
@@ -488,7 +484,6 @@ pub async fn reset_password(
         ],
     );
 
-    // Revoke every active session immediately after password change.
     delete_all_user_sessions(&state.pool, &user_id).await;
 
     log_security_event("password_reset_completed", &ip, &masked, "all_sessions_revoked");

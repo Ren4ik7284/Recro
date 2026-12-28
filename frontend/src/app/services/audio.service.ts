@@ -28,7 +28,6 @@ export class AudioService implements OnDestroy {
   private globalListenerAbort: AbortController | null = null;
   private retriedBlobReqIds = new Set<number>();
 
-  // Web Audio API Nodes for Lossless Scaling DSP & Normalization & Crossfade & Visualizer
   private audioCtx: AudioContext | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private lsBassFilter: BiquadFilterNode | null = null;
@@ -156,8 +155,6 @@ export class AudioService implements OnDestroy {
     const activeBase = typeof this.libraryService?.getDirectStreamNode === 'function'
       ? this.libraryService.getDirectStreamNode()
       : (typeof this.libraryService?.getBackendUrl === 'function' ? this.libraryService.getBackendUrl() : '');
-    // Give cold streams / slow mobile/VPN routes enough room to finish server remux (~12s)
-    // instead of aborting ffmpeg mid-flight and triggering retry loops.
     const timeoutMs = isCloudColdStartNode(activeBase) ? 18000 : 15000;
     this.startupWatchdogTimer = setTimeout(() => {
       if (requestId !== this.currentPlayRequestId) return;
@@ -168,7 +165,6 @@ export class AudioService implements OnDestroy {
       }
     }, timeoutMs);
   }
-  // Timestamp-дебаунс для ensureSmartQueue в timeupdate: не спамить вызов каждые 250ms
   private lastQueueEnsureTime = 0;
   private lastMediaSessionPositionTime = 0;
   private lastNativeBridgeSyncTime = 0;
@@ -233,7 +229,6 @@ export class AudioService implements OnDestroy {
       if (saved !== null) {
         const parsed = parseFloat(saved);
         if (!isNaN(parsed) && parsed >= 0 && parsed <= 1) {
-          // If the user had the previous loud 0.85 default, gently reset to 0.35
           return parsed > 0.60 ? 0.35 : parsed;
         }
       }
@@ -414,7 +409,6 @@ export class AudioService implements OnDestroy {
         this.lsClarityFilter.gain.setValueAtTime(clarityGain, now);
         this.lsAirFilter.gain.setValueAtTime(airGain, now);
       } else {
-        // Smooth 50ms exponential glide: zero audible clicks or pops during active playback
         this.lsBassFilter.gain.setTargetAtTime(bassGain, now, 0.05);
         this.lsClarityFilter.gain.setTargetAtTime(clarityGain, now, 0.05);
         this.lsAirFilter.gain.setTargetAtTime(airGain, now, 0.05);
@@ -427,11 +421,9 @@ export class AudioService implements OnDestroy {
     try {
       const now = this.audioCtx.currentTime;
       if (this.isBitPerfect() || this.isLosslessPlayback()) {
-        // Bit-Perfect direct output: completely neutral 1:1 ratio, 0 dB threshold
         this.compressorNode.threshold.setValueAtTime(0, now);
         this.compressorNode.ratio.setValueAtTime(1, now);
       } else {
-        // Standard gentle limiter
         this.compressorNode.threshold.setValueAtTime(-14, now);
         this.compressorNode.ratio.setValueAtTime(4, now);
       }
@@ -621,15 +613,11 @@ export class AudioService implements OnDestroy {
   private initAudioContext() {
     if (this.isAudioGraphReady || typeof window === 'undefined') return;
 
-    // Mobile browsers (Chrome Android / iOS Safari) kill WebAudio graphs on screen lock.
-    // Keeping native HTML5 audio output on mobile smartphones guarantees the Lock Screen & Notification widget stays active.
     const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     if (isMobile) {
       return;
     }
 
-    // Never attach a WebAudio MediaElementSource to a non-CORS (opaque) stream,
-    // as the Web Audio spec outputs silence for cross-origin media without CORS.
     if (this.audio?.src && !this.canUseCrossOrigin(this.audio.src)) {
       return;
     }
@@ -638,7 +626,6 @@ export class AudioService implements OnDestroy {
       const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtxClass) return;
 
-      // 1. Maintain a single singleton AudioContext. Never instantiate multiple AudioContexts.
       if (!this.audioCtx || this.audioCtx.state === 'closed') {
         this.audioCtx = new AudioCtxClass({
           latencyHint: 'playback'
@@ -654,7 +641,6 @@ export class AudioService implements OnDestroy {
         };
       }
 
-      // 2. HTMLMediaElement can only be bound once to createMediaElementSource
       if (!this.sourceNode) {
         try {
           this.sourceNode = this.audioCtx.createMediaElementSource(this.audio);
@@ -665,7 +651,6 @@ export class AudioService implements OnDestroy {
         }
       }
 
-      // 3. Lossless Scaling DSP Engine: 3-band high-precision studio mastering filters
       if (!this.lsBassFilter) {
         this.lsBassFilter = this.audioCtx.createBiquadFilter();
         this.lsBassFilter.type = 'lowshelf';
@@ -685,10 +670,8 @@ export class AudioService implements OnDestroy {
         this.lsAirFilter.frequency.setValueAtTime(11800, this.audioCtx.currentTime);
       }
 
-      // Apply initial DSP gains
       this.applyLosslessScaling(true);
 
-      // 4. DynamicsCompressor for gentle peak leveling without squashing dynamics or causing pumping
       if (!this.compressorNode) {
         this.compressorNode = this.audioCtx.createDynamicsCompressor();
         this.compressorNode.threshold.setValueAtTime(-14, this.audioCtx.currentTime);
@@ -698,20 +681,17 @@ export class AudioService implements OnDestroy {
         this.compressorNode.release.setValueAtTime(0.18, this.audioCtx.currentTime);
       }
 
-      // 5. GainNode for smooth crossfades and click-free track transitions
       if (!this.gainNode) {
         this.gainNode = this.audioCtx.createGain();
         this.gainNode.gain.setValueAtTime(1.0, this.audioCtx.currentTime);
       }
 
-      // 6. AnalyserNode for real-time audio visualization
       if (!this.analyserNode) {
         this.analyserNode = this.audioCtx.createAnalyser();
         this.analyserNode.fftSize = 256;
         this.analyserNode.smoothingTimeConstant = 0.82;
       }
 
-      // Disconnect existing graph to prevent duplicate connections
       try { this.sourceNode.disconnect(); } catch {}
       try { this.lsBassFilter.disconnect(); } catch {}
       try { this.lsClarityFilter.disconnect(); } catch {}
@@ -720,7 +700,6 @@ export class AudioService implements OnDestroy {
       try { this.gainNode.disconnect(); } catch {}
       try { this.analyserNode.disconnect(); } catch {}
 
-      // Connect graph: Source -> LS Bass -> LS Clarity -> LS Air -> Compressor -> Gain -> Analyser -> Destination
       this.sourceNode.connect(this.lsBassFilter);
       this.lsBassFilter.connect(this.lsClarityFilter);
       this.lsClarityFilter.connect(this.lsAirFilter);
@@ -816,7 +795,6 @@ export class AudioService implements OnDestroy {
       } catch {}
     }
 
-    // HTML5 Audio volume fallback for non-web-audio desktop
     const startVol = targetVol * 0.7;
     this.audio.volume = startVol;
     const steps = 6;
@@ -863,7 +841,6 @@ export class AudioService implements OnDestroy {
         } catch {}
       }
 
-      // HTML5 Audio volume fallback for mobile / non-web-audio
       const initialVol = this.audio.volume;
       const steps = 16;
       const stepTime = Math.max(20, (durationSec * 1000) / steps);
@@ -1031,8 +1008,6 @@ export class AudioService implements OnDestroy {
 
       const total = this.duration();
 
-      // 1. Natural end only when actual playback exceeds total track duration by at least 3.0s
-      // and decoded audio has truly finished (prevents hanging in dead outro, but never cuts music)
       if (this.repeatMode() !== 'one' && total > 15 && actual >= total + 3.0 && !this.isLiveStream()) {
         const audioDur = this.audio.duration;
         if (!audioDur || isNaN(audioDur) || actual >= this.streamSeekOffset() + audioDur - 0.5) {
@@ -1042,15 +1017,12 @@ export class AudioService implements OnDestroy {
         }
       }
 
-      // Record track completion at 80% of playback
       const cur = this.currentTrack();
       if (cur && total > 10 && actual >= total * 0.8 && !this.hasRecordedCompletion) {
         this.hasRecordedCompletion = true;
         this.recService.recordTrackCompletion(cur);
       }
 
-      // Proactively ensure smart queue buffer before current track ends.
-      // Debounced to 6s to avoid spamming ensureSmartQueue on every timeupdate tick.
       const now = Date.now();
       const remainingAhead = this.queue().length - 1 - this.queueIndex();
       if (
@@ -1062,13 +1034,11 @@ export class AudioService implements OnDestroy {
         this.ensureSmartQueue();
       }
 
-      // Preload next track metadata, cover, and warm backend cache when nearing completion (>85% played or 15s remaining)
       if (total > 20 && (actual >= total * 0.85 || actual >= total - 15) && !this.hasPreloadedNextTrack && !this.isLiveStream()) {
         this.hasPreloadedNextTrack = true;
         this.preloadNextTrack();
       }
 
-      // Sync lock screen / notification progress bar every 1.5s
       if (now - this.lastMediaSessionPositionTime > 1500) {
         this.lastMediaSessionPositionTime = now;
         this.updateMediaSessionPosition();
@@ -1128,8 +1098,6 @@ export class AudioService implements OnDestroy {
       if (cur) this.updateMediaSessionMetadata(cur);
       this.updateMediaSessionPosition();
       this.requestWakeLock();
-      // Warm ONLY the single next track on the server disk cache (204 No Content, 0 MB client RAM)
-      // slightly after the current track starts playing so it never competes with first-track startup.
       if (!this.isLiveStream() && !this.hasPreloadedNextTrack) {
         this.scheduleNextTrackPreload(600);
       }
@@ -1138,14 +1106,11 @@ export class AudioService implements OnDestroy {
     this.audio.addEventListener('pause', () => {
       clearStall();
       this.clearStartupWatchdog();
-      // If we are simply rebuffering, handling end, or near end of track, ignore pause event
       const curTime = this.audio.currentTime || 0;
       const dur = this.audio.duration || 0;
       const isNearEnd = dur > 0 && curTime >= dur - 1.0;
 
       if (!this.isHandlingEnd && !this.isSwitchingTrack && !isNearEnd) {
-        // Если браузер временно поставил на паузу при переключении вкладки в фон (visibilityState === 'hidden'),
-        // но пользователь не нажимал кнопку паузы — сразу же пробуем возобновить воспроизведение!
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && this.isPlaying()) {
           console.warn('[AudioService] Background tab pause intercepted, auto-resuming...');
           this.audio.play().catch(() => {
@@ -1155,8 +1120,6 @@ export class AudioService implements OnDestroy {
           return;
         }
 
-        // Если пауза вызвана сетевой буферизацией (readyState < HAVE_FUTURE_DATA)
-        // и пользователь не нажимал паузу вручную, сохраняем состояние воспроизведения
         if (this.isPlaying() && this.audio.readyState < 3 && !this.audio.ended) {
           console.warn('[AudioService] Transient buffering pause detected, keeping playback intent active');
           onStall();
@@ -1183,18 +1146,12 @@ export class AudioService implements OnDestroy {
       const dur = this.duration() || this.currentTrack()?.duration || 0;
       const audioDur = this.audio.duration;
 
-      // 1. Если поток завершился едва начавшись (<1.5с) — сбой сети
       if (totalPlayed < 1.5) {
         console.warn('[AudioService] Premature ended event (<1.5s played), treating as playback failure');
         this.handlePlaybackFailure('premature_ended');
         return;
       }
 
-      // 2. Трек завершился естественно если:
-      // - Длительность короткая / неизвестна (dur <= 15)
-      // - Доиграл в пределах 8с от общей длительности (устраняет разницу в метаданных треков)
-      // - Сыграно более 90% длительности трека
-      // - Сам HTMLAudioElement доиграл до своего конца (audioDur > 0 && played >= audioDur - 1.5)
       const isNaturalEnd =
         dur <= 15 ||
         totalPlayed >= dur - 8.0 ||
@@ -1207,8 +1164,6 @@ export class AudioService implements OnDestroy {
         return;
       }
 
-      // 3. Преждевременный обрыв потока в середине трека — переподключаем с текущей секунды
-      // без блокировки на checkBackendHealth и с проверкой актуальности requestId/trackId!
       if (this.prematureEndedRetryCount < 3) {
         this.prematureEndedRetryCount++;
         const reqId = this.currentPlayRequestId;
@@ -1224,8 +1179,6 @@ export class AudioService implements OnDestroy {
         return;
       }
 
-      // Если 3 попытки переподключения не удались:
-      // пробуем аккуратно перейти к следующему треку (до 3 подряд сбойных треков), иначе останавливаемся.
       this.prematureEndedRetryCount = 0;
       this.advanceOrStopAfterFailure(
         this.recService.isMixActive(),
@@ -1275,8 +1228,6 @@ export class AudioService implements OnDestroy {
         return;
       }
 
-      // Если произошла ошибка при crossOrigin = 'anonymous' (частый сбой CORS на VPN),
-      // мгновенно снимаем crossorigin (отвязывая MediaElementSource при необходимости) и пробуем opaque media!
       if (this.audio.hasAttribute('crossorigin')) {
         console.warn('[AudioService] Potential CORS/VPN block detected, retrying without crossorigin attribute');
         const retryUrl = this.audio.src;
@@ -1317,7 +1268,6 @@ export class AudioService implements OnDestroy {
   ) {
     if (!newNode) return;
     if (reason === 'manual_failover' || reason === 'fallback_error') {
-      // Ручной фейловер сам управляет переподключением, а fallback_error означает полную недоступность узлов
       return;
     }
     console.log(`[AudioService] Real-time cluster failover: ${oldNode} -> ${newNode} (${reason})`);
@@ -1325,22 +1275,18 @@ export class AudioService implements OnDestroy {
     const cur = this.currentTrack();
     if (!cur) return;
 
-    // Обновляем аудио-ссылку текущего трека на новый активный хост
     if (cur.audioUrl && cur.audioUrl.includes('/api/stream')) {
       cur.audioUrl = this.formatStreamUrl(cur);
     }
 
-    // Ситуация 1: Трек уже подгружен в кэш/буфер и играет гладко
     const isSmoothlyPlaying = !this.audio.paused && !this.audio.ended && this.audio.readyState >= 3;
     if (isSmoothlyPlaying) {
       console.log('[AudioService] Audio is already buffered and playing smoothly. Keeping audio stream uninterrupted.');
-      // Инвалидируем предзагрузку следующего трека, чтобы он предзагрузился уже с нового хоста!
       this.lastPreloadedTrackId = null;
       this.preloadNextTrack();
       return;
     }
 
-    // Ситуация 2: Не рвём активную буферизацию на фоновой смене узла — переподключаемся только при реальной ошибке/пустом элементе
     const hasFatalMediaState = Boolean(this.audio.error) || (this.audio.paused && this.audio.readyState === 0 && this.hasAudioStartedPlaying);
     if (this.isPlaying() && !this.audio.ended && hasFatalMediaState) {
       const pos = this.currentTime();
@@ -1383,8 +1329,6 @@ export class AudioService implements OnDestroy {
       let activeBase = prevBase;
 
       if (attempt === 1) {
-        // Do not blacklist the primary node on a single stall (e.g. cold ffmpeg remux or transient VPN jitter).
-        // Retry cleanly on the current healthy node first; only probe/switch if attempt 1 fails too.
         if (!isStall) {
           const probedWinner = await this.libraryService.checkBackendHealth(false).catch(() => '');
           if (reqId !== this.currentPlayRequestId) return;
@@ -1764,15 +1708,12 @@ export class AudioService implements OnDestroy {
       this.errorTimeoutId = null;
     }
 
-    // Only deactivate mix if user explicitly started playing from a different context (new external queue),
-    // NOT when navigating or clicking within the active mix queue
     if (!fromMix && newQueue !== undefined) {
       this.recService.isMixActive.set(false);
       this.consecutiveErrorCount = 0;
       this.consecutiveTrackFailures = 0;
     }
 
-    // 1. Check whether track should use offline blob (respect explicit isOffline === false online fallback)
     if (this.retriedBlobReqIds.size > 50) {
       this.retriedBlobReqIds.clear();
     }
@@ -1784,8 +1725,6 @@ export class AudioService implements OnDestroy {
     if (newQueue && newQueue.length > 0) {
       this.originalQueue = [...newQueue];
       if (this.isShuffle() && newQueue.length > 1 && !fromMix) {
-        // User started playing a playlist / library / chart with Shuffle active!
-        // Keep the chosen track first, shuffle the rest of the queue
         const otherTracks = newQueue.filter((t) => t.id !== track.id);
         const shuffledRest = this.shuffleArray(otherTracks);
         this.queue.set([track, ...shuffledRest]);
@@ -1836,7 +1775,6 @@ export class AudioService implements OnDestroy {
     this.setupMediaSession();
     this.updateMediaSessionMetadata(track);
 
-    // 1. Для оффлайн-треков получаем локальный blob URL ДО старта; иначе пробуем предзагруженный слот idx+1 (0 мс старт)
     let playUrl = track.audioUrl;
     let consumedPreloadedBlob: string | null = null;
     if (track.isOffline !== false && this.offlineService.isTrackOffline(track.id)) {
@@ -1896,7 +1834,6 @@ export class AudioService implements OnDestroy {
       track = { ...track, audioUrl: playUrl };
     }
 
-    // Discard stale request if a newer track was requested
     if (playRequestId !== this.currentPlayRequestId) {
       return;
     }
@@ -1925,10 +1862,8 @@ export class AudioService implements OnDestroy {
       this.audio.removeAttribute('crossorigin');
     }
 
-    // Отзываем blob URL только ПРЕДЫДУЩИХ треков, не задевая текущий
     this.offlineService.revokePreviousBlobUrls(track.id);
 
-    // При повторе или перезапуске того же стрима форсируем обновление, сбрасывая позицию и кэш
     const isSameSrc = this.audio.src === playUrl || (
       playUrl.includes('/api/stream') &&
       this.audio.src.includes('/api/stream') &&
@@ -1954,14 +1889,11 @@ export class AudioService implements OnDestroy {
       } catch {}
     }
 
-    // Apply bit-perfect audio graph state according to track and user settings
     this.applyBitPerfectState();
     this.audio.loop = (this.repeatMode() === 'one');
 
-    // Apply smooth immediate fade in
     this.applyFadeIn(0.12);
 
-    // Arm startup watchdog: if node is blocked/stalling, trigger cluster failover in 3.8s!
     this.startStartupWatchdog(track, playRequestId);
 
     const playPromise = this.audio.play();
@@ -1981,13 +1913,11 @@ export class AudioService implements OnDestroy {
           }
         })
         .catch(async (err) => {
-        // If this request was superseded by a newer track, do absolutely nothing
         if (playRequestId !== this.currentPlayRequestId) {
           return;
         }
         this.clearStartupWatchdog();
         this.isSwitchingTrack = false;
-        // Interrupted by rapid navigation or browser load: do NOT set isPlaying(false)
         if (err && (err.name === 'AbortError' || err.code === 20)) {
           return;
         }
@@ -1997,7 +1927,6 @@ export class AudioService implements OnDestroy {
           return;
         }
 
-        // Если попытка воспроизведения сорвалась на оффлайн blob URL: пробуем получить свежий blob URL или стримим без удаления кэша!
         if (playUrl.startsWith('blob:')) {
           console.warn('[AudioService] Offline blob playback transient failure, attempting fresh blob URL or online stream:', err);
           try {
@@ -2125,7 +2054,6 @@ export class AudioService implements OnDestroy {
     const track = this.currentTrack();
     if (!track) return;
 
-    // 1. If audio is playing from a local blob URL or direct static audio, seek natively without restarting stream
     if (!forceNetwork && (this.audio.src.startsWith('blob:') || !this.audio.src.includes('/api/stream'))) {
       try {
         this.audio.currentTime = clamped;
@@ -2136,7 +2064,6 @@ export class AudioService implements OnDestroy {
       return;
     }
 
-    // 2. Fast In-Buffer Native Seeking (skipped when recovering from stream end/drop):
     if (!forceNetwork) {
       const currentOffset = this.streamSeekOffset();
       const relTime = clamped - currentOffset;
@@ -2160,7 +2087,6 @@ export class AudioService implements OnDestroy {
       }
     }
 
-    // 3. Fast Stream Range Seek via backend with ss parameter:
     let newUrl = this.formatStreamUrl(track);
     try {
       const parsedUrl = new URL(newUrl, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
@@ -2272,20 +2198,17 @@ export class AudioService implements OnDestroy {
         const lang = this.recService.mixConfig().language;
         const mood = this.recService.currentMood();
 
-        // Proactively replenish queue in background
         if (nextIdx >= this.queue().length - 4) {
           this.ensureSmartQueue().catch(() => {});
         }
 
         let updatedQ = this.queue();
         if (nextIdx >= updatedQ.length) {
-          // Check buffered discoveries first
           const buffered = this.recService.getBufferedDiscoveries(lang, 4);
           if (buffered.length > 0) {
             this.queue.update((curQ) => [...curQ, ...buffered]);
             this.ensureSmartQueue().catch(() => {});
           } else {
-            // Await queue replenishment so we genuinely load fresh discoveries
             await this.ensureSmartQueue();
             if (navId !== this.currentNavRequestId) return;
           }
@@ -2293,7 +2216,6 @@ export class AudioService implements OnDestroy {
         }
 
         if (nextIdx >= updatedQ.length) {
-          // If queue is still empty (e.g. offline), grab unplayed starter candidates
           const cur = this.currentTrack();
           const playedIds = this.recService.getSessionPlayedIds();
           let starters = this.recService.getStarterCandidates(mood, 12, lang).filter(
@@ -2305,7 +2227,6 @@ export class AudioService implements OnDestroy {
             );
           }
           if (starters.length > 0) {
-            // Pick a random starter, never loop starters[0]!
             const chosen = starters[Math.floor(Math.random() * starters.length)];
             this.queue.update((curQ) => [...curQ, chosen]);
             nextIdx = this.queue().length - 1;
@@ -2322,16 +2243,12 @@ export class AudioService implements OnDestroy {
               this.queue.set(reshuffled);
             }
           } else {
-            // Очередь подошла к концу и повтор выключен — останавливаем воспроизведение.
-            // Вне режима "Микс" сторонние рекомендации не подмешиваются.
             this.pause();
             return;
           }
         }
       }
 
-      // Queue housekeeping: prevent memory bloat during infinite mix sessions (hours of listening)
-      // Keep last 5 played tracks for 'previous' while trimming older history
       if (this.recService.isMixActive() && nextIdx > 20) {
         const trimCount = nextIdx - 5;
         this.queue.update((curQ) => curQ.slice(trimCount));
@@ -2630,7 +2547,6 @@ export class AudioService implements OnDestroy {
 
     if (typeof window === 'undefined') return;
 
-    // Preload next track's cover image in background memory so when switched, it renders with 0ms delay!
     this.clearPreloadCoverImg();
     const coverUrl = this.libraryService.formatCoverUrl(nextTrack.coverUrl, nextTrack.title, nextTrack.artist, 120);
     if (coverUrl) {
@@ -2650,7 +2566,6 @@ export class AudioService implements OnDestroy {
 
     void (async () => {
       try {
-        // Step 1: Warm VPS disk cache for idx+1 and then buffer it into the single client Blob slot (0ms Next!)
         if (this.canPrefetchOnlineTrack(nextTrack)) {
           const streamUrl = this.formatStreamUrl(nextTrack);
           if (streamUrl.includes('/api/stream')) {
@@ -2698,7 +2613,6 @@ export class AudioService implements OnDestroy {
           }
         }
 
-        // Step 2: Sequentially warm idx+2 on the VPS disk cache only (0 MB client RAM, no parallel ffmpeg!)
         if (
           !signal.aborted &&
           this.canPrefetchOnlineTrack(afterNextTrack) &&
@@ -2724,11 +2638,9 @@ export class AudioService implements OnDestroy {
   }
 
   private bufferIntoPreloadAudio(_targetUrl: string) {
-    // No-op: do not open concurrent stream downloads that compete for bandwidth with the active player
   }
 
   prewarmTracks(_tracks: Track[]) {
-    // No-op: do not flood server CPU or client connection pool with speculative stream downloads
   }
 
   /**
@@ -2753,7 +2665,6 @@ export class AudioService implements OnDestroy {
 
       let starter: Track | null = null;
 
-      // 1. Offline Mode: Look through cached offline storage for a diverse personalized starter
       if (isOffline || (offlineTracks.length > 0 && typeof navigator !== 'undefined' && !navigator.onLine)) {
         if (offlineTracks.length > 0) {
           let pool = offlineTracks.filter((t) => this.recService.doesTrackMatchMood(t, mood));
@@ -2776,7 +2687,6 @@ export class AudioService implements OnDestroy {
         }
       }
 
-      // 2. Online Mode: Intelligently pick a diverse starter track
       if (!starter && (!isOffline || offlineTracks.length === 0)) {
         const effectiveLang = this.recService.getEffectiveLanguage(null);
         starter = this.recService.pickDiverseStarterTrack(mood, effectiveLang);
@@ -2786,7 +2696,6 @@ export class AudioService implements OnDestroy {
           starter = null;
         }
 
-        // 2a. Pre-buffered discoveries if available
         if (!starter) {
           const buffered = this.recService.getBufferedDiscoveries(effectiveLang, 5)
             .filter((t) => !this.recService.isLibraryTrack(t) && !this.recService.isSessionDuplicate(t));
@@ -2795,7 +2704,6 @@ export class AudioService implements OnDestroy {
           }
         }
 
-        // 2b. Curated starter candidate for instant 0ms prewarm
         if (!starter) {
           const starters = this.recService.getStarterCandidates(mood, 8, effectiveLang)
             .filter((t) => !this.recService.isLibraryTrack(t) && !this.recService.isRecentStarter(t, 4));
@@ -2804,7 +2712,6 @@ export class AudioService implements OnDestroy {
           }
         }
 
-        // 2c. Non-blocking background fetch for fresh online discoveries
         if (this.recService.getAllLocalCandidates().length > 0) {
           this.recService.fetchOnlineDiscoveryTracks(4, new Set(), new Set(), null).catch(() => {});
         }
@@ -2823,10 +2730,8 @@ export class AudioService implements OnDestroy {
         return null;
       }
 
-      // 3. Prepare starter track metadata without buffering heavy audio streams into RAM!
       let preparedStarter: Track = { ...starter };
 
-      // Case A: Track is offline in IndexedDB
       if (this.offlineService.isTrackOffline(starter.id) || starter.isOffline) {
         const blobUrl = await this.offlineService.getOfflineBlobUrl(starter.id);
         if (blobUrl) {
@@ -2834,7 +2739,6 @@ export class AudioService implements OnDestroy {
         }
       }
 
-      // Pre-cache cover art at thumbnail size, reusing tracked preloadCoverImg slot
       if (typeof window !== 'undefined') {
         this.clearPreloadCoverImg();
         const coverUrl = typeof this.libraryService?.formatCoverUrl === 'function'
@@ -2847,7 +2751,6 @@ export class AudioService implements OnDestroy {
           img.src = coverUrl;
         }
 
-        // Warm backend disk cache for the single starter track (returns 204 No Content, 0 MB client RAM)
         const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
         if (
           isOnline &&
@@ -2895,14 +2798,11 @@ export class AudioService implements OnDestroy {
     const q = this.queue();
     const idx = this.queueIndex();
 
-    // Check how many upcoming tracks are queued ahead of current
     const upcomingCount = Math.max(0, q.length - 1 - idx);
-    // Keep a buffer of upcoming tracks, don't spam requests when we already have >= 4 upcoming tracks!
     if (upcomingCount >= 4) return;
 
     const needed = Math.max(4, 6 - upcomingCount);
 
-    // Exclude unplayed upcoming tracks AND all tracks played during this active session
     const unplayedUpcoming = q.slice(Math.max(0, idx));
     const recentPlayedFromQueue = q.slice(0, idx);
     const excludeIds = new Set<string>([
@@ -2911,7 +2811,6 @@ export class AudioService implements OnDestroy {
       ...this.recService.getSessionPlayedIds(),
     ]);
 
-    // Build context artists from queue surroundings (last 6 queued/played tracks)
     const contextSlice = q.slice(Math.max(0, idx - 4), q.length);
     const recentArtists = new Set<string>();
     for (const t of contextSlice) {
@@ -2949,15 +2848,11 @@ export class AudioService implements OnDestroy {
     if (source === 'library_only' && localCandidates.length > 0) {
       newTracks = this.recService.pickNextTracks(needed, excludeIds, curTrack, recentArtists);
     } else if (source === 'balanced' && localCandidates.length > 0) {
-      // Balanced: Adaptive library/discovery ratio based on library size.
-      // Small libraries (< 8 unique artists) get fewer library tracks to prevent repetitive cycling.
       const uniqueLibraryArtists = new Set(
         localCandidates.map((t) => normalizeArtist(t.artist)).filter(Boolean)
       );
       const isSmallLibrary = uniqueLibraryArtists.size < 8;
 
-      // Small library: max 1 library track per ~5 discoveries (20%)
-      // Normal library: 1 library track per 2 discoveries (33%)
       const libraryCount = isSmallLibrary
         ? (Math.random() < 0.20 ? 1 : 0)
         : Math.max(1, Math.floor(needed / 3));
@@ -2989,7 +2884,6 @@ export class AudioService implements OnDestroy {
         }
       });
 
-      // Interleave discovery and library tracks
       let libIdx = 0;
       let discIdx = 0;
       while (libIdx < libTracks.length || discIdx < pureDiscovery.length) {
@@ -2998,7 +2892,6 @@ export class AudioService implements OnDestroy {
         if (libIdx < libTracks.length) newTracks.push(libTracks[libIdx++]);
       }
     } else {
-      // Discovery Wave: strictly new online discovery tracks calibrated against user's library taste!
       const discovery = await this.recService.fetchOnlineDiscoveryTracks(needed, excludeIds, recentArtists, curTrack);
       const pureDiscovery = discovery.filter((d) => !this.recService.isLibraryTrack(d));
       newTracks.push(...pureDiscovery);
@@ -3026,7 +2919,6 @@ export class AudioService implements OnDestroy {
     const existingQueueIds = new Set(q.map((t) => t.id));
     const strictlyUniqueTracks: Track[] = [];
 
-    // Pass 1: Strict artist diversity
     for (const t of newTracks) {
       if (existingQueueIds.has(t.id)) continue;
       if (this.recService.isSessionDuplicate(t)) continue;
@@ -3045,7 +2937,6 @@ export class AudioService implements OnDestroy {
       }
     }
 
-    // Pass 2: If strict artist spacing filtered too aggressively, accept remaining unique discoveries
     if (strictlyUniqueTracks.length === 0) {
       for (const t of newTracks) {
         if (existingQueueIds.has(t.id)) continue;
@@ -3059,7 +2950,6 @@ export class AudioService implements OnDestroy {
       }
     }
 
-    // Pass 3: Safety net - ensure the wave queue never runs dry
     if (strictlyUniqueTracks.length === 0) {
       const fallbackStarters = this.recService.getStarterCandidates(mood, 10, effectiveLang)
         .filter((t) => !existingQueueIds.has(t.id) && !this.recService.isLibraryTrack(t) && !this.recService.isSessionDuplicate(t));
@@ -3070,11 +2960,8 @@ export class AudioService implements OnDestroy {
 
     if (strictlyUniqueTracks.length > 0) {
       this.queue.update((curQ) => [...curQ, ...strictlyUniqueTracks]);
-      // Note: next track prefetch is handled in timeupdate when nearing completion (>75%),
-      // avoiding concurrent network & CPU competition while currently playing track is early in stream.
 
       // NOTE: Do not speculatively decode multiple batch covers into browser shared memory here;
-      // preloadNextTrack() already warms the immediate next track's 120px thumbnail on demand.
     }
   }
 
@@ -3087,7 +2974,6 @@ export class AudioService implements OnDestroy {
       (t) => !this.recService.isDisliked(t.id) && !this.libraryService.isDisliked(t)
     );
 
-    // 1. Instant 0ms playback: check if prewarmed wave starter is ready in memory/cache
     const prewarmed = this.prewarmedWaveTrack();
     const currentMixSource = this.recService.mixConfig().source;
     if (prewarmed) {
@@ -3118,7 +3004,6 @@ export class AudioService implements OnDestroy {
       }
     }
 
-    // 2. Offline fallback: Start immediately from saved offline tracks without waiting for network
     if (isOffline && offlineTracks.length > 0) {
       let pool = offlineTracks.filter((t) => this.recService.doesTrackMatchMood(t, mood));
       if (pool.length === 0) pool = offlineTracks;
@@ -3155,7 +3040,6 @@ export class AudioService implements OnDestroy {
 
     let initialTracks: Track[] = [];
 
-    // Dynamically pick a diverse starter track that has NOT been played or started recently!
     let starter = this.recService.pickDiverseStarterTrack(mood, effectiveLang);
     if (source === 'discovery_heavy' && starter && this.recService.isLibraryTrack(starter)) {
       starter = null;
@@ -3174,7 +3058,6 @@ export class AudioService implements OnDestroy {
         if (discoveries.length > 0) {
           initialTracks.push(...discoveries);
         } else {
-          // Запускаем стартер МГНОВЕННО (0 мс), не дожидаясь ответа сетевого discovery
           this.recService.fetchOnlineDiscoveryTracks(4, new Set<string>([starter.id]), new Set(), starter)
             .then((fetched) => {
               const pure = fetched.filter((t) => !this.recService.isLibraryTrack(t));
@@ -3189,7 +3072,6 @@ export class AudioService implements OnDestroy {
         }
       }
     } else {
-      // Instant discovery start: check pre-buffered discoveries or curated non-library starters
       let discoveryTracks = this.recService.getBufferedDiscoveries(effectiveLang, 5)
         .filter((t) => !this.recService.isLibraryTrack(t) && !this.recService.isSessionDuplicate(t));
 
@@ -3198,7 +3080,6 @@ export class AudioService implements OnDestroy {
           .filter((t) => !this.recService.isLibraryTrack(t) && !this.recService.isSessionDuplicate(t));
         if (starters.length > 0) {
           discoveryTracks = starters.slice(0, 4);
-          // Фоновая подгрузка онлайн-открытий без блокировки запуска плеера (0 мс старт):
           this.recService.fetchOnlineDiscoveryTracks(4, new Set(starters.map((t) => t.id)), new Set(), starters[0])
             .then((fetched) => {
               const pure = fetched.filter((t) => !this.recService.isLibraryTrack(t));
@@ -3234,7 +3115,6 @@ export class AudioService implements OnDestroy {
       return true;
     }
 
-    // Absolute fallback
     const fetched = await this.recService.fetchOnlineDiscoveryTracks(5, new Set(), new Set(), null);
     const pureFetched = fetched.filter((t) => !this.recService.isLibraryTrack(t));
     if (pureFetched.length > 0) {
@@ -3248,7 +3128,6 @@ export class AudioService implements OnDestroy {
       return true;
     }
 
-    // Last-resort fallback: relax mood/language/library filters so My Wave always starts playing
     const anyStarters = this.recService.getStarterCandidates('all', 5, 'all');
     const lastResortPool = anyStarters.length > 0
       ? anyStarters
@@ -3278,7 +3157,6 @@ export class AudioService implements OnDestroy {
       const curMatchesMood = cur ? this.recService.doesTrackMatchMood(cur, mood) : false;
       const curIsLibrary = cur ? this.recService.isLibraryTrack(cur) : false;
 
-      // If current track violates new mood or is a library track, immediately jump to a fresh matching starter!
       if (!curMatchesMood || curIsLibrary) {
         this.queue.set([]);
         this.queueIndex.set(0);

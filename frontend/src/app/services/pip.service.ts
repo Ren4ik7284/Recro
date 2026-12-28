@@ -23,7 +23,6 @@ export class PipService {
 
   private pipWindow: any = null;
 
-  // Cached DOM elements in PiP window for smooth updates without reflow
   private dom = {
     coverImg: null as HTMLImageElement | null,
     titleEl: null as HTMLElement | null,
@@ -50,7 +49,6 @@ export class PipService {
       });
     }
 
-    // Reactive DOM sync for non-high-frequency track/control metadata in Document PiP
     effect(() => {
       if (!this.isPipActive() || !this.pipWindow) return;
 
@@ -63,7 +61,6 @@ export class PipService {
       this.updatePipMetaDom(track, isPlaying, isFavorite, isDisliked, isMuted);
     });
 
-    // High-frequency playback progress & karaoke line updates
     effect(() => {
       if (!this.isPipActive() || !this.pipWindow) return;
 
@@ -98,7 +95,6 @@ export class PipService {
       }
     }
 
-    // Fallback for browsers without Document PiP
     this.isFloatingFallbackActive.set(true);
     this.lyricsService.setExternalTracking(true);
   }
@@ -433,13 +429,11 @@ export class PipService {
     const wrapper = doc.createElement('div');
     wrapper.className = 'pip-wrapper';
 
-    // Ambient Backdrop
     const backdrop = doc.createElement('div');
     backdrop.className = 'pip-ambient-backdrop';
     wrapper.appendChild(backdrop);
     this.dom.backdropEl = backdrop;
 
-    // Top Bar
     const topbar = doc.createElement('div');
     topbar.className = 'pip-topbar';
 
@@ -456,7 +450,6 @@ export class PipService {
     const topActions = doc.createElement('div');
     topActions.className = 'pip-top-actions';
 
-    // Expand button
     const btnExpand = doc.createElement('button');
     btnExpand.type = 'button';
     btnExpand.className = 'pip-top-btn';
@@ -477,7 +470,6 @@ export class PipService {
     });
     topActions.appendChild(btnExpand);
 
-    // Close button
     const btnClose = doc.createElement('button');
     btnClose.type = 'button';
     btnClose.className = 'pip-top-btn';
@@ -494,7 +486,6 @@ export class PipService {
     topbar.appendChild(topActions);
     wrapper.appendChild(topbar);
 
-    // Square 1:1 Album Cover
     const coverWrap = doc.createElement('div');
     coverWrap.className = 'pip-cover-wrap';
     coverWrap.title = this.i18n.t('player.pipExpand');
@@ -512,7 +503,6 @@ export class PipService {
     wrapper.appendChild(coverWrap);
     this.dom.coverImg = cover;
 
-    // Track Meta
     const meta = doc.createElement('div');
     meta.className = 'pip-meta';
     const title = doc.createElement('div');
@@ -527,7 +517,6 @@ export class PipService {
     this.dom.titleEl = title;
     this.dom.artistEl = artist;
 
-    // Compact Karaoke Box
     const lyricsBox = doc.createElement('div');
     lyricsBox.className = 'pip-lyrics-box';
     lyricsBox.title = this.i18n.t('player.pipExpand');
@@ -545,7 +534,6 @@ export class PipService {
     wrapper.appendChild(lyricsBox);
     this.dom.lineCurrentEl = lineCurrent;
 
-    // Bottom Controls & Scrubber
     const bottom = doc.createElement('div');
     bottom.className = 'pip-bottom';
 
@@ -587,11 +575,9 @@ export class PipService {
 
     bottom.appendChild(progRow);
 
-    // Playback Controls (6 buttons: Dislike, Prev, Play, Next, Like, Mute)
     const controls = doc.createElement('div');
     controls.className = 'pip-controls';
 
-    // 1. Dislike
     const btnDislike = doc.createElement('button');
     btnDislike.type = 'button';
     btnDislike.className = 'pip-btn-ctrl';
@@ -607,7 +593,6 @@ export class PipService {
     controls.appendChild(btnDislike);
     this.dom.btnDislike = btnDislike;
 
-    // 2. Prev
     const btnPrev = doc.createElement('button');
     btnPrev.type = 'button';
     btnPrev.className = 'pip-btn-ctrl';
@@ -621,7 +606,6 @@ export class PipService {
     btnPrev.addEventListener('click', () => this.audioService.prev());
     controls.appendChild(btnPrev);
 
-    // 3. Play / Pause
     const btnPlay = doc.createElement('button');
     btnPlay.type = 'button';
     btnPlay.className = 'pip-btn-play';
@@ -630,7 +614,6 @@ export class PipService {
     btnPlay.addEventListener('click', () => this.audioService.togglePlay());
     this.dom.btnPlayIcon = btnPlay;
 
-    // 4. Next
     const btnNext = doc.createElement('button');
     btnNext.type = 'button';
     btnNext.className = 'pip-btn-ctrl';
@@ -644,7 +627,6 @@ export class PipService {
     btnNext.addEventListener('click', () => this.audioService.next());
     controls.appendChild(btnNext);
 
-    // 5. Like
     const btnLike = doc.createElement('button');
     btnLike.type = 'button';
     btnLike.className = 'pip-btn-ctrl';
@@ -665,7 +647,6 @@ export class PipService {
     controls.appendChild(btnLike);
     this.dom.btnLike = btnLike;
 
-    // 6. Mute / Volume
     const btnMute = doc.createElement('button');
     btnMute.type = 'button';
     btnMute.className = 'pip-btn-ctrl';
@@ -685,7 +666,6 @@ export class PipService {
     bottom.appendChild(controls);
     wrapper.appendChild(bottom);
 
-    // Global Keydown listeners inside PiP
     pipWin.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         e.preventDefault();
@@ -717,7 +697,6 @@ export class PipService {
   ) {
     if (!this.pipWindow) return;
 
-    // Cover & Meta
     if (track) {
       const coverUrl = (this.libraryService.formatCoverUrl(track.coverUrl, track.title, track.artist, 240) || track.coverUrl) || '';
       if (this.dom.coverImg && coverUrl && this.lastRenderedCoverUrl !== coverUrl) {
@@ -745,7 +724,6 @@ export class PipService {
       if (this.dom.artistEl) this.dom.artistEl.textContent = this.i18n.t('player.startListening');
     }
 
-    // Play/Pause icon
     if (this.dom.btnPlayIcon) {
       if (isPlaying) {
         this.dom.btnPlayIcon.innerHTML = `
@@ -763,12 +741,10 @@ export class PipService {
       }
     }
 
-    // Dislike status
     if (this.dom.btnDislike) {
       this.dom.btnDislike.classList.toggle('disliked', !!isDisliked);
     }
 
-    // Like status
     if (this.dom.btnLike) {
       this.dom.btnLike.classList.toggle('liked', !!isFavorite);
       this.dom.btnLike.innerHTML = `
@@ -778,7 +754,6 @@ export class PipService {
       `;
     }
 
-    // Mute status
     if (this.dom.btnMute) {
       this.dom.btnMute.classList.toggle('muted', !!isMuted);
       if (isMuted) {
@@ -809,7 +784,6 @@ export class PipService {
   ) {
     if (!this.pipWindow) return;
 
-    // Progress
     const pct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
     if (this.dom.progressFill) {
       this.dom.progressFill.style.width = `${pct}%`;
@@ -821,7 +795,6 @@ export class PipService {
       this.dom.timeTotalEl.textContent = this.formatTime(duration);
     }
 
-    // Lyrics
     if (this.dom.lineCurrentEl) {
       if (isSynced && curLineText) {
         this.dom.lineCurrentEl.textContent = curLineText;

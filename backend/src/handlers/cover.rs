@@ -75,7 +75,6 @@ pub async fn resolve_media(
 
     let lower = raw_target.to_lowercase();
 
-    // 1. Прямые ссылки на видео
     if lower.ends_with(".mp4") || lower.ends_with(".webm") || lower.ends_with(".mov") || lower.ends_with(".m4v") {
         return Ok(Json(ResolveMediaResponse {
             success: true,
@@ -86,7 +85,6 @@ pub async fn resolve_media(
         }));
     }
 
-    // 2. Прямые ссылки на изображения/GIF
     if lower.ends_with(".gif") || lower.ends_with(".webp") || lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
         return Ok(Json(ResolveMediaResponse {
             success: true,
@@ -97,13 +95,11 @@ pub async fn resolve_media(
         }));
     }
 
-    // 3. Pinterest (pin.it или pinterest.com)
     let is_pinterest = lower.contains("pin.it") || lower.contains("pinterest.");
     let client = &*RESOLVE_HTTP_CLIENT;
 
     let mut target_url = raw_target.to_string();
 
-    // Если это короткая ссылка pin.it, следуем за редиректом
     if crate::security::is_allowed_host(raw_target, &["pin.it"]) {
         let no_redirect_client = &*RESOLVE_NO_REDIRECT_CLIENT;
 
@@ -123,7 +119,6 @@ pub async fn resolve_media(
         }
     }
 
-    // Извлекаем pin ID если есть (например из /pin/1058838562413046444/)
     let pin_id_opt = if let Some(pos) = target_url.find("/pin/") {
         let slice = &target_url[pos + 5..];
         let id_part: String = slice.chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -162,7 +157,6 @@ pub async fn resolve_media(
     }
     let body = String::from_utf8_lossy(&page_buf).into_owned();
 
-    // Проверяем наличие mp4 (видео обои Pinterest)
     if is_pinterest || body.contains(".mp4") {
         if let Some(pos) = body.find("https://v1.pinimg.com/videos/iht/") {
             let slice = &body[pos..];
@@ -180,7 +174,6 @@ pub async fn resolve_media(
             }
         }
 
-        // Любой .mp4 в теле
         if let Some(pos) = body.find("https://") {
             let mut search_slice = &body[pos..];
             while let Some(mp4_idx) = search_slice.find(".mp4") {
@@ -202,7 +195,6 @@ pub async fn resolve_media(
         }
     }
 
-    // Проверяем OpenGraph og:video
     if let Some(pos) = body.find("property=\"og:video\"") {
         let start = body.floor_char_boundary(pos.saturating_sub(100));
         let end = body.ceil_char_boundary(std::cmp::min(body.len(), pos + 250));
@@ -224,7 +216,6 @@ pub async fn resolve_media(
         }
     }
 
-    // Проверяем high-res Pinterest image (originals)
     if let Some(pos) = body.find("https://i.pinimg.com/originals/") {
         let slice = &body[pos..];
         if let Some(end) = slice.find('"') {
@@ -241,7 +232,6 @@ pub async fn resolve_media(
         }
     }
 
-    // Проверяем og:image
     if let Some(pos) = body.find("property=\"og:image\"") {
         let start = body.floor_char_boundary(pos.saturating_sub(100));
         let end = body.ceil_char_boundary(std::cmp::min(body.len(), pos + 250));
@@ -263,7 +253,6 @@ pub async fn resolve_media(
         }
     }
 
-    // Фолбек на переданный URL
     Ok(Json(ResolveMediaResponse {
         success: true,
         media_url: raw_target.to_string(),
@@ -585,7 +574,6 @@ pub async fn proxy_cover(
     let artist = params.artist.as_deref().unwrap_or("").trim();
     let target_w = normalize_cover_width(params.w);
 
-    // Cache key incorporates URL or Title+Artist plus discrete target width
     let base_key = if !raw_target.is_empty() {
         raw_target.to_string()
     } else {
@@ -596,7 +584,6 @@ pub async fn proxy_cover(
         None => base_key,
     };
 
-    // 1. In-Memory RAM Cache: Sub-millisecond serving directly from memory!
     if let Ok(guard) = state.cover_cache.lock() {
         if let Some((cached_bytes, cached_ct, cached_at)) = guard.get(&cache_key) {
             if cached_at.elapsed() < Duration::from_secs(604800) && !cached_bytes.is_empty() {
@@ -621,7 +608,6 @@ pub async fn proxy_cover(
         }
     }
 
-    // 1.5 Persistent disk cache for resized WebP thumbnails on VPS
     let disk_cache_path = if target_w.is_some() {
         get_cover_disk_cache_path(&cache_key)
     } else {
@@ -648,7 +634,6 @@ pub async fn proxy_cover(
         }
     }
 
-    // 2. If valid HTTP target is supplied, attempt fetch with intelligent fallback
     if !raw_target.is_empty() && (raw_target.starts_with("http://") || raw_target.starts_with("https://")) {
         let client_ip = get_client_ip(&headers, Some(addr));
         check_rate_limit(
@@ -707,7 +692,6 @@ pub async fn proxy_cover(
                     candidate_urls.push(raw_target.to_string());
                 }
             } else {
-                // 1. YouTube Lossless Visual Scaling: prefer maxresdefault (1080p) -> sddefault (640p) -> hqdefault (480p)
                 if raw_target.contains("hqdefault.jpg") || raw_target.contains("mqdefault.jpg") || raw_target.contains("sddefault.jpg") {
                     candidate_urls.push(raw_target.replace("hqdefault.jpg", "maxresdefault.jpg").replace("mqdefault.jpg", "maxresdefault.jpg").replace("sddefault.jpg", "maxresdefault.jpg"));
                     candidate_urls.push(raw_target.replace("hqdefault.jpg", "sddefault.jpg").replace("mqdefault.jpg", "sddefault.jpg"));
@@ -718,7 +702,6 @@ pub async fn proxy_cover(
                     candidate_urls.push(raw_target.replace("maxresdefault.jpg", "hqdefault.jpg"));
                 }
 
-                // 2. SoundCloud Lossless Visual Scaling: prefer -t500x500 (500x500) / -original -> -large (100x100)
                 if raw_target.contains("-large.") {
                     candidate_urls.push(raw_target.replace("-large.", "-t500x500."));
                     candidate_urls.push(raw_target.replace("-large.", "-original."));
@@ -733,7 +716,6 @@ pub async fn proxy_cover(
                     candidate_urls.push(raw_target.replace("-original.", "-large."));
                 }
 
-                // 3. Deezer Lossless Visual Scaling: prefer 1000x1000 -> 500x500 -> 250x250
                 if raw_target.contains("/250x250-") || raw_target.contains("/120x120-") {
                     candidate_urls.push(raw_target.replace("/250x250-", "/1000x1000-").replace("/120x120-", "/1000x1000-"));
                     candidate_urls.push(raw_target.replace("/120x120-", "/500x500-").replace("/250x250-", "/500x500-"));
@@ -799,7 +781,6 @@ pub async fn proxy_cover(
                                         (Bytes::from(buf), HeaderValue::from_static(safe_mime))
                                     };
 
-                                    // Store in RAM cache with LRU / TTL / byte-budget eviction protection
                                     insert_cover_cache(&state, cache_key.clone(), bytes.clone(), valid_ct.clone());
 
                                     let mut res_headers = HeaderMap::new();
@@ -823,9 +804,6 @@ pub async fn proxy_cover(
         }
     }
 
-    // 3. Guaranteed Unbreakable SVG Generator:
-    // If the network image fails, expires or is missing, NEVER return a broken 404/502!
-    // Produce a stylish, modern neon SVG cover with genre glow and typography.
     let svg = generate_svg_cover(title, artist);
     let svg_bytes = Bytes::from(svg);
     let svg_ct = HeaderValue::from_static("image/svg+xml; charset=utf-8");
@@ -861,12 +839,10 @@ mod tests {
         let cache: crate::CoverCache = Arc::new(Mutex::new(HashMap::new()));
         let ct = HeaderValue::from_static("image/jpeg");
 
-        // Oversized (> 1 MB) item must not be cached in RAM
         let huge = Bytes::from(vec![1u8; MAX_CACHEABLE_COVER_BYTES + 10]);
         insert_cover_cache_map(&cache, "huge".to_string(), huge, ct.clone());
         assert_eq!(cache.lock().unwrap().len(), 0);
 
-        // Insert 30 items * 1 MB => byte limit (24 MB) keeps <= 24 items
         for i in 0..30 {
             let chunk = Bytes::from(vec![2u8; MAX_CACHEABLE_COVER_BYTES]);
             insert_cover_cache_map(&cache, format!("k{}", i), chunk, ct.clone());

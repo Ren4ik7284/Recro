@@ -28,7 +28,6 @@ use crate::models::StreamParams;
 use crate::security::{check_rate_limit, check_url_ssrf, get_client_ip};
 use crate::AppState;
 
-
 pub async fn stream_audio(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -230,8 +229,6 @@ pub async fn stream_audio(
                 .unwrap_or(false)
         };
         if is_any_transcoding() {
-            // Stream-copy prefetch finishes in ~0.6-1.2s; wait briefly so play hits disk cache
-            // instead of spawning a duplicate ffmpeg competing for CPU and upstream bandwidth.
             for _ in 0..24 {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 if !is_any_transcoding() {
@@ -312,7 +309,6 @@ pub async fn stream_audio(
                     direct_url = u;
                 }
             } else if !CLOUD_FALLBACK_URL.is_empty() {
-                // В РФ SoundCloud заблокирован — мгновенно стримим через европейский узел без 5-секундного таймаута локального yt-dlp!
                 if let Some(resp) = try_cloud_stream(
                     &state.http_client,
                     &params,
@@ -386,7 +382,6 @@ pub async fn stream_audio(
                 resolved_title = stripped.trim().to_string();
             }
 
-            // 0. On Frankfurt/cloud node, SoundCloud resolves by track ID in ~150ms
             if can_use_soundcloud_direct && direct_url.is_empty() {
                 if let Some(sc_id) = params.id.as_deref().and_then(|id| id.strip_prefix("sc-")) {
                     if sc_id.chars().all(|c| c.is_ascii_digit()) {
@@ -398,9 +393,6 @@ pub async fn stream_audio(
                 }
             }
 
-            // 1. On Frankfurt/cloud node, SoundCloud resolves text search in 150ms natively.
-            // On Moscow (RU) node, SoundCloud CDN blocks Russian IP addresses with 403 Forbidden,
-            // so we skip SoundCloud directly and resolve via YouTube first. If YouTube fails, Fallback 3 proxies from Frankfurt.
             if can_use_soundcloud_direct && direct_url.is_empty() && !resolved_title.is_empty() {
                 let clean_title = clean_music_title(&resolved_title);
                 let clean_uploader = clean_music_title(&resolved_uploader);
@@ -437,7 +429,6 @@ pub async fn stream_audio(
                 }
             }
 
-            // 2. Direct YouTube extraction if target is a YouTube URL and SoundCloud didn't match
             if is_youtube_target && direct_url.is_empty() {
                 let mut cmd_fast = Command::new(&yt_cmd);
                 apply_yt_dlp_common_args(&mut cmd_fast);
@@ -455,7 +446,6 @@ pub async fn stream_audio(
                 }
             }
 
-            // 3. YouTube search fallback if SoundCloud had no hits
             if direct_url.is_empty() && !resolved_title.is_empty() {
                 let clean_title = clean_music_title(&resolved_title);
                 let clean_uploader = clean_music_title(&resolved_uploader);
@@ -481,7 +471,6 @@ pub async fn stream_audio(
                 }
             }
 
-            // Fallback 2: Verified high-health Invidious API
             if direct_url.is_empty() {
                 let vid = if let Some(idx) = target.find("v=") {
                     let rest = &target[idx + 2..];
@@ -532,7 +521,6 @@ pub async fn stream_audio(
                 }
             }
 
-            // Fallback 3: Foreign Frankfurt cluster proxy when local stream resolution fails (e.g. RU blocks)
             if direct_url.is_empty() && (!is_frankfurt || is_cloud_env()) && !CLOUD_FALLBACK_URL.is_empty() {
                 if let Some(resp) = try_cloud_stream(
                     &state.http_client,
@@ -582,8 +570,6 @@ pub async fn stream_audio(
     let active_cache_file_path = if is_aac_hls_direct { &aac_cache_file_path } else { &cache_file_path };
     let active_mime = if is_aac_hls_direct { "audio/mp4" } else { cache_mime };
 
-    // Background cache warming: uses fast zero-transcode MP4 copy (+faststart) for AAC HLS streams
-    // (~0.66s on Frankfurt VPS) and fast libmp3lame level 7 fallback otherwise.
     if params.prefetch.unwrap_or(false) {
         if !is_cloud_env() && params.ss.unwrap_or(0) == 0 && !is_live {
             let is_already_transcoding = {
@@ -687,8 +673,6 @@ pub async fn stream_audio(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
 
-    // For SoundCloud AAC HLS cold-start plays, fast-remux into a valid +faststart MP4 (~0.6-1.0s)
-    // instead of live-piping fragmented MP4 (which produced corrupt AAC frames and broke seeking).
     if is_aac_hls_direct && !is_cloud_env() && params.ss.unwrap_or(0) == 0 && !is_live {
         let should_remux = {
             let mut guard = state.active_transcodes.lock().unwrap_or_else(|p| p.into_inner());
@@ -728,8 +712,6 @@ pub async fn stream_audio(
         }
     }
 
-    // Direct immediate live streaming with ultra-fast startup (<50ms probe time)
-    // Note: if an AAC HLS stream fell through from fast-remux above, transcode cleanly to MP3 pipe (never fMP4).
     let active_mime = if is_aac_hls_direct { "audio/mpeg" } else { active_mime };
     let mut ffmpeg_args = vec![
         "-probesize".to_string(),
@@ -779,7 +761,6 @@ pub async fn stream_audio(
                 "pipe:1".to_string(),
             ]);
         } else {
-            // Encode in Bit-Perfect FLAC Lossless (16/24-bit PCM -> FLAC)
             ffmpeg_args.extend([
                 "-vn".to_string(),
                 "-c:a".to_string(),
@@ -853,7 +834,6 @@ pub async fn stream_audio(
         }
     };
 
-    // Wait for the first non-empty chunk before committing HTTP 200 OK so empty/failed spawns return 502 cleanly
     let mut first_buf = vec![0u8; 64 * 1024];
     let first_n = match tokio::time::timeout(Duration::from_secs(12), stdout.read(&mut first_buf)).await {
         Ok(Ok(n)) if n > 0 => n,
@@ -943,7 +923,6 @@ pub async fn stream_audio(
                                 }
                             }
                             if tx.send(Ok(bytes)).await.is_err() {
-                                // Client stopped listening or skipped track — DO NOT cache truncated file!
                                 client_disconnected = true;
                                 break;
                             }

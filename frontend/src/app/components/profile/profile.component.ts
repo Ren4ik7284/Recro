@@ -119,7 +119,6 @@ export class ProfileComponent {
 
   private readonly STORAGE_TAGS_PREFIX = 'recro_profile_tags_colored_';
 
-  // Loaded metadata
   readonly userTags = signal<ColoredTag[]>([]);
   readonly userVibe = signal<string>('');
   readonly selectedAvatarFrame = signal<string>('default');
@@ -325,7 +324,6 @@ export class ProfileComponent {
     this.initProfileMetadata();
     this.fetchWorldTopArtists();
 
-    // Cross-device auto sync: реактивно обновляем теги, вайб и рамку профиля при синхронизации
     effect(() => {
       const u = this.authService.currentUser();
       if (u) {
@@ -335,7 +333,6 @@ export class ProfileComponent {
 
     let releaseFetchSeq = 0;
     effect(() => {
-      // Triggers initially and whenever library tracks change (without duplicate constructor fetch)
       const _ = this.libraryService.tracks();
       const seq = ++releaseFetchSeq;
       untracked(() => {
@@ -563,7 +560,6 @@ export class ProfileComponent {
       const user = this.authService.currentUser();
       const userId = user?.id || 'guest';
 
-      // 1. Save immediately to LocalStorage so it works instantly on this device
       if (typeof localStorage !== 'undefined') {
         try {
           localStorage.setItem(`recro_custom_avatar_${userId}`, avatarToSave);
@@ -571,7 +567,6 @@ export class ProfileComponent {
         } catch {}
       }
 
-      // 2. Prepare frame and meta
       const newFrame = this.editAvatarFrame();
       this.selectedAvatarFrame.set(newFrame);
       if (typeof localStorage !== 'undefined') {
@@ -595,7 +590,6 @@ export class ProfileComponent {
         pinnedPlaylists: this.statsService.pinnedPlaylistIds(),
       };
 
-      // 3. Update profile state and server in ONE atomic update!
       await this.authService.updateProfile({
         avatar_url: avatarToSave ? avatarToSave : '',
         profile_tags: JSON.stringify(payloadObj),
@@ -625,7 +619,6 @@ export class ProfileComponent {
       const dataUrl = await this.resizeImage(file, 280, 0.80);
       this.editAvatarUrl.set(dataUrl);
     } catch {
-      // Fallback to standard reader
       const reader = new FileReader();
       reader.onload = () => {
         this.editAvatarUrl.set(reader.result as string);
@@ -850,7 +843,6 @@ export class ProfileComponent {
         artistScores.set(art, (artistScores.get(art) || 0) + score);
       }
 
-      // Also include playback history to prioritize artists the user actively listens to
       try {
         const history = await this.libraryService.getHistory();
         for (const h of history) {

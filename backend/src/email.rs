@@ -519,7 +519,6 @@ mod tests {
         let reset_hash = hash_password_reset_code("u-1", "User@Gmail.com", "654321", secret);
         let verify_hash = hash_verification_code("u-1", "User@Gmail.com", "654321", secret);
 
-        // Domain separation: an email-verification code hash MUST NOT verify as a reset code hash
         assert_ne!(reset_hash, verify_hash);
         assert!(verify_password_reset_code_hash("u-1", "user@gmail.com", "654321", &reset_hash, secret));
         assert!(!verify_password_reset_code_hash("u-1", "user@gmail.com", "654321", &verify_hash, secret));

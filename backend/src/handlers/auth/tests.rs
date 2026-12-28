@@ -110,7 +110,6 @@
         let state = make_test_state().await;
         let addr: SocketAddr = "127.0.0.1:12345".parse().unwrap();
 
-        // Missing email is rejected
         let no_email = register_impl(
             state.clone(),
             addr,
@@ -125,7 +124,6 @@
         .await;
         assert_eq!(no_email.unwrap_err().0, StatusCode::BAD_REQUEST);
 
-        // Register with Gmail (mixed case + outer spaces normalized) returns verification_required without session
         let resp = register_impl(
             state.clone(),
             addr,
@@ -152,19 +150,16 @@
         assert!(reg_json.get("token").is_none());
         let pending_token = reg_json["verification_token"].as_str().unwrap().to_string();
 
-        // Pending token must not authenticate regular protected endpoints
         let mut pending_headers = HeaderMap::new();
         pending_headers.insert(AUTHORIZATION, format!("Bearer {}", pending_token).parse().unwrap());
         assert!(authenticate_request(&state.pool, &pending_headers).await.is_err());
 
-        // No session created in user_sessions before email verification
         let sessions_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_sessions")
             .fetch_one(&state.pool)
             .await
             .unwrap();
         assert_eq!(sessions_before, 0);
 
-        // Verify hash in DB is Argon2id and NOT plaintext, email is lowercased and unverified
         let (alice_id, stored_hash, stored_email, stored_verified): (String, String, Option<String>, i64) =
             sqlx::query_as("SELECT id, password_hash, email, email_verified FROM users WHERE username = 'alice_1'")
                 .fetch_one(&state.pool)
@@ -175,7 +170,6 @@
         assert_eq!(stored_email.as_deref(), Some("alice.test@gmail.com"));
         assert_eq!(stored_verified, 0);
 
-        // Duplicate email (case-insensitive) -> 409 Conflict
         let dup = register_impl(
             state.clone(),
             addr,
@@ -190,7 +184,6 @@
         .await;
         assert_eq!(dup.unwrap_err().0, StatusCode::CONFLICT);
 
-        // Invalid email -> 400 Bad Request
         let bad_email = register_impl(
             state.clone(),
             addr,
@@ -205,7 +198,6 @@
         .await;
         assert_eq!(bad_email.unwrap_err().0, StatusCode::BAD_REQUEST);
 
-        // Login with trimmed password must FAIL (spaces are preserved!)
         let wrong_ws = login(
             State(state.clone()),
             ConnectInfo(addr),
@@ -218,7 +210,6 @@
         .await;
         assert_eq!(wrong_ws.unwrap_err().0, StatusCode::UNAUTHORIZED);
 
-        // Login while unverified returns verification_required and still creates zero sessions
         let unverified_login = login(
             State(state.clone()),
             ConnectInfo(addr),
@@ -240,7 +231,6 @@
             .unwrap();
         assert_eq!(sessions_still_zero, 0);
 
-        // Completing email verification with pending token issues a real session and cookie
         let now = chrono::Utc::now().timestamp();
         seed_verification_code(&state, &alice_id, "alice.test@gmail.com", "135790", now + 600, 0, now).await;
         let verified_resp = verify_email_code(
@@ -263,7 +253,6 @@
         assert_eq!(v_json["email_verified"], true);
         assert!(v_json["token"].as_str().unwrap().starts_with("rs_"));
 
-        // Login after verification issues a full session token
         let ok = login(
             State(state),
             ConnectInfo(addr),
@@ -299,7 +288,6 @@
         .await
         .unwrap();
 
-        // Wrong password must NOT upgrade hash
         let bad = login(
             State(state.clone()),
             ConnectInfo(addr),
@@ -317,7 +305,6 @@
             .unwrap();
         assert_eq!(unchanged, legacy_hash);
 
-        // Legacy username-only account (email IS NULL) logs in directly AND migrates hash to Argon2id
         let ok = login(
             State(state.clone()),
             ConnectInfo(addr),
@@ -373,7 +360,6 @@
         let mut headers = HeaderMap::new();
         headers.insert(AUTHORIZATION, format!("Bearer {}", token).parse().unwrap());
 
-        // Sending the same email keeps email_verified = 1
         let same = update_profile(
             State(state.clone()),
             headers.clone(),
@@ -389,7 +375,6 @@
         .unwrap();
         assert_eq!(same.0.email_verified, Some(true));
 
-        // Trying to steal u-2's email -> 409 Conflict
         let conflict = update_profile(
             State(state.clone()),
             headers.clone(),
@@ -404,7 +389,6 @@
         .await;
         assert_eq!(conflict.unwrap_err().0, StatusCode::CONFLICT);
 
-        // Changing to a new email resets email_verified to 0
         let changed = update_profile(
             State(state.clone()),
             headers.clone(),
@@ -421,7 +405,6 @@
         assert_eq!(changed.0.email.as_deref(), Some("new_addr@gmail.com"));
         assert_eq!(changed.0.email_verified, Some(false));
 
-        // Clearing email sets NULL and clears email_verified
         let cleared = update_profile(
             State(state),
             headers,
@@ -497,7 +480,6 @@
         let now = chrono::Utc::now().timestamp();
         seed_verification_code(&state, "u-ev1", "ev@gmail.com", "654321", now + 600, 0, now).await;
 
-        // Invalid format rejected without consuming an attempt
         let bad_fmt = verify_email_code(
             State(state.clone()),
             ConnectInfo(addr),
@@ -507,7 +489,6 @@
         .await;
         assert_eq!(bad_fmt.unwrap_err().0, StatusCode::BAD_REQUEST);
 
-        // Wrong code returns 400 and decrements attempts
         let wrong = verify_email_code(
             State(state.clone()),
             ConnectInfo(addr),
@@ -518,7 +499,6 @@
         assert_eq!(wrong.as_ref().unwrap_err().0, StatusCode::BAD_REQUEST);
         assert_eq!(wrong.unwrap_err().1 .0["remaining_attempts"], 4);
 
-        // Correct code succeeds, marks verified, and removes pending code
         let ok_resp = verify_email_code(
             State(state.clone()),
             ConnectInfo(addr),
@@ -551,7 +531,6 @@
         let headers = seed_user_with_session(&state, "u-ev2", "ev_user2", "ev2@gmail.com", false).await;
         let now = chrono::Utc::now().timestamp();
 
-        // Expired code is rejected and deleted
         seed_verification_code(&state, "u-ev2", "ev2@gmail.com", "123456", now - 5, 0, now - 605).await;
         let expired = verify_email_code(
             State(state.clone()),
@@ -562,7 +541,6 @@
         .await;
         assert_eq!(expired.unwrap_err().0, StatusCode::BAD_REQUEST);
 
-        // Exhausted last attempt deletes row and returns 429
         seed_verification_code(&state, "u-ev2", "ev2@gmail.com", "123456", now + 600, crate::email::MAX_VERIFY_ATTEMPTS - 1, now).await;
         let exhausted = verify_email_code(
             State(state.clone()),
@@ -573,7 +551,6 @@
         .await;
         assert_eq!(exhausted.unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
 
-        // Changing email via update_profile deletes pending verification code
         seed_verification_code(&state, "u-ev2", "ev2@gmail.com", "222222", now + 600, 0, now).await;
         let _ = update_profile(
             State(state.clone()),
@@ -595,7 +572,6 @@
             .unwrap();
         assert_eq!(pending_count, 0);
 
-        // Unauthenticated call returns 401
         let unauth = verify_email_code(
             State(state),
             ConnectInfo(addr),
@@ -657,7 +633,6 @@
             seed_user_with_session(&state, uid, "ResetUser", "reset@gmail.com", true).await;
         let second_session = create_session(&state.pool, uid, "ResetUser").await.unwrap();
 
-        // Unknown email returns generic 200 OK (anti-enumeration)
         let unknown_res = forgot_password(
             State(state.clone()),
             ConnectInfo(addr),
@@ -670,7 +645,6 @@
         .expect("forgot password should return generic ok");
         assert_eq!(unknown_res.0["status"], "ok");
 
-        // Seed a valid 6-digit reset code (stored HMAC-hashed only)
         let code = "482910";
         let code_hash = hash_password_reset_code(uid, "reset@gmail.com", code, get_jwt_secret());
         let now = chrono::Utc::now().timestamp();
@@ -688,7 +662,6 @@
         .await
         .unwrap();
 
-        // Mismatched confirm_password MUST fail without consuming the code
         let mismatch = reset_password(
             State(state.clone()),
             ConnectInfo(addr),
@@ -703,7 +676,6 @@
         .await;
         assert_eq!(mismatch.unwrap_err().0, StatusCode::BAD_REQUEST);
 
-        // Wrong code increments attempt count and fails
         let wrong = reset_password(
             State(state.clone()),
             ConnectInfo(addr),
@@ -718,7 +690,6 @@
         .await;
         assert_eq!(wrong.unwrap_err().0, StatusCode::BAD_REQUEST);
 
-        // Correct code succeeds, hashes new password with Argon2id, revokes ALL sessions
         let ok_resp = reset_password(
             State(state.clone()),
             ConnectInfo(addr),
@@ -743,13 +714,11 @@
         assert!(stored_hash.starts_with("$argon2id$"));
         assert!(verify_password("new_strong_password_123", &stored_hash));
 
-        // All previous sessions must be revoked immediately
         assert!(authenticate_request(&state.pool, &old_session_headers).await.is_err());
         let mut second_headers = HeaderMap::new();
         second_headers.insert(AUTHORIZATION, format!("Bearer {}", second_session).parse().unwrap());
         assert!(authenticate_request(&state.pool, &second_headers).await.is_err());
 
-        // Replaying the same code MUST fail (single-use)
         let replay = reset_password(
             State(state.clone()),
             ConnectInfo(addr),
@@ -764,7 +733,6 @@
         .await;
         assert_eq!(replay.unwrap_err().0, StatusCode::BAD_REQUEST);
 
-        // 5 wrong attempts MUST invalidate the code (brute-force defense)
         let fresh_hash = hash_password_reset_code(uid, "reset@gmail.com", "112233", get_jwt_secret());
         sqlx::query(
             "INSERT INTO password_reset_codes (user_id, email, code_hash, expires_at, attempts, last_sent_at, created_at)
@@ -847,7 +815,6 @@
         headers.insert("cf-connecting-ip", "1.1.1.1".parse().unwrap());
         assert_eq!(get_client_ip(&headers, None), "1.1.1.1");
 
-        // When XFF already has a public IP on the right, XFF wins over CF-Connecting-IP
         headers.insert("x-forwarded-for", "8.8.8.8, 127.0.0.1".parse().unwrap());
         assert_eq!(get_client_ip(&headers, None), "8.8.8.8");
 

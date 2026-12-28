@@ -4,7 +4,6 @@ export type SupportedLanguage = 'ru' | 'en';
 
 export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
   ru: {
-    // Navigation / Sidebar
     'nav.sources': 'ГЛАВНОЕ',
     'nav.home': 'Главная',
     'nav.search': 'Поиск',
@@ -28,7 +27,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'nav.themes': 'Темы оформления',
     'nav.wave': 'Моя Волна',
 
-    // Home / Explore
     'home.popularTracks': 'Популярные песни',
     'home.popularArtists': 'Популярные артисты',
     'home.popularAlbums': 'Популярные альбомы и синглы',
@@ -44,7 +42,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'home.showAll': 'Смотреть все',
     'home.playAll': 'Слушать всё',
 
-    // Header
     'header.searchPlaceholder': 'Поиск по медиатеке (Enter: глобальный поиск онлайн)...',
     'header.searchOnline': 'Искать онлайн',
     'header.addMusic': 'Добавить музыку',
@@ -60,7 +57,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'header.themeBtn': 'Тема оформления',
     'header.langBtn': 'Язык',
 
-    // Player Controls
     'player.play': 'Воспроизвести',
     'player.pause': 'Пауза',
     'player.next': 'Следующий трек',
@@ -110,7 +106,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'player.pipInstrumental': '♪ Инструментал / Без слов ♪',
     'player.pipIntro': '♪ Вступление... ♪',
 
-    // Lyrics & Live Background Settings
     'lyrics.settings': 'Настройки отображения',
     'lyrics.settings.title': 'ПАРАМЕТРЫ ТЕКСТА И ФОНА',
     'lyrics.settings.bgSection': 'ЖИВОЙ ФОН',
@@ -131,7 +126,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'lyrics.settings.speedSection': 'СКОРОСТЬ ВОСПРОИЗВЕДЕНИЯ',
     'lyrics.settings.reset': 'Сбросить все настройки',
 
-    // My Wave
     'wave.title': 'Моя Волна',
     'wave.desc': 'Бесконечный умный поток музыки, настроенный под ваши интересы и вкус.',
     'wave.start': 'Запустить волну',
@@ -160,7 +154,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'wave.picking': 'ПОДБОР...',
     'wave.paramsBtn': 'Параметры',
 
-    // Profile
     'profile.title': 'Профиль',
     'profile.back': 'Назад',
     'profile.rewards': 'Награды',
@@ -207,7 +200,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'profile.achievementsModal.unequip': 'Снять значок',
     'profile.achievementsModal.progress': 'Прогресс:',
 
-    // Profile Theme Section
     'theme.sectionTitle': 'ЦВЕТОВАЯ СХЕМА ПЛЕЕРА',
     'theme.sectionSubtitle': 'ДВА ЦВЕТА ИЛИ ПРЕСЕТЫ (ПК)',
     'theme.color1': 'Цвет 1 (Основной акцент)',
@@ -217,7 +209,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'theme.btnReset': 'Сбросить',
     'theme.presetsTitle': 'Готовые пресеты тем',
 
-    // Timer
     'timer.title': 'Музыкальный таймер',
     'timer.subtitle': 'Задайте время и настроение — плеер автоматически подберет треки и плавно завершит воспроизведение',
     'timer.step1': '1. Длительность сессии',
@@ -250,7 +241,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'timer.mood.my_music.title': 'Вся моя музыка',
     'timer.mood.my_music.desc': 'Случайные треки из вашей библиотеки',
 
-    // History
     'history.title': 'ИСТОРИЯ ПРОСЛУШИВАНИЙ',
     'history.listener': 'Слушатель:',
     'history.clear': 'Очистить историю',
@@ -260,7 +250,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'history.cleared': 'История прослушиваний очищена',
     'history.loadError': 'Не удалось загрузить историю',
 
-    // Wrapped / Musical Recap
     'wrapped.title': 'ТВОЙ МУЗЫКАЛЬНЫЙ ИТОГ',
     'wrapped.listener': 'Слушатель:',
     'wrapped.loading': 'Анализ частот и треков...',
@@ -275,7 +264,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'wrapped.emptyMsg': 'В вашей истории пока нет записей. Включайте любимые треки, и они появятся в вашем персональном музыкальном итоге!',
     'wrapped.loadError': 'Не удалось загрузить статистику',
 
-    // Catalog & Views
     'catalog.all': 'Каталог музыки',
     'catalog.charts': 'Чарты',
     'catalog.search': 'Поиск музыки',
@@ -296,7 +284,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'charts.loading': 'Загрузка чарта...',
     'charts.empty': 'Треки чарта временно недоступны',
 
-    // Badges
     'badge.endurance.name': 'Марафонец',
     'badge.endurance.desc': '100 часов суммарного времени в эфире',
     'badge.midnight.name': 'Ночной эфир',
@@ -310,7 +297,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'badge.unit.hours': 'ч.',
     'badge.unit.tracks': 'тр.',
 
-    // Table Headers
     'table.index': '#',
     'table.title': 'НАЗВАНИЕ',
     'table.artist': 'ИСПОЛНИТЕЛЬ',
@@ -320,7 +306,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'table.duration': 'ВРЕМЯ',
     'table.actions': 'ДЕЙСТВИЯ',
 
-    // Playlists & Modals
     'profile.allPlaylists': 'ВСЕ ПЛЕЙЛИСТЫ',
     'profile.totalPlaylists': 'ВСЕГО:',
     'profile.createNewPlaylist': 'Создать новый плейлист',
@@ -348,7 +333,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'nav.playlistsMobile': 'Плейлисты',
     'nav.waveMobile': 'Волна',
 
-    // Modals & General
     'common.save': 'Сохранить',
     'common.cancel': 'Отмена',
     'common.create': 'Создать',
@@ -360,7 +344,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'common.duration': 'Длительность',
   },
   en: {
-    // Navigation / Sidebar
     'nav.sources': 'MAIN',
     'nav.home': 'Home',
     'nav.search': 'Search',
@@ -384,7 +367,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'nav.themes': 'Themes',
     'nav.wave': 'My Wave',
 
-    // Home / Explore
     'home.popularTracks': 'Popular Tracks',
     'home.popularArtists': 'Popular Artists',
     'home.popularAlbums': 'Popular Albums & Singles',
@@ -400,7 +382,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'home.showAll': 'Show all',
     'home.playAll': 'Play all',
 
-    // Header
     'header.searchPlaceholder': 'Search library (Enter: global online search)...',
     'header.searchOnline': 'Search Online',
     'header.addMusic': 'Add Music',
@@ -416,7 +397,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'header.themeBtn': 'Appearance',
     'header.langBtn': 'Language',
 
-    // Player Controls
     'player.play': 'Play',
     'player.pause': 'Pause',
     'player.next': 'Next Track',
@@ -466,7 +446,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'player.pipInstrumental': '♪ Instrumental ♪',
     'player.pipIntro': '♪ Intro... ♪',
 
-    // Lyrics & Live Background Settings
     'lyrics.settings': 'Display Settings',
     'lyrics.settings.title': 'LYRICS & BACKGROUND SETTINGS',
     'lyrics.settings.bgSection': 'LIVE BACKGROUND',
@@ -487,7 +466,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'lyrics.settings.speedSection': 'PLAYBACK SPEED',
     'lyrics.settings.reset': 'Reset all settings',
 
-    // My Wave
     'wave.title': 'My Wave',
     'wave.desc': 'Endless smart stream of music tailored to your taste and interests.',
     'wave.start': 'Start My Wave',
@@ -516,7 +494,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'wave.picking': 'PICKING...',
     'wave.paramsBtn': 'Settings',
 
-    // Profile
     'profile.title': 'Profile',
     'profile.back': 'Back',
     'profile.rewards': 'Badges',
@@ -563,7 +540,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'profile.achievementsModal.unequip': 'Unequip badge',
     'profile.achievementsModal.progress': 'Progress:',
 
-    // Profile Theme Section
     'theme.sectionTitle': 'PLAYER COLOR THEME',
     'theme.sectionSubtitle': 'DUAL COLORS OR PRESETS (PC)',
     'theme.color1': 'Color 1 (Primary Accent)',
@@ -573,7 +549,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'theme.btnReset': 'Reset',
     'theme.presetsTitle': 'Theme Presets',
 
-    // Timer
     'timer.title': 'Sleep & Focus Timer',
     'timer.subtitle': 'Set duration and mood — the player will tailor tracks and gently finish playback',
     'timer.step1': '1. Session Duration',
@@ -606,7 +581,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'timer.mood.my_music.title': 'All My Music',
     'timer.mood.my_music.desc': 'Random tracks from your library',
 
-    // History
     'history.title': 'LISTENING HISTORY',
     'history.listener': 'Listener:',
     'history.clear': 'Clear History',
@@ -616,7 +590,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'history.cleared': 'Listening history cleared',
     'history.loadError': 'Failed to load history',
 
-    // Wrapped / Musical Recap
     'wrapped.title': 'YOUR MUSIC RECAP',
     'wrapped.listener': 'Listener:',
     'wrapped.loading': 'Analyzing frequencies and tracks...',
@@ -631,7 +604,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'wrapped.emptyMsg': 'No listening history yet. Play your favorite tracks and they will appear in your personal Music Recap!',
     'wrapped.loadError': 'Failed to load statistics',
 
-    // Catalog & Views
     'catalog.all': 'Music Library',
     'catalog.charts': 'Charts',
     'catalog.search': 'Music Search',
@@ -652,7 +624,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'charts.loading': 'Loading chart...',
     'charts.empty': 'Chart tracks are currently unavailable',
 
-    // Badges
     'badge.endurance.name': 'Marathoner',
     'badge.endurance.desc': '100 hours of total playback time',
     'badge.midnight.name': 'Night Shift',
@@ -666,7 +637,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'badge.unit.hours': 'h.',
     'badge.unit.tracks': 'tr.',
 
-    // Table Headers
     'table.index': '#',
     'table.title': 'TITLE',
     'table.artist': 'ARTIST',
@@ -676,7 +646,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'table.duration': 'TIME',
     'table.actions': 'ACTIONS',
 
-    // Playlists & Modals
     'profile.allPlaylists': 'ALL PLAYLISTS',
     'profile.totalPlaylists': 'TOTAL:',
     'profile.createNewPlaylist': 'Create new playlist',
@@ -704,7 +673,6 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     'nav.playlistsMobile': 'Playlists',
     'nav.waveMobile': 'Wave',
 
-    // Modals & General
     'common.save': 'Save',
     'common.cancel': 'Cancel',
     'common.create': 'Create',
@@ -765,7 +733,6 @@ export class I18nService {
     try {
       const saved = localStorage.getItem(this.STORAGE_KEY);
       if (saved === 'ru' || saved === 'en') return saved;
-      // Default to Russian for Russian locale, English for others
       if (typeof navigator !== 'undefined') {
         const navLang = (navigator.language || '').toLowerCase();
         if (navLang.startsWith('en')) return 'en';

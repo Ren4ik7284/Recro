@@ -129,13 +129,11 @@ export class ThemeService {
   private lastAppliedThemeTags = '';
 
   constructor() {
-    // Автоматически применяем стили при любом изменении сигнала темы
     effect(() => {
       const cfg = this.currentTheme();
       this.applyThemeToDOM(cfg);
     });
 
-    // Синхронизация с облачным профилем (только при входящих изменениях извне)
     effect(() => {
       const user = this.authService?.currentUser();
       if (!user || user.id === 'guest' || !user.profile_tags) return;
@@ -173,7 +171,6 @@ export class ThemeService {
       const raw = localStorage.getItem(this.STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        // Reset old 'deep-blue' default to 'classic-dark' if user hasn't explicitly chosen custom colors
         if (parsed.presetId === 'deep-blue' && parsed.color1 === '#2563eb' && parsed.color2 === '#0f172a' && !parsed.isCustom) {
           return { color1: THEME_PRESETS[0].color1, color2: THEME_PRESETS[0].color2, presetId: THEME_PRESETS[0].id };
         }
@@ -199,7 +196,6 @@ export class ThemeService {
   }
 
   setCustomColors(color1: string, color2: string) {
-    // Проверяем совпадение с пресетом
     const matched = THEME_PRESETS.find(
       (p) => p.color1.toLowerCase() === color1.toLowerCase() && p.color2.toLowerCase() === color2.toLowerCase()
     );
@@ -299,7 +295,6 @@ export class ThemeService {
       (cfg.color1.toLowerCase() === '#ffffff' && cfg.color2.toLowerCase() === '#27272a');
 
     if (isClassicDark) {
-      // Изначальный чистый чёрно-бело-серый монохром без вырвиглазной синевы!
       root.style.setProperty('--theme-c1', '#ffffff');
       root.style.setProperty('--theme-c2', '#71717a');
       root.style.setProperty('--theme-c1-hover', '#e4e4e7');
@@ -312,7 +307,6 @@ export class ThemeService {
       root.style.setProperty('--theme-gradient', 'linear-gradient(135deg, #ffffff, #71717a)');
       root.style.setProperty('--theme-ambient-mesh', 'none');
 
-      // Чистый монохромный акцент (без синего)
       root.style.setProperty('--accent-blue', '#fafafa');
       root.style.setProperty('--accent-blue-hover', '#e4e4e7');
       root.style.setProperty('--accent-blue-subtle', 'rgba(255, 255, 255, 0.12)');
@@ -323,7 +317,6 @@ export class ThemeService {
       root.style.setProperty('--accent-green-subtle', 'rgba(255, 255, 255, 0.12)');
       root.style.setProperty('--accent-green-border', 'rgba(255, 255, 255, 0.25)');
 
-      // Чистые тёмные shadcn/zinc фоны
       root.style.setProperty('--bg-canvas', '#09090b');
       root.style.setProperty('--bg-sidebar', '#09090b');
       root.style.setProperty('--bg-panel', '#0d0d10');
@@ -344,7 +337,6 @@ export class ThemeService {
     const c2Subtle = `rgba(${rgb2.r}, ${rgb2.g}, ${rgb2.b}, 0.16)`;
     const c2Glow = `rgba(${rgb2.r}, ${rgb2.g}, ${rgb2.b}, 0.30)`;
 
-    // Основные CSS переменные кастомной цветовой темы (Discord Nitro)
     root.style.setProperty('--theme-c1', cfg.color1);
     root.style.setProperty('--theme-c2', cfg.color2);
     root.style.setProperty('--theme-c1-hover', c1Hover);
@@ -370,7 +362,6 @@ export class ThemeService {
     root.style.setProperty('--accent-green-subtle', c1Subtle);
     root.style.setProperty('--accent-green-border', c1Border);
 
-    // Мягкое атмосферное подмешивание (деликатный оттенок в темноте)
     root.style.setProperty('--bg-canvas', `color-mix(in srgb, ${cfg.color2} 8%, #09090b)`);
     root.style.setProperty('--bg-sidebar', `color-mix(in srgb, ${cfg.color1} 10%, #070709)`);
     root.style.setProperty('--bg-panel', `color-mix(in srgb, ${cfg.color2} 10%, #0b0b0e)`);

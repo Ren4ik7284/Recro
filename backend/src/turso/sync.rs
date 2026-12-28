@@ -141,8 +141,6 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
         return;
     };
 
-    // Apply relational rows first (tracks, playlists, radio_stations, profile) before bumping sync timestamp
-    // 1: tracks
     if let Some(item) = results.get(1) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             if let Err(e) = sqlx::query("DELETE FROM tracks WHERE user_id = ?")
@@ -213,7 +211,6 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
         }
     }
 
-    // 2: playlists
     if let Some(item) = results.get(2) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             if let Err(e) = sqlx::query("DELETE FROM playlists WHERE user_id = ?")
@@ -261,7 +258,6 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
         }
     }
 
-    // 3: radio_stations
     if let Some(item) = results.get(3) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             if let Err(e) = sqlx::query("DELETE FROM radio_stations WHERE user_id = ?")
@@ -311,7 +307,6 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
         }
     }
 
-    // 4: users profile sync
     if let Some(item) = results.get(4) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             if let Some(r) = rows.get(0) {
@@ -345,7 +340,6 @@ pub async fn sync_down_user(pool: &DbPool, user_id: &str) {
         }
     }
 
-    // 0: user_sync_meta (updated LAST inside transaction so partial failures rollback cleanly)
     if let Some(item) = results.get(0) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             if let Some(r) = rows.get(0) {
@@ -534,7 +528,6 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
         None => return,
     };
 
-    // 0: users
     if let Some(item) = results.get(0) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             let count = rows.len();
@@ -586,7 +579,6 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
         }
     }
 
-    // 1: user_sync_meta
     if let Some(item) = results.get(1) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             for r in rows {
@@ -617,7 +609,6 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
         }
     }
 
-    // 2: tracks
     if let Some(item) = results.get(2) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             let count = rows.len();
@@ -679,7 +670,6 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
         }
     }
 
-    // 3: playlists
     if let Some(item) = results.get(3) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             let count = rows.len();
@@ -718,7 +708,6 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
         }
     }
 
-    // 4: radio_stations
     if let Some(item) = results.get(4) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             for r in rows {
@@ -755,7 +744,6 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
         }
     }
 
-    // 5: user_sessions
     if let Some(item) = results.get(5) {
         if let Some(rows) = item.response.as_ref().and_then(|r| r.result.as_ref()).and_then(|res| res.rows.as_ref()) {
             let count = rows.len();
@@ -792,7 +780,6 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
 
     println!("[Turso] Cloud synchronization complete.");
 
-    // Sync down recent shared catalog tracks (best-effort)
     let catalog_body = PipelineBody {
         requests: vec![RequestItem {
             req_type: "execute",

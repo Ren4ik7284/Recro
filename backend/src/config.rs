@@ -148,7 +148,6 @@ pub async fn ensure_cookies_on_start() {
                 return;
             }
         } else {
-            // Explicit nonexistent/disabled cookie path configured — do not probe local browser
             return;
         }
     }

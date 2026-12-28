@@ -48,7 +48,6 @@ export class LyricsService implements OnDestroy {
   readonly isAutoScrollLocked = signal<boolean>(false);
   readonly isExternalTrackingActive = signal<boolean>(false);
 
-  // BPM and rhythmic beat duration in ms
   readonly currentBpm = computed(() => this.bpmService.currentBpm());
   readonly beatDurationMs = computed(() => {
     const bpm = this.currentBpm();
@@ -61,7 +60,6 @@ export class LyricsService implements OnDestroy {
   private updateIntervalId: ReturnType<typeof setInterval> | null = null;
   readonly precisePlaybackTime = signal<number>(0);
 
-  // True 1:1 synchronization (0.0s): eliminates premature line jumps and rushing
   public static readonly VOCAL_LEAD_TIME_SEC = 0.0;
 
   private rafId: number | null = null;
@@ -78,7 +76,6 @@ export class LyricsService implements OnDestroy {
       return raw;
     }
 
-    // Если был перемот (скачок назад или резкий скачок вперед > 0.5с) — сбрасываем базу
     if (raw < this.lastReportedAudioTime || Math.abs(raw - this.lastReportedAudioTime) > 0.5) {
       this.lastReportedAudioTime = raw;
       return raw;
@@ -88,13 +85,10 @@ export class LyricsService implements OnDestroy {
     return raw;
   }
 
-  // Balanced vocal lead (~40ms): aligns line highlight naturally with vocal phoneme onset
-  // without premature jumps ahead of the singer
   getTempoLeadSec(): number {
     return 0.04;
   }
 
-  // Индекс активной строки текста в зависимости от текущего времени трека и скорости
   readonly activeLineIndex = computed<number>(() => {
     const lyrics = this.currentLyrics();
     if (!lyrics || !lyrics.isSynced || lyrics.lines.length === 0) return -1;
@@ -103,7 +97,6 @@ export class LyricsService implements OnDestroy {
     const lead = this.getTempoLeadSec();
     const t = Math.max(0, (this.precisePlaybackTime() * speed) + this.syncOffsetMs() / 1000 + lead);
 
-    // До первой фразы вокала держим -1 (вступление/интро без ложной подсветки)
     if (t < lyrics.lines[0].startTime) {
       return -1;
     }
@@ -121,7 +114,6 @@ export class LyricsService implements OnDestroy {
     return activeIdx;
   });
 
-  // Текущая звучащая строка текста
   readonly currentLyricLine = computed<LyricLine | null>(() => {
     const lyrics = this.currentLyrics();
     const idx = this.activeLineIndex();
@@ -129,7 +121,6 @@ export class LyricsService implements OnDestroy {
     return lyrics.lines[idx];
   });
 
-  // Следующая строка текста
   readonly nextLyricLine = computed<LyricLine | null>(() => {
     const lyrics = this.currentLyrics();
     const idx = this.activeLineIndex();
@@ -139,7 +130,6 @@ export class LyricsService implements OnDestroy {
     return lyrics.lines[nextIdx];
   });
 
-  // Активная строка подсвечена как звучащая, когда текущее время достигло её начала
   readonly isLineSinging = computed<boolean>(() => {
     const idx = this.activeLineIndex();
     const lyrics = this.currentLyrics();
@@ -157,7 +147,6 @@ export class LyricsService implements OnDestroy {
     return true;
   });
 
-  // Прогресс воспроизведения внутри текущей строки (0..1)
   readonly activeLineProgress = computed<number>(() => {
     const idx = this.activeLineIndex();
     const lyrics = this.currentLyrics();
@@ -209,7 +198,6 @@ export class LyricsService implements OnDestroy {
 
   constructor() {
     if (typeof window !== 'undefined') {
-      // Clear legacy corrupted offsets from older versions once
       if (!localStorage.getItem('recro_lyrics_clean_sync_v2')) {
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -222,7 +210,6 @@ export class LyricsService implements OnDestroy {
         } catch {}
       }
 
-      // Purge any accidental stuck extreme offsets (e.g. user clicked -5s repeatedly thinking it's speed)
       if (!localStorage.getItem('recro_lyrics_clean_extreme_offsets_v3')) {
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -238,9 +225,6 @@ export class LyricsService implements OnDestroy {
         } catch {}
       }
 
-      // 1. High-precision lyrics tracking starts lazily when lyrics/PIP tracking is open and playing (no permanent idle interval)
-
-      // 2. Реактивная мгновенная загрузка текста при смене трека (0мс задержки)
       effect(() => {
         const cur = this.audioService.currentTrack();
         if (cur) {
@@ -249,7 +233,6 @@ export class LyricsService implements OnDestroy {
             this.precisePlaybackTime.set(0);
             this.currentLyrics.set(null);
 
-            // Синхронно восстанавливаем сохраненное смещение из localStorage без нулевой вспышки
             let initialOffset = 0;
             try {
               const saved = localStorage.getItem(`signal_lyrics_offset_${cur.id}`);
@@ -258,14 +241,12 @@ export class LyricsService implements OnDestroy {
                 if (!isNaN(parsed) && Math.abs(parsed) < 14000) {
                   initialOffset = parsed;
                 } else {
-                  // Очищаем застрявшие экстремальные значения
                   localStorage.removeItem(`signal_lyrics_offset_${cur.id}`);
                 }
               }
             } catch {}
             this.syncOffsetMs.set(initialOffset);
 
-            // Восстанавливаем сохраненную скорость или детектируем по названию трека
             let initialSpeed = this.detectInitialSpeed(cur);
             try {
               const savedSpeed = localStorage.getItem(`signal_lyrics_speed_${cur.id}`);
@@ -290,7 +271,6 @@ export class LyricsService implements OnDestroy {
         }
       });
 
-      // 3. Умная предзагрузка текста для следующего трека («Моя Волна» / очередь)
       effect(() => {
         const next = this.audioService.preloadedNextTrack();
         if (next && next.id) {
@@ -298,7 +278,6 @@ export class LyricsService implements OnDestroy {
         }
       });
 
-      // 4. Pause 60fps RAF loop automatically while audio is paused or browser tab is hidden
       effect(() => {
         const open = this.isLyricsOpen();
         const ext = this.isExternalTrackingActive();
@@ -340,7 +319,6 @@ export class LyricsService implements OnDestroy {
     }
   }
 
-  // 60fps высокоточное отслеживание момента звука без рывков таймера
   public startHighPrecisionTracking() {
     if (this.rafId !== null || typeof window === 'undefined') return;
     if (typeof document !== 'undefined' && document.hidden) return;
@@ -392,9 +370,6 @@ export class LyricsService implements OnDestroy {
     if (pushHistory) {
       this.navService.pushOverlay('lyrics');
     }
-    // Загружаем текст только если он ещё не загружен и не грузится.
-    // Это устраняет дублирующий запрос: при смене трека effect уже запустил загрузку.
-    // Если текст не нашёлся (null) и loading = false — попробуем ещё раз при повторном открытии.
     const cur = this.audioService.currentTrack();
     if (cur && !this.currentLyrics() && !this.isLoading()) {
       this.loadLyricsForTrack(cur);
@@ -449,7 +424,6 @@ export class LyricsService implements OnDestroy {
     }
   }
 
-  // Мгновенный сдвиг на 1 строку вперед или назад
   shiftByLine(direction: 1 | -1) {
     const lyrics = this.currentLyrics();
     const idx = this.activeLineIndex();
@@ -463,12 +437,9 @@ export class LyricsService implements OnDestroy {
         deltaSec = Math.max(1.0, lyrics.lines[idx].startTime - lyrics.lines[idx - 1].startTime);
       }
     }
-    // direction > 0: слова отстают, ускоряем их появление (+delta)
-    // direction < 0: слова спешат, задерживаем (-delta)
     this.adjustOffset(Math.round(direction * deltaSec * 1000));
   }
 
-  // Привязать текущий момент песни точно к выбранной строке (100% точная синхронизация в 1 клик)
   syncCurrentPlaybackToLine(lineIndex: number) {
     const lyrics = this.currentLyrics();
     if (!lyrics || !lyrics.isSynced || lineIndex < 0 || lineIndex >= lyrics.lines.length) return;
@@ -487,7 +458,6 @@ export class LyricsService implements OnDestroy {
     }
   }
 
-  // Мгновенная калибровка «В такт голосу»: привязывает текущее звучание песни к ближайшей строке
   syncNowToCurrentVoice() {
     const lyrics = this.currentLyrics();
     if (!lyrics || !lyrics.isSynced || lyrics.lines.length === 0) return;
@@ -506,7 +476,6 @@ export class LyricsService implements OnDestroy {
     this.syncCurrentPlaybackToLine(targetIdx);
   }
 
-  // Проверка спето ли слово (для пословного караоке)
   isWordSung(word: LyricWord): boolean {
     const speed = this.lyricsSpeedRate();
     const lead = this.getTempoLeadSec() * 0.7;
@@ -581,7 +550,6 @@ export class LyricsService implements OnDestroy {
     this.unlockAutoScroll();
   }
 
-  // При ручном скролле блокируем автоцентровку на 3.5 секунды
   onUserScroll() {
     this.isAutoScrollLocked.set(true);
     if (this.autoScrollLockTimeout) clearTimeout(this.autoScrollLockTimeout);
@@ -604,7 +572,6 @@ export class LyricsService implements OnDestroy {
   async loadLyricsForTrack(track: Track, forceReload = false) {
     this.errorMessage.set(null);
 
-    // Отменяем любые предыдущие сетевые запросы
     if (this.currentAbortController) {
       this.currentAbortController.abort();
       this.currentAbortController = null;
@@ -616,7 +583,6 @@ export class LyricsService implements OnDestroy {
     const cleanTitle = searchInfo.title || track.title || '';
     const cleanArtist = searchInfo.artist || track.artist || '';
 
-    // 1. Запрашиваем метаданные трека из SQLite базы (BPM, смещение, сохраненный текст)
     let serverMeta: { bpm?: number; lyrics_offset_ms?: number; synced_lyrics?: string } | null = null;
     try {
       const backendUrl = this.libraryService.getBackendUrl();
@@ -635,10 +601,8 @@ export class LyricsService implements OnDestroy {
       return;
     }
 
-    // Запускаем анализ BPM (или применяем сохраненный BPM из БД)
     this.bpmService.startDetectionForTrack(targetTrackId, serverMeta?.bpm ?? null);
 
-    // Восстанавливаем сохраненный оффсет таймингов: приоритет локальному localStorage, затем серверной БД
     let hasExplicitOffset = false;
     try {
       const savedOffset = localStorage.getItem(`signal_lyrics_offset_${targetTrackId}`);
@@ -665,7 +629,6 @@ export class LyricsService implements OnDestroy {
       this.syncOffsetMs.set(0);
     }
 
-    // 2. Проверяем локальный сохраненный пользователем текст
     if (!forceReload) {
       try {
         const savedCustom = localStorage.getItem(`signal_custom_lyrics_${targetTrackId}`);
@@ -679,7 +642,6 @@ export class LyricsService implements OnDestroy {
         }
       } catch {}
 
-      // Проверяем сохраненный текст в серверной БД
       if (serverMeta && serverMeta.synced_lyrics) {
         const parsed = this.parseLrc(serverMeta.synced_lyrics, 'indexed' as any);
         if (parsed.lines.length > 0) {
@@ -690,7 +652,6 @@ export class LyricsService implements OnDestroy {
         }
       }
 
-      // Проверяем кэш сессии
       const inMemory = this.lyricsCache.get(targetTrackId);
       if (inMemory) {
         this.currentLyrics.set(inMemory);
@@ -699,11 +660,9 @@ export class LyricsService implements OnDestroy {
       }
     }
 
-    // Мгновенно очищаем экран от текста предыдущей песни, чтобы не показывать чужой текст
     this.currentLyrics.set(null);
     this.isLoading.set(true);
 
-    // 3. Запрашиваем через наш бэкенд-агрегатор (LRCLIB + Kugou + кэш)
     try {
       const backendUrl = this.libraryService.getBackendUrl();
       const qTitle = encodeURIComponent(cleanTitle);
@@ -761,8 +720,6 @@ export class LyricsService implements OnDestroy {
           this.persistLyricsToCloud(track, lyricsData.raw);
         }
 
-
-        // Восстанавливаем длительность трека, если она отсутствовала или была 0
         const cur = this.audioService.currentTrack();
         if (cur && cur.id === targetTrackId && (!cur.duration || cur.duration <= 0)) {
           if (lyricsData.lines.length > 0) {
@@ -872,7 +829,6 @@ export class LyricsService implements OnDestroy {
     const lines: LyricLine[] = [];
     let isWordByWord = false;
 
-    // Считываем смещение [offset: +/- ms] по стандарту LRC
     let fileOffsetSec = 0;
     const offsetMatch = lrcText.match(/\[offset:\s*([+-]?\d+)\s*\]/i);
     if (offsetMatch) {
@@ -888,12 +844,10 @@ export class LyricsService implements OnDestroy {
       const trimmed = rawLine.trim();
       if (!trimmed) continue;
 
-      // Пропуск мета-тегов [ar:], [ti:], [al:], [offset:], etc.
       if (/^\[(ar|ti|al|by|offset|length|re|ve):/i.test(trimmed)) {
         continue;
       }
 
-      // Собираем все временные метки строки
       const timestamps: number[] = [];
       let match: RegExpExecArray | null;
       let lastMatchEnd = 0;
@@ -906,7 +860,6 @@ export class LyricsService implements OnDestroy {
         const ms = msStr.length === 1
           ? parseInt(msStr, 10) * 100
           : (msStr.length === 2 ? parseInt(msStr, 10) * 10 : parseInt(msStr.slice(0, 3), 10));
-        // Корректируем с учетом [offset:]
         const timeInSecs = Math.max(0, mins * 60 + secs + ms / 1000 - fileOffsetSec);
         timestamps.push(timeInSecs);
         lastMatchEnd = lineTagRegex.lastIndex;
@@ -915,7 +868,6 @@ export class LyricsService implements OnDestroy {
       const textPayload = trimmed.slice(lastMatchEnd).trim();
 
       if (timestamps.length > 0) {
-        // Проверяем наличие пословных таймингов <mm:ss.xx>Слово
         let words: LyricWord[] | undefined = undefined;
         wordTagRegex.lastIndex = 0;
         const foundWords: LyricWord[] = [];
@@ -947,14 +899,11 @@ export class LyricsService implements OnDestroy {
 
         const cleanText = textPayload.replace(/<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>/g, '').trim();
 
-        // Пропуск технических титров в начале песни (作词, 作曲, Written by, Composed by, etc.)
         if (timestamps[0] <= 4.0 && /^(作词|作曲|written\s*by|composed\s*by|lyrics\s*by|producer)\s*[:：]/i.test(cleanText)) {
           continue;
         }
 
         if (cleanText.length === 0) {
-          // Если строка с таймингом пустая (конец фразы / пауза перед соло),
-          // закрываем предыдущую звучащую строку этим моментом времени
           if (lines.length > 0) {
             const last = lines[lines.length - 1];
             if (last.startTime >= 0 && (!last.endTime || timestamps[0] > last.startTime)) {
@@ -972,7 +921,6 @@ export class LyricsService implements OnDestroy {
           });
         }
       } else if (trimmed.length > 0) {
-        // Несинхронизированная строка текста
         lines.push({
           startTime: -1,
           text: trimmed,
@@ -984,16 +932,13 @@ export class LyricsService implements OnDestroy {
 
     let finalLines = lines;
     if (isSynced) {
-      // Оставляем только строки с таймингом и текстом, сортируем по возрастанию времени
       finalLines = lines.filter((l) => l.startTime >= 0 && l.text.length > 0);
       finalLines.sort((a, b) => a.startTime - b.startTime);
 
-      // Расчет времени окончания строк с сохранением реалистичных пауз и проигрышей
       for (let i = 0; i < finalLines.length; i++) {
         const cur = finalLines[i];
         const next = i < finalLines.length - 1 ? finalLines[i + 1] : null;
 
-        // Строка остаётся активной до следующей фразы, либо завершается при паузе/проигрыше
         if (!cur.endTime || cur.endTime <= cur.startTime) {
           if (cur.words && cur.words.length > 0) {
             const lastWord = cur.words[cur.words.length - 1];
@@ -1216,7 +1161,6 @@ export class LyricsService implements OnDestroy {
     let extractedArtist = '';
     let extractedTitle = rawTitle;
 
-    // Check for common artist-title separators
     const separators = [' - ', ' – ', ' — ', ' | ', ' // '];
     for (const sep of separators) {
       if (rawTitle.includes(sep)) {
@@ -1259,7 +1203,6 @@ export class LyricsService implements OnDestroy {
       primaryArtist = cleanRawArtist;
     }
 
-    // Split multi-artist collabs to get pure primary artist for lookup
     const collabMarkers = [
       ' feat. ', ' feat ', ' ft. ', ' ft ', ' featuring ',
       ' with ', ' при уч. ', ' при уч ', ' с участием ',
@@ -1298,7 +1241,6 @@ export class LyricsService implements OnDestroy {
 
     if (!itemTitleNorm || !expTitleNorm) return -999;
 
-    // 1. Проверка длительности трека: отсекаем явно чужие версии (>45с разницы)
     let durationPenalty = 0;
     if (expectedDuration > 20 && item.duration > 20) {
       const diff = Math.abs(item.duration - expectedDuration);
@@ -1308,7 +1250,6 @@ export class LyricsService implements OnDestroy {
       }
     }
 
-    // 2. Проверка названия трека
     const expWords = expTitleNorm.split(' ').filter((w) => w.length >= 2);
     const itemWords = itemTitleNorm.split(' ').filter((w) => w.length >= 2);
 
@@ -1351,7 +1292,6 @@ export class LyricsService implements OnDestroy {
       titleScore = Math.round(titleRatio * 50);
     }
 
-    // 3. Проверка артиста
     let artistMatched = false;
 
     if (isSwapped) {
@@ -1377,7 +1317,6 @@ export class LyricsService implements OnDestroy {
     }
 
     if (!artistMatched) {
-      // Если артист был задан, но не совпал — строго отвергаем кандидата, чтобы никогда не брать чужой текст
       if (expArtistNorm && expArtistNorm.length >= 2) {
         return -999;
       }
@@ -1420,7 +1359,6 @@ export class LyricsService implements OnDestroy {
       }
     };
 
-    // 1. Попытка точного поиска через /api/get с артистом и названием
     if (cleanA) {
       try {
         let q = `track_name=${encodeURIComponent(cleanT)}&artist_name=${encodeURIComponent(cleanA)}`;
@@ -1437,7 +1375,6 @@ export class LyricsService implements OnDestroy {
 
     if (abortSignal.aborted) return null;
 
-    // 2. Попытка точного поиска без длительности
     if (allCandidates.length === 0 && cleanA) {
       try {
         const q = `track_name=${encodeURIComponent(cleanT)}&artist_name=${encodeURIComponent(cleanA)}`;
@@ -1453,7 +1390,6 @@ export class LyricsService implements OnDestroy {
 
     if (abortSignal.aborted) return null;
 
-    // 3. Поиск по каталогу LRCLIB
     const searchQueries: string[] = [];
     if (cleanA) {
       searchQueries.push(`${cleanA} ${cleanT}`);
@@ -1465,7 +1401,6 @@ export class LyricsService implements OnDestroy {
     }
     if (cleanA) searchQueries.push(`${cleanT} ${cleanA}`);
     if (fallbackArtist && fallbackArtist !== cleanA) searchQueries.push(`${fallbackArtist} ${cleanT}`);
-    // Ищем только по названию ТОЛЬКО если артист не был известен
     if (!cleanA && !fallbackArtist) {
       searchQueries.push(cleanT);
     }
@@ -1485,7 +1420,6 @@ export class LyricsService implements OnDestroy {
 
     if (abortSignal.aborted || allCandidates.length === 0) return null;
 
-    // Выбираем кандидата с максимальным совпадением
     let bestCandidate: any = null;
     let bestScore = 55; // Высокий порог: требует совпадения названия и артиста
 

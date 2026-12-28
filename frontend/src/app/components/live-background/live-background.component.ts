@@ -112,14 +112,12 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
       const preset = this.bgService.activePreset();
       const url = this.bgService.customMediaUrl();
 
-      // Сбрасываем флаг загрузки только при реальной смене URL
       if (url !== this.lastTrackedUrl) {
         this.lastTrackedUrl = url;
         this.isImageLoaded.set(false);
         this.isVideoLoaded.set(false);
       }
 
-      // Перезапускаем процедурную анимацию только если сменился пресет
       if (typeof window !== 'undefined') {
         if (preset !== this.currentRunningPreset) {
           this.currentRunningPreset = preset;
@@ -175,7 +173,6 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
     const parent = canvas.parentElement;
     const vw = parent?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
     const vh = parent?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 600);
-    // Render procedural backgrounds at bounded internal resolution (~0.5x, max 640px) to reduce framebuffer memory
     const scale = Math.min(0.5, 640 / Math.max(1, vw));
     const w = Math.max(240, Math.round(vw * scale));
     const h = Math.max(140, Math.round(vh * scale));
@@ -230,7 +227,6 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
     this.animId = requestAnimationFrame(loop);
   }
 
-  // 1. Минималистичная кибер-сетка (Grid)
   private startGridAnimation() {
     const canvas = this._canvasElement;
     if (!canvas) return;
@@ -249,7 +245,6 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
 
       offset = (offset + 0.8) % step;
 
-      // Горизонтальные линии
       for (let y = offset; y < canvas.height; y += step) {
         ctx.beginPath();
         ctx.moveTo(0, y);
@@ -257,7 +252,6 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
         ctx.stroke();
       }
 
-      // Вертикальные линии
       for (let x = offset; x < canvas.width; x += step) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
@@ -267,7 +261,6 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-  // 2. Минималистичные волны (Waves)
   private startWavesAnimation() {
     const canvas = this._canvasElement;
     if (!canvas) return;
@@ -304,7 +297,6 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-  // 3. Минималистичный ночной дождь (Rain)
   private startRainAnimation() {
     const canvas = this._canvasElement;
     if (!canvas) return;
@@ -344,7 +336,6 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-  // 4. Минималистичный дрейф частиц (Stars)
   private startStarsAnimation() {
     const canvas = this._canvasElement;
     if (!canvas) return;

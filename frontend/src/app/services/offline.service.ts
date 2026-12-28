@@ -247,7 +247,6 @@ export class OfflineService {
       }
     } catch {}
 
-    // Фоновая сверка ключей из IndexedDB на случай очистки localStorage
     this.syncIndexedDbKeys().catch(() => {});
   }
 
@@ -408,8 +407,6 @@ export class OfflineService {
 
       const blob = await resp.blob();
 
-      // Защита от пустых или поврежденных ответов (страницы ошибок 404/500/429):
-      // Полноценный аудиотрек не может весить меньше 40 КБ
       if (!blob || blob.size < 40 * 1024) {
         throw new Error(`Downloaded audio file is invalid or too small (${blob?.size || 0} bytes)`);
       }
@@ -497,7 +494,6 @@ export class OfflineService {
       return null;
     }
 
-    // Если blob URL уже сгенерирован и активен — возвращаем моментально без обращений к IDB
     const existing = this.blobUrlByTrackId.get(trackId);
     if (existing) {
       return existing;

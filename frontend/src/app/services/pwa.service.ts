@@ -45,7 +45,6 @@ export class PwaService {
     const isInApp = /Telegram|VKApp|Instagram|FBAN|FBAV|Line|WeChat/i.test(ua);
     this.isInAppBrowser.set(isInApp);
 
-    // Tablet detection (iPad, iPad Pro, Android tablets, touch devices >= 600px width)
     const width = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const height = typeof window !== 'undefined' ? window.innerHeight : 768;
     const minDim = Math.min(width, height);
@@ -56,7 +55,6 @@ export class PwaService {
       (minDim >= 600 && minDim <= 1024);
     this.isTablet.set(isTabletCheck);
 
-    // Only actual phones/mobile devices (iOS, Android, etc.) - never desktop/PC
     const isMobileCheck = isIosDevice || isAndroidDevice || /webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua);
     this.isMobile.set(isMobileCheck);
 
@@ -70,7 +68,6 @@ export class PwaService {
         typeof (window as any).recroMediaAction !== 'undefined'
       ));
 
-    // Only real standalone PWA mode (not browser scroll fullscreen)
     const isStandaloneMode =
       (typeof window !== 'undefined' && window.matchMedia('(display-mode: standalone)').matches) ||
       (typeof navigator !== 'undefined' && (navigator as any).standalone === true) ||
@@ -102,20 +99,17 @@ export class PwaService {
   private initInstallPromptListener() {
     if (typeof window === 'undefined') return;
 
-    // 1. Check if early script in index.html already captured beforeinstallprompt
     const earlyPrompt = (window as any).__pwaDeferredPrompt;
     if (earlyPrompt) {
       this.deferredPrompt = earlyPrompt;
       this.canPromptInstall.set(true);
     }
 
-    // 2. Listen to custom event dispatched by early script when prompt arrives
     window.addEventListener('pwa-prompt-available', (event: any) => {
       this.deferredPrompt = event.detail || (window as any).__pwaDeferredPrompt;
       this.canPromptInstall.set(true);
     });
 
-    // 3. Native listener in case prompt fires after service initializes
     window.addEventListener('beforeinstallprompt', (e: Event) => {
       e.preventDefault();
       this.deferredPrompt = e;
@@ -135,7 +129,6 @@ export class PwaService {
       } catch {}
     };
 
-    // 4. Handle successful installation
     window.addEventListener('appinstalled', onInstalled);
     window.addEventListener('pwa-installed', onInstalled);
   }
@@ -145,7 +138,6 @@ export class PwaService {
       return 'already-installed';
     }
 
-    // If native prompt is available (Android Chrome, Edge, Chromium)
     if (this.deferredPrompt) {
       try {
         const promptEvent = this.deferredPrompt;
@@ -161,7 +153,6 @@ export class PwaService {
           this.closeInstallModal();
           return 'accepted';
         }
-        // If user dismissed the native prompt, open the manual guide so they know where to find it
         this.openInstallModal();
         return 'dismissed';
       } catch (err) {
@@ -169,7 +160,6 @@ export class PwaService {
       }
     }
 
-    // Fallback: Show manual installation instructions dialog (iOS Safari, or browsers without prompt API)
     this.openInstallModal();
     return 'manual';
   }
