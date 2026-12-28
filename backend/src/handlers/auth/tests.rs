@@ -71,12 +71,13 @@
         .unwrap();
 
         sqlx::query(
-            "CREATE TABLE password_reset_tokens (
-                token_hash TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
+            "CREATE TABLE password_reset_codes (
+                user_id TEXT PRIMARY KEY,
                 email TEXT NOT NULL,
+                code_hash TEXT NOT NULL,
                 expires_at INTEGER NOT NULL,
-                used_at INTEGER,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_sent_at INTEGER NOT NULL,
                 created_at INTEGER NOT NULL
             )",
         )
@@ -645,9 +646,9 @@
     }
 
     #[tokio::test]
-    async fn test_password_reset_is_single_use_and_revokes_sessions() {
-        use crate::auth::{create_session, ForgotPasswordRequest, ResetPasswordRequest};
-        use crate::email::{generate_password_reset_token, hash_password_reset_token};
+    async fn test_password_reset_code_is_single_use_checks_confirm_and_revokes_sessions() {
+        use crate::auth::{create_session, get_jwt_secret, ForgotPasswordRequest, ResetPasswordRequest};
+        use crate::email::hash_password_reset_code;
 
         let state = make_test_state().await;
         let addr: SocketAddr = "127.0.0.1:4242".parse().unwrap();
@@ -656,7 +657,7 @@
             seed_user_with_session(&state, uid, "ResetUser", "reset@gmail.com", true).await;
         let second_session = create_session(&state.pool, uid, "ResetUser").await.unwrap();
 
-        // Unknown email returns the same generic 200 OK to prevent email enumeration
+        // Unknown email returns generic 200 OK (anti-enumeration)
         let unknown_res = forgot_password(
             State(state.clone()),
             ConnectInfo(addr),
@@ -669,40 +670,73 @@
         .expect("forgot password should return generic ok");
         assert_eq!(unknown_res.0["status"], "ok");
 
-        // Seed a valid single-use reset token (stored hashed only)
-        let raw_token = generate_password_reset_token();
-        let token_hash = hash_password_reset_token(&raw_token);
+        // Seed a valid 6-digit reset code (stored HMAC-hashed only)
+        let code = "482910";
+        let code_hash = hash_password_reset_code(uid, "reset@gmail.com", code, get_jwt_secret());
         let now = chrono::Utc::now().timestamp();
         sqlx::query(
-            "INSERT INTO password_reset_tokens (token_hash, user_id, email, expires_at, used_at, created_at)
-             VALUES (?, ?, ?, ?, NULL, ?)",
+            "INSERT INTO password_reset_codes (user_id, email, code_hash, expires_at, attempts, last_sent_at, created_at)
+             VALUES (?, ?, ?, ?, 0, ?, ?)",
         )
-        .bind(&token_hash)
-        .bind(&uid)
+        .bind(uid)
         .bind("reset@gmail.com")
-        .bind(now + 1800)
+        .bind(&code_hash)
+        .bind(now + 600)
+        .bind(now)
         .bind(now)
         .execute(&state.pool)
         .await
         .unwrap();
 
-        // First use succeeds, rotates password hash to Argon2id, revokes all sessions
+        // Mismatched confirm_password MUST fail without consuming the code
+        let mismatch = reset_password(
+            State(state.clone()),
+            ConnectInfo(addr),
+            HeaderMap::new(),
+            Json(ResetPasswordRequest {
+                email: "reset@gmail.com".to_string(),
+                code: code.to_string(),
+                new_password: "new_strong_password_123".to_string(),
+                confirm_password: Some("different_password_123".to_string()),
+            }),
+        )
+        .await;
+        assert_eq!(mismatch.unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        // Wrong code increments attempt count and fails
+        let wrong = reset_password(
+            State(state.clone()),
+            ConnectInfo(addr),
+            HeaderMap::new(),
+            Json(ResetPasswordRequest {
+                email: "reset@gmail.com".to_string(),
+                code: "000000".to_string(),
+                new_password: "new_strong_password_123".to_string(),
+                confirm_password: Some("new_strong_password_123".to_string()),
+            }),
+        )
+        .await;
+        assert_eq!(wrong.unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        // Correct code succeeds, hashes new password with Argon2id, revokes ALL sessions
         let ok_resp = reset_password(
             State(state.clone()),
             ConnectInfo(addr),
             HeaderMap::new(),
             Json(ResetPasswordRequest {
-                token: raw_token.clone(),
+                email: "reset@gmail.com".to_string(),
+                code: code.to_string(),
                 new_password: "new_strong_password_123".to_string(),
+                confirm_password: Some("new_strong_password_123".to_string()),
             }),
         )
         .await
-        .expect("first reset use should succeed");
+        .expect("valid reset code should succeed");
         assert_eq!(ok_resp.status(), StatusCode::OK);
 
         let stored_hash: String =
             sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
-                .bind(&uid)
+                .bind(uid)
                 .fetch_one(&state.pool)
                 .await
                 .unwrap();
@@ -715,45 +749,72 @@
         second_headers.insert(AUTHORIZATION, format!("Bearer {}", second_session).parse().unwrap());
         assert!(authenticate_request(&state.pool, &second_headers).await.is_err());
 
-        // Replaying the same one-time link MUST fail
+        // Replaying the same code MUST fail (single-use)
         let replay = reset_password(
             State(state.clone()),
             ConnectInfo(addr),
             HeaderMap::new(),
             Json(ResetPasswordRequest {
-                token: raw_token,
+                email: "reset@gmail.com".to_string(),
+                code: code.to_string(),
                 new_password: "another_password_456".to_string(),
+                confirm_password: Some("another_password_456".to_string()),
             }),
         )
         .await;
         assert_eq!(replay.unwrap_err().0, StatusCode::BAD_REQUEST);
 
-        // Expired token MUST fail
-        let expired_token = generate_password_reset_token();
-        let expired_hash = hash_password_reset_token(&expired_token);
+        // 5 wrong attempts MUST invalidate the code (brute-force defense)
+        let fresh_hash = hash_password_reset_code(uid, "reset@gmail.com", "112233", get_jwt_secret());
         sqlx::query(
-            "INSERT INTO password_reset_tokens (token_hash, user_id, email, expires_at, used_at, created_at)
-             VALUES (?, ?, ?, ?, NULL, ?)",
+            "INSERT INTO password_reset_codes (user_id, email, code_hash, expires_at, attempts, last_sent_at, created_at)
+             VALUES (?, ?, ?, ?, 0, ?, ?)",
         )
-        .bind(&expired_hash)
-        .bind(&uid)
+        .bind(uid)
         .bind("reset@gmail.com")
-        .bind(now - 10)
-        .bind(now - 1900)
+        .bind(&fresh_hash)
+        .bind(now + 600)
+        .bind(now)
+        .bind(now)
         .execute(&state.pool)
         .await
         .unwrap();
-        let expired = reset_password(
-            State(state),
+
+        for i in 0..4 {
+            let r = reset_password(
+                State(state.clone()),
+                ConnectInfo(addr),
+                HeaderMap::new(),
+                Json(ResetPasswordRequest {
+                    email: "reset@gmail.com".to_string(),
+                    code: format!("99999{}", i),
+                    new_password: "brute_password_123".to_string(),
+                    confirm_password: Some("brute_password_123".to_string()),
+                }),
+            )
+            .await;
+            assert_eq!(r.unwrap_err().0, StatusCode::BAD_REQUEST);
+        }
+        let fifth = reset_password(
+            State(state.clone()),
             ConnectInfo(addr),
             HeaderMap::new(),
             Json(ResetPasswordRequest {
-                token: expired_token,
-                new_password: "expired_password_789".to_string(),
+                email: "reset@gmail.com".to_string(),
+                code: "999999".to_string(),
+                new_password: "brute_password_123".to_string(),
+                confirm_password: Some("brute_password_123".to_string()),
             }),
         )
         .await;
-        assert_eq!(expired.unwrap_err().0, StatusCode::BAD_REQUEST);
+        assert_eq!(fifth.unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
+        let remaining_rows: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM password_reset_codes WHERE user_id = ?")
+                .bind(uid)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(remaining_rows, 0);
     }
 
     #[test]

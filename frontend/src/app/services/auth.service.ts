@@ -767,7 +767,17 @@ export class AuthService {
     return this.updateProfile({ profile_tags: tagsStr }, backendUrl);
   }
 
-  async requestPasswordReset(backendUrl: string, email: string): Promise<{ ok: boolean; message?: string; error?: string }> {
+  async requestPasswordReset(
+    backendUrl: string,
+    email: string
+  ): Promise<{
+    ok: boolean;
+    message?: string;
+    error?: string;
+    cooldown_secs?: number;
+    expires_in_secs?: number;
+    httpStatus?: number;
+  }> {
     const cleanEmail = (email || '').trim().toLowerCase();
     if (!this.isValidEmail(cleanEmail)) {
       return { ok: false, error: 'Введите корректный email' };
@@ -782,20 +792,49 @@ export class AuthService {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        return { ok: false, error: data?.error || 'Не удалось отправить запрос на сброс пароля' };
+        return {
+          ok: false,
+          httpStatus: res.status,
+          error: data?.error || 'Не удалось отправить код для сброса пароля',
+        };
       }
-      return { ok: true, message: data?.message };
+      return {
+        ok: true,
+        message: data?.message,
+        cooldown_secs: typeof data?.cooldown_secs === 'number' ? data.cooldown_secs : 60,
+        expires_in_secs: typeof data?.expires_in_secs === 'number' ? data.expires_in_secs : 600,
+      };
     } catch {
       return { ok: false, error: 'Не удалось подключиться к серверу' };
     }
   }
 
-  async confirmPasswordReset(backendUrl: string, token: string, newPassword: string): Promise<{ ok: boolean; message?: string; error?: string }> {
-    if (!token || !/^[a-fA-F0-9]{64}$/.test(token.trim())) {
-      return { ok: false, error: 'Некорректная ссылка сброса пароля' };
+  async confirmPasswordReset(
+    backendUrl: string,
+    email: string,
+    code: string,
+    newPassword: string,
+    confirmPassword: string
+  ): Promise<{
+    ok: boolean;
+    message?: string;
+    error?: string;
+    httpStatus?: number;
+    remaining_attempts?: number;
+  }> {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanCode = (code || '').trim();
+    if (!this.isValidEmail(cleanEmail)) {
+      return { ok: false, error: 'Введите корректный email' };
+    }
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return { ok: false, error: 'Введите 6-значный код из письма' };
     }
     if (!this.isValidPassword(newPassword)) {
       return { ok: false, error: 'Пароль должен содержать от 6 до 128 символов' };
+    }
+    if (newPassword !== confirmPassword) {
+      return { ok: false, error: 'Пароли не совпадают' };
     }
     const base = this.getEffectiveBackendUrl(backendUrl);
     try {
@@ -803,12 +842,23 @@ export class AuthService {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ token: token.trim().toLowerCase(), new_password: newPassword }),
+        body: JSON.stringify({
+          email: cleanEmail,
+          code: cleanCode,
+          new_password: newPassword,
+          confirm_password: confirmPassword,
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        return { ok: false, error: data?.error || 'Ссылка недействительна или истекла' };
+        return {
+          ok: false,
+          httpStatus: res.status,
+          error: data?.error || 'Неверный или просроченный код сброса пароля',
+          remaining_attempts: typeof data?.remaining_attempts === 'number' ? data.remaining_attempts : undefined,
+        };
       }
+      this.pendingVerificationToken.set(null);
       this.clearAuthTokensOnly();
       return { ok: true, message: data?.message };
     } catch {

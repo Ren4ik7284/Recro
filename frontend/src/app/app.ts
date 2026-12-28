@@ -256,7 +256,7 @@ export class App implements OnInit, OnDestroy {
   readonly isMixSettingsModalOpen = signal<boolean>(false);
 
   readonly isAuthModalOpen = signal<boolean>(false);
-  readonly authModalTab = signal<'login' | 'register' | 'verify'>('login');
+  readonly authModalTab = signal<'login' | 'register' | 'verify' | 'forgot' | 'reset'>('login');
   readonly authUsernameInput = signal<string>('');
   readonly authEmailInput = signal<string>('');
   readonly authPasswordInput = signal<string>('');
@@ -266,7 +266,24 @@ export class App implements OnInit, OnDestroy {
   readonly isAuthVerifyBusy = signal<boolean>(false);
   readonly authVerifyNotice = signal<string | null>(null);
   private authVerifyTimer: ReturnType<typeof setInterval> | null = null;
+  readonly authResetEmail = signal<string>('');
+  readonly authResetCode = signal<string>('');
+  readonly authResetPassword = signal<string>('');
+  readonly authResetPasswordConfirm = signal<string>('');
+  readonly authResetNotice = signal<string | null>(null);
+  readonly authResetCooldown = signal<number>(0);
+  readonly isAuthResetBusy = signal<boolean>(false);
+  readonly showResetPassword = signal<boolean>(false);
+  readonly showResetPasswordConfirm = signal<boolean>(false);
+  private authResetTimer: ReturnType<typeof setInterval> | null = null;
   readonly showPassword = signal<boolean>(false);
+  readonly canSubmitPasswordReset = computed(
+    () =>
+      this.authResetCode().length === 6 &&
+      this.authService.isValidPassword(this.authResetPassword()) &&
+      this.authResetPassword() === this.authResetPasswordConfirm() &&
+      !this.isAuthResetBusy()
+  );
   readonly authModalReason = signal<string | null>(null);
   readonly isGuestBannerDismissed = signal<boolean>(
     typeof window !== 'undefined' && sessionStorage.getItem('signal_guest_banner_dismissed') === 'true'
@@ -659,6 +676,8 @@ export class App implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.tabSyncAbort.abort();
+    this.stopAuthVerifyCooldown();
+    this.stopAuthResetCooldown();
     if (this.homeRefreshIntervalId !== null) {
       clearInterval(this.homeRefreshIntervalId);
       this.homeRefreshIntervalId = null;
@@ -1178,6 +1197,7 @@ export class App implements OnInit, OnDestroy {
 
   openAuthModal(tab: 'login' | 'register' = 'login', reason?: string, pushHistory = true) {
     this.stopAuthVerifyCooldown();
+    this.clearResetState();
     this.authService.clearPendingVerification();
     this.authModalTab.set(tab);
     this.authModalReason.set(reason || null);
@@ -1199,6 +1219,7 @@ export class App implements OnInit, OnDestroy {
 
   closeAuthModal() {
     this.stopAuthVerifyCooldown();
+    this.clearResetState();
     this.authService.clearPendingVerification();
     this.authPasswordInput.set('');
     this.authEmailInput.set('');
@@ -1207,6 +1228,11 @@ export class App implements OnInit, OnDestroy {
     this.isAuthVerifyBusy.set(false);
     this.isAuthModalOpen.set(false);
     this.navService.closeOverlay('auth');
+  }
+
+  private isAuthSubflowTab(): boolean {
+    const tab = this.authModalTab();
+    return tab === 'verify' || tab === 'forgot' || tab === 'reset';
   }
 
   private googleInitializedClientId: string | null = null;
@@ -1251,7 +1277,7 @@ export class App implements OnInit, OnDestroy {
         window.google.accounts.id.initialize({
           client_id: clientId,
           callback: async (response: any) => {
-            if (!response?.credential || this.authModalTab() === 'verify') return;
+            if (!response?.credential || this.isAuthSubflowTab()) return;
             const mode: 'login' | 'register' = this.authModalTab() === 'register' ? 'register' : 'login';
             const res = await this.authService.loginWithGoogle(
               this.libraryService.getBackendUrl(),
@@ -1296,7 +1322,7 @@ export class App implements OnInit, OnDestroy {
 
   private renderGoogleButtonSlot(attempt = 0) {
     setTimeout(() => {
-      if (!this.isAuthModalOpen() || this.authModalTab() === 'verify') return;
+      if (!this.isAuthModalOpen() || this.isAuthSubflowTab()) return;
       const slot = document.getElementById('google-btn-slot');
       if (!slot) {
         if (attempt < 15) this.renderGoogleButtonSlot(attempt + 1);
@@ -1415,6 +1441,10 @@ export class App implements OnInit, OnDestroy {
       }
     } else if (this.authModalTab() === 'verify') {
       await this.submitVerifyCode();
+    } else if (this.authModalTab() === 'forgot') {
+      await this.requestPasswordResetCode();
+    } else if (this.authModalTab() === 'reset') {
+      await this.submitPasswordReset();
     }
   }
 
@@ -1573,6 +1603,200 @@ export class App implements OnInit, OnDestroy {
     this.isAuthVerifyBusy.set(false);
     this.authModalTab.set('login');
     this.authService.authError.set(errorMsg || null);
+    this.renderGoogleButton();
+    this.cdr.markForCheck();
+  }
+
+  openForgotPassword() {
+    this.clearResetState();
+    const loginVal = this.authUsernameInput().trim();
+    if (this.authService.isValidEmail(loginVal)) {
+      this.authResetEmail.set(loginVal.toLowerCase());
+    }
+    this.authModalReason.set(null);
+    this.authService.authError.set(null);
+    this.authModalTab.set('forgot');
+    this.cdr.markForCheck();
+  }
+
+  private clearResetState() {
+    this.stopAuthResetCooldown();
+    this.authResetEmail.set('');
+    this.authResetCode.set('');
+    this.authResetPassword.set('');
+    this.authResetPasswordConfirm.set('');
+    this.authResetNotice.set(null);
+    this.isAuthResetBusy.set(false);
+    this.showResetPassword.set(false);
+    this.showResetPasswordConfirm.set(false);
+  }
+
+  private startAuthResetCooldown(seconds: number) {
+    this.stopAuthResetCooldown();
+    const initial = Math.max(1, Math.floor(seconds));
+    this.authResetCooldown.set(initial);
+    this.authResetTimer = setInterval(() => {
+      const next = this.authResetCooldown() - 1;
+      if (next <= 0) {
+        this.stopAuthResetCooldown();
+      } else {
+        this.authResetCooldown.set(next);
+      }
+      this.cdr.markForCheck();
+    }, 1000);
+  }
+
+  private stopAuthResetCooldown() {
+    if (this.authResetTimer) {
+      clearInterval(this.authResetTimer);
+      this.authResetTimer = null;
+    }
+    this.authResetCooldown.set(0);
+  }
+
+  onAuthResetCodeChange(raw: string) {
+    const clean = (raw || '').replace(/\D/g, '').slice(0, 6);
+    this.authResetCode.set(clean);
+  }
+
+  async requestPasswordResetCode(isResend = false) {
+    if (this.isAuthResetBusy() || (isResend && this.authResetCooldown() > 0)) return;
+    const email = this.authResetEmail().trim().toLowerCase();
+    this.authService.authError.set(null);
+    this.authResetNotice.set(null);
+
+    if (!this.authService.isValidEmail(email)) {
+      this.authService.authError.set(
+        this.i18n.currentLang() === 'ru'
+          ? 'Введите корректный email (например, name@gmail.com)'
+          : 'Enter a valid email address (e.g., name@gmail.com)'
+      );
+      return;
+    }
+
+    this.isAuthResetBusy.set(true);
+    this.cdr.markForCheck();
+    try {
+      const res = await this.authService.requestPasswordReset(
+        this.libraryService.getBackendUrl(),
+        email
+      );
+      if (res.ok) {
+        this.authResetEmail.set(email);
+        if (!isResend) {
+          this.authResetCode.set('');
+          this.authResetPassword.set('');
+          this.authResetPasswordConfirm.set('');
+          this.authModalTab.set('reset');
+        }
+        this.startAuthResetCooldown(res.cooldown_secs ?? 60);
+        const notice =
+          this.i18n.currentLang() === 'ru'
+            ? (res.message || 'Если аккаунт с таким email существует, мы отправили 6-значный код. Проверьте «Входящие» и «Спам».')
+            : 'If an account with this email exists, we sent a 6-digit code. Check Inbox and Spam.';
+        this.authResetNotice.set(notice);
+        this.showToast(
+          this.i18n.currentLang() === 'ru'
+            ? 'Если аккаунт найден, код отправлен на почту'
+            : 'If the account exists, a reset code was sent'
+        );
+      } else {
+        this.authService.authError.set(
+          res.error ||
+            (this.i18n.currentLang() === 'ru'
+              ? 'Не удалось отправить код для сброса пароля'
+              : 'Failed to send password reset code')
+        );
+      }
+    } finally {
+      this.isAuthResetBusy.set(false);
+      this.cdr.markForCheck();
+    }
+  }
+
+  async resendPasswordResetCode() {
+    await this.requestPasswordResetCode(true);
+  }
+
+  async submitPasswordReset() {
+    if (this.isAuthResetBusy()) return;
+    const email = this.authResetEmail().trim().toLowerCase();
+    const code = this.authResetCode().replace(/\D/g, '').slice(0, 6);
+    const newPassword = this.authResetPassword();
+    const confirmPassword = this.authResetPasswordConfirm();
+
+    this.authService.authError.set(null);
+
+    if (code.length !== 6) {
+      this.authService.authError.set(
+        this.i18n.currentLang() === 'ru'
+          ? 'Введите 6-значный код из письма'
+          : 'Enter the 6-digit code from your email'
+      );
+      return;
+    }
+
+    if (!this.authService.isValidPassword(newPassword)) {
+      this.authService.authError.set(
+        this.i18n.currentLang() === 'ru'
+          ? 'Пароль должен содержать от 6 до 128 символов'
+          : 'Password must be between 6 and 128 characters'
+      );
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      this.authService.authError.set(
+        this.i18n.currentLang() === 'ru'
+          ? 'Пароли не совпадают'
+          : 'Passwords do not match'
+      );
+      return;
+    }
+
+    this.isAuthResetBusy.set(true);
+    this.cdr.markForCheck();
+    try {
+      const res = await this.authService.confirmPasswordReset(
+        this.libraryService.getBackendUrl(),
+        email,
+        code,
+        newPassword,
+        confirmPassword
+      );
+      if (res.ok) {
+        this.clearResetState();
+        this.authUsernameInput.set(email);
+        this.authPasswordInput.set('');
+        this.authModalTab.set('login');
+        this.authService.authError.set(null);
+        this.showToast(
+          this.i18n.currentLang() === 'ru'
+            ? 'Пароль успешно изменён. Войдите с новым паролем.'
+            : 'Password updated successfully. Sign in with your new password.'
+        );
+        this.renderGoogleButton();
+      } else {
+        if (res.httpStatus === 429) {
+          this.authResetCode.set('');
+        }
+        this.authService.authError.set(
+          res.error ||
+            (this.i18n.currentLang() === 'ru'
+              ? 'Неверный или просроченный код сброса пароля'
+              : 'Invalid or expired password reset code')
+        );
+      }
+    } finally {
+      this.isAuthResetBusy.set(false);
+      this.cdr.markForCheck();
+    }
+  }
+
+  cancelPasswordReset() {
+    this.clearResetState();
+    this.authService.authError.set(null);
+    this.authModalTab.set('login');
     this.renderGoogleButton();
     this.cdr.markForCheck();
   }

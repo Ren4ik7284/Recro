@@ -271,6 +271,26 @@ pub async fn init_db() -> Result<DbPool, sqlx::Error> {
 
     sqlx::query(
         r#"
+        CREATE TABLE IF NOT EXISTS password_reset_codes (
+            user_id TEXT PRIMARY KEY,
+            email TEXT NOT NULL,
+            code_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_sent_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        "#,
+    )
+    .execute(&pool)
+    .await?;
+
+    let _ = sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_password_reset_codes_expires ON password_reset_codes(expires_at)"
+    ).execute(&pool).await;
+
+    sqlx::query(
+        r#"
         CREATE TABLE IF NOT EXISTS catalog_tracks (
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,

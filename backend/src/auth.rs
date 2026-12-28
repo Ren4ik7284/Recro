@@ -167,23 +167,31 @@ pub struct ForgotPasswordRequest {
 
 #[derive(Deserialize)]
 pub struct ResetPasswordRequest {
-    pub token: String,
+    pub email: String,
+    pub code: String,
     pub new_password: String,
+    #[serde(default)]
+    pub confirm_password: Option<String>,
 }
 
 impl fmt::Debug for ResetPasswordRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ResetPasswordRequest")
-            .field("token", &"[REDACTED]")
+            .field("email", &self.email)
+            .field("code", &"[REDACTED]")
             .field("new_password", &"[REDACTED]")
+            .field("confirm_password", &"[REDACTED]")
             .finish()
     }
 }
 
 impl Drop for ResetPasswordRequest {
     fn drop(&mut self) {
-        self.token.zeroize();
+        self.code.zeroize();
         self.new_password.zeroize();
+        if let Some(ref mut confirm) = self.confirm_password {
+            confirm.zeroize();
+        }
     }
 }
 

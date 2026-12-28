@@ -3150,6 +3150,10 @@
                 {{ i18n.currentLang() === 'ru' ? 'Вход в аккаунт' : 'Account Sign In' }}
               } @else if (authModalTab() === 'register') {
                 {{ i18n.currentLang() === 'ru' ? 'Регистрация в Recro' : 'Register for Recro' }}
+              } @else if (authModalTab() === 'forgot') {
+                {{ i18n.currentLang() === 'ru' ? 'Сброс пароля' : 'Reset Password' }}
+              } @else if (authModalTab() === 'reset') {
+                {{ i18n.currentLang() === 'ru' ? 'Новый пароль' : 'Set New Password' }}
               } @else {
                 {{ i18n.currentLang() === 'ru' ? 'Подтверждение почты' : 'Verify Email' }}
               }
@@ -3159,6 +3163,10 @@
                 {{ i18n.currentLang() === 'ru' ? 'Вход по логину' : 'Sign in with username' }}
               } @else if (authModalTab() === 'register') {
                 {{ i18n.currentLang() === 'ru' ? 'Создание нового профиля в Recro' : 'Create a new Recro profile' }}
+              } @else if (authModalTab() === 'forgot') {
+                {{ i18n.currentLang() === 'ru' ? 'Введите email, привязанный к аккаунту' : 'Enter the email linked to your account' }}
+              } @else if (authModalTab() === 'reset') {
+                {{ i18n.currentLang() === 'ru' ? 'Введите код из письма и новый пароль' : 'Enter the code from your email and your new password' }}
               } @else {
                 {{ i18n.currentLang() === 'ru' ? 'Введите 6-значный код из письма' : 'Enter the 6-digit code from your email' }}
               }
@@ -3172,7 +3180,7 @@
           </button>
         </div>
 
-        @if (authModalTab() !== 'verify') {
+        @if (authModalTab() === 'login' || authModalTab() === 'register') {
           <div class="modal-nav-tabs auth-nav-tabs">
             <button 
               type="button"
@@ -3194,7 +3202,7 @@
         }
 
         <div class="modal-body auth-modal-body">
-          @if (authModalTab() !== 'verify' && authModalReason(); as reason) {
+          @if ((authModalTab() === 'login' || authModalTab() === 'register') && authModalReason(); as reason) {
             <div class="auth-reason-card">
               <div class="reason-icon-bubble">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -3275,6 +3283,11 @@
                       <circle cx="12" cy="12" r="3"/>
                     </svg>
                   }
+                </button>
+              </div>
+              <div style="display: flex; justify-content: flex-end; margin-top: 4px;">
+                <button type="button" class="btn-text-sm font-mono" (click)="openForgotPassword()">
+                  {{ i18n.currentLang() === 'ru' ? 'Забыли пароль?' : 'Forgot password?' }}
                 </button>
               </div>
             </div>
@@ -3415,9 +3428,169 @@
                 {{ i18n.currentLang() === 'ru' ? 'Назад ко входу' : 'Back to sign in' }}
               </button>
             </div>
+          } @else if (authModalTab() === 'forgot') {
+            <div class="input-field">
+              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Email аккаунта' : 'Account Email' }}</label>
+              <input
+                type="email"
+                required
+                [placeholder]="i18n.currentLang() === 'ru' ? 'you@gmail.com' : 'you@gmail.com'"
+                [ngModel]="authResetEmail()"
+                (ngModelChange)="authResetEmail.set($event)"
+                (keyup.enter)="requestPasswordResetCode()"
+                autocomplete="email"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                class="form-text-input"
+                autofocus
+              />
+              <span class="field-hint">
+                {{ i18n.currentLang() === 'ru'
+                  ? 'Мы отправим 6-значный код подтверждения для смены пароля. Код действует 10 минут.'
+                  : 'We will send a 6-digit verification code to reset your password. Valid for 10 minutes.' }}
+              </span>
+            </div>
+          } @else if (authModalTab() === 'reset') {
+            <div class="verify-step-card">
+              <div class="verify-icon-wrap">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                </svg>
+              </div>
+              <div class="verify-info">
+                <span class="verify-sent-title">
+                  {{ i18n.currentLang() === 'ru' ? 'Сброс пароля по коду' : 'Password reset code' }}
+                </span>
+                <span class="verify-email-label font-mono">{{ authResetEmail() }}</span>
+              </div>
+            </div>
+
+            <div class="input-field">
+              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Код из письма (6 цифр)' : 'Code from email (6 digits)' }}</label>
+              <input
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                placeholder="000000"
+                [ngModel]="authResetCode()"
+                (ngModelChange)="onAuthResetCodeChange($event)"
+                (keyup.enter)="submitPasswordReset()"
+                class="form-text-input verify-code-input font-mono"
+                autofocus
+              />
+              <span class="field-hint">
+                @if (authResetNotice(); as notice) {
+                  {{ notice }}
+                } @else {
+                  {{ i18n.currentLang() === 'ru' ? 'Проверьте «Входящие» и папку «Спам». Код действует 10 минут.' : 'Check Inbox and Spam. Code expires in 10 minutes.' }}
+                }
+              </span>
+            </div>
+
+            <div class="input-field">
+              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Новый пароль' : 'New password' }}</label>
+              <div class="password-input-wrap">
+                <input
+                  [type]="showResetPassword() ? 'text' : 'password'"
+                  [placeholder]="i18n.currentLang() === 'ru' ? 'Минимум 6 символов...' : 'Min 6 characters...'"
+                  [ngModel]="authResetPassword()"
+                  (ngModelChange)="authResetPassword.set($event)"
+                  (keyup.enter)="submitPasswordReset()"
+                  autocomplete="new-password"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  class="form-text-input"
+                />
+                <button
+                  type="button"
+                  class="btn-toggle-password"
+                  (click)="showResetPassword.update(v => !v)"
+                  [title]="i18n.currentLang() === 'ru' ? 'Показать / скрыть пароль' : 'Show / hide password'"
+                >
+                  @if (showResetPassword()) {
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+                      <line x1="1" y1="1" x2="23" y2="23"/>
+                    </svg>
+                  } @else {
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  }
+                </button>
+              </div>
+            </div>
+
+            <div class="input-field">
+              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Повторите новый пароль' : 'Confirm new password' }}</label>
+              <div class="password-input-wrap">
+                <input
+                  [type]="showResetPasswordConfirm() ? 'text' : 'password'"
+                  [placeholder]="i18n.currentLang() === 'ru' ? 'Введите новый пароль ещё раз...' : 'Re-enter your new password...'"
+                  [ngModel]="authResetPasswordConfirm()"
+                  (ngModelChange)="authResetPasswordConfirm.set($event)"
+                  (keyup.enter)="submitPasswordReset()"
+                  autocomplete="new-password"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  class="form-text-input"
+                />
+                <button
+                  type="button"
+                  class="btn-toggle-password"
+                  (click)="showResetPasswordConfirm.update(v => !v)"
+                  [title]="i18n.currentLang() === 'ru' ? 'Показать / скрыть пароль' : 'Show / hide password'"
+                >
+                  @if (showResetPasswordConfirm()) {
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+                      <line x1="1" y1="1" x2="23" y2="23"/>
+                    </svg>
+                  } @else {
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  }
+                </button>
+              </div>
+              @if (authResetPasswordConfirm().length > 0 && authResetPassword() !== authResetPasswordConfirm()) {
+                <span class="field-hint" style="color: #f87171;">
+                  {{ i18n.currentLang() === 'ru' ? 'Пароли не совпадают' : 'Passwords do not match' }}
+                </span>
+              }
+            </div>
+
+            <div class="verify-resend-row">
+              <button
+                type="button"
+                class="btn-text-sm font-mono"
+                [disabled]="isAuthResetBusy() || authResetCooldown() > 0"
+                (click)="resendPasswordResetCode()"
+              >
+                @if (authResetCooldown() > 0) {
+                  {{ i18n.currentLang() === 'ru' ? 'Повтор через ' + authResetCooldown() + 'с' : 'Resend in ' + authResetCooldown() + 's' }}
+                } @else {
+                  {{ i18n.currentLang() === 'ru' ? 'Отправить код ещё раз' : 'Resend code' }}
+                }
+              </button>
+              <button
+                type="button"
+                class="btn-text-sm font-mono"
+                (click)="cancelPasswordReset()"
+              >
+                {{ i18n.currentLang() === 'ru' ? 'Назад ко входу' : 'Back to sign in' }}
+              </button>
+            </div>
           }
 
-          @if (authModalTab() !== 'verify') {
+          @if (authModalTab() === 'login' || authModalTab() === 'register') {
             <div class="auth-divider">
               <span class="auth-divider-line"></span>
               <span class="auth-divider-text font-mono">{{ i18n.currentLang() === 'ru' ? 'или' : 'or' }}</span>
@@ -3452,6 +3625,38 @@
                 <span>{{ i18n.currentLang() === 'ru' ? 'Проверка...' : 'Verifying...' }}</span>
               } @else {
                 <span>{{ i18n.currentLang() === 'ru' ? 'Подтвердить' : 'Verify' }}</span>
+              }
+            </button>
+          } @else if (authModalTab() === 'forgot') {
+            <button type="button" class="btn-cancel" (click)="cancelPasswordReset()">
+              {{ i18n.currentLang() === 'ru' ? 'Назад' : 'Back' }}
+            </button>
+            <button
+              type="button"
+              class="btn-confirm-action"
+              [disabled]="!authResetEmail().trim() || isAuthResetBusy()"
+              (click)="requestPasswordResetCode()"
+            >
+              @if (isAuthResetBusy()) {
+                <span>{{ i18n.currentLang() === 'ru' ? 'Отправка...' : 'Sending...' }}</span>
+              } @else {
+                <span>{{ i18n.currentLang() === 'ru' ? 'Отправить код' : 'Send Code' }}</span>
+              }
+            </button>
+          } @else if (authModalTab() === 'reset') {
+            <button type="button" class="btn-cancel" (click)="cancelPasswordReset()">
+              {{ i18n.currentLang() === 'ru' ? 'Назад' : 'Back' }}
+            </button>
+            <button
+              type="button"
+              class="btn-confirm-action"
+              [disabled]="!canSubmitPasswordReset()"
+              (click)="submitPasswordReset()"
+            >
+              @if (isAuthResetBusy()) {
+                <span>{{ i18n.currentLang() === 'ru' ? 'Сохранение...' : 'Saving...' }}</span>
+              } @else {
+                <span>{{ i18n.currentLang() === 'ru' ? 'Сменить пароль' : 'Reset Password' }}</span>
               }
             </button>
           } @else {

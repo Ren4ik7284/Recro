@@ -156,4 +156,99 @@ describe('AuthService mandatory email verification gate', () => {
     expect(res).toEqual({ ok: false, code: 'ACCOUNT_NOT_FOUND' });
     expect(authService.isAuthenticated()).toBe(false);
   });
+
+  it('requests a 6-digit password reset code and validates email before network call', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const bad = await authService.requestPasswordReset('https://example.test', 'not-an-email');
+    expect(bad.ok).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'ok',
+          cooldown_secs: 60,
+          expires_in_secs: 600,
+          message: 'Если аккаунт с таким email существует, мы отправили 6-значный код для сброса пароля.',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const res = await authService.requestPasswordReset('https://example.test', 'User@Gmail.com');
+    expect(res.ok).toBe(true);
+    expect(res.cooldown_secs).toBe(60);
+    expect(res.expires_in_secs).toBe(600);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://example.test/api/auth/password/forgot',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: 'user@gmail.com' }),
+      })
+    );
+  });
+
+  it('validates 6-digit code and matching passwords before resetting and clears session on success', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const badCode = await authService.confirmPasswordReset(
+      'https://example.test',
+      'user@gmail.com',
+      '12ab',
+      'NewPass123!',
+      'NewPass123!'
+    );
+    expect(badCode.ok).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const mismatch = await authService.confirmPasswordReset(
+      'https://example.test',
+      'user@gmail.com',
+      '123456',
+      'NewPass123!',
+      'Different123!'
+    );
+    expect(mismatch.ok).toBe(false);
+    expect(mismatch.error).toBe('Пароли не совпадают');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Seed an active local session that must be cleared on successful password reset.
+    localStorage.setItem('signal_auth_jwt_token', 'old_token');
+    localStorage.setItem('signal_auth_user_data', JSON.stringify({ id: 'u1', username: 'user' }));
+    authService.token.set('old_token');
+    authService.currentUser.set({ id: 'u1', username: 'user' });
+    authService.pendingVerificationToken.set('pending-old');
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ status: 'ok', message: 'Пароль успешно изменён. Войдите с новым паролем.' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const res = await authService.confirmPasswordReset(
+      'https://example.test',
+      'User@Gmail.com',
+      '654321',
+      'NewPass123!',
+      'NewPass123!'
+    );
+    expect(res.ok).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://example.test/api/auth/password/reset',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'user@gmail.com',
+          code: '654321',
+          new_password: 'NewPass123!',
+          confirm_password: 'NewPass123!',
+        }),
+      })
+    );
+    expect(authService.isAuthenticated()).toBe(false);
+    expect(authService.getAuthToken()).toBeNull();
+    expect(authService.pendingVerificationToken()).toBeNull();
+    expect(localStorage.getItem('signal_auth_jwt_token')).toBeNull();
+  });
 });

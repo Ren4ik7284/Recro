@@ -1,7 +1,7 @@
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use std::fmt;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -16,9 +16,6 @@ pub const VERIFICATION_CODE_SPACE: u32 = 1_000_000;
 pub const CODE_TTL_SECS: i64 = 600;
 pub const RESEND_COOLDOWN_SECS: i64 = 60;
 pub const MAX_VERIFY_ATTEMPTS: i64 = 5;
-pub const PASSWORD_RESET_TOKEN_BYTES: usize = 32;
-pub const PASSWORD_RESET_TOKEN_HEX_LEN: usize = PASSWORD_RESET_TOKEN_BYTES * 2;
-pub const PASSWORD_RESET_TTL_SECS: i64 = 1800; // 30 minutes
 const RESEND_API_URL: &str = "https://api.resend.com/emails";
 const RESEND_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -311,71 +308,85 @@ pub async fn send_verification_email(
     }
 }
 
-/// Generates a 256-bit cryptographically random one-time password reset token (64 hex chars).
-pub fn generate_password_reset_token() -> String {
-    let mut bytes = [0u8; PASSWORD_RESET_TOKEN_BYTES];
-    OsRng.fill_bytes(&mut bytes);
-    hex::encode(bytes)
+fn compute_password_reset_code_mac(user_id: &str, email: &str, code: &str, secret: &[u8]) -> [u8; 32] {
+    let mut mac = HmacSha256::new_from_slice(secret)
+        .expect("HMAC-SHA256 accepts keys of any length");
+    mac.update(b"recro:password-reset-code:v1:");
+    mac.update(&(user_id.len() as u64).to_le_bytes());
+    mac.update(user_id.as_bytes());
+    let email_lower = email.trim().to_ascii_lowercase();
+    mac.update(&(email_lower.len() as u64).to_le_bytes());
+    mac.update(email_lower.as_bytes());
+    mac.update(code.as_bytes());
+    let result = mac.finalize().into_bytes();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&result);
+    out
 }
 
-/// Validates and normalizes a password reset token (strictly 64 ASCII hex characters).
-pub fn validate_reset_token_format(raw: &str) -> Result<String, &'static str> {
-    let trimmed = raw.trim();
-    if trimmed.len() != PASSWORD_RESET_TOKEN_HEX_LEN
-        || !trimmed.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return Err("Некорректный токен сброса пароля");
+/// Computes a domain-separated, server-peppered HMAC-SHA256 hex digest for a password-reset code.
+/// Uses a distinct prefix from email verification codes so codes can never be substituted across flows.
+pub fn hash_password_reset_code(user_id: &str, email: &str, code: &str, secret: &[u8]) -> String {
+    hex::encode(compute_password_reset_code_mac(user_id, email, code, secret))
+}
+
+/// Verifies a candidate 6-digit password-reset code against the stored HMAC-SHA256 hex digest in constant time.
+pub fn verify_password_reset_code_hash(
+    user_id: &str,
+    email: &str,
+    candidate_code: &str,
+    expected_hex: &str,
+    secret: &[u8],
+) -> bool {
+    if validate_code_format(candidate_code).is_err() {
+        return false;
     }
-    Ok(trimmed.to_ascii_lowercase())
+    let Ok(expected_bytes) = hex::decode(expected_hex.trim()) else {
+        return false;
+    };
+    if expected_bytes.len() != 32 {
+        return false;
+    }
+    let computed = compute_password_reset_code_mac(user_id, email, candidate_code.trim(), secret);
+    computed.ct_eq(expected_bytes.as_slice()).into()
 }
 
-/// Computes a domain-separated SHA-256 hex digest of a 256-bit reset token for safe DB storage.
-pub fn hash_password_reset_token(token: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"recro:password-reset:v1:");
-    hasher.update(token.trim().to_ascii_lowercase().as_bytes());
-    hex::encode(hasher.finalize())
-}
-
-fn build_password_reset_email_bodies(username: &str, reset_url: &str) -> (String, String) {
+fn build_password_reset_code_email_bodies(username: &str, code: &str) -> (String, String) {
     let safe_name = escape_html(username);
-    let safe_url = escape_html(reset_url);
+    let safe_code = escape_html(code);
     let html = format!(
         concat!(
             "<div style=\"font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;",
             "background:#111114;color:#f4f4f5;border-radius:12px;border:1px solid #27272a;\">",
             "<h2 style=\"margin:0 0 12px;font-size:20px;\">Сброс пароля в Recro</h2>",
-            "<p style=\"margin:0 0 16px;color:#d4d4d8;\">Привет, {}! Мы получили запрос на сброс пароля для твоего аккаунта.</p>",
-            "<p style=\"margin:0 0 20px;text-align:center;\">",
-            "<a href=\"{}\" style=\"display:inline-block;padding:12px 24px;background:#fafafa;color:#09090b;",
-            "text-decoration:none;font-weight:700;border-radius:8px;\">Сбросить пароль</a></p>",
-            "<p style=\"margin:0 0 10px;font-size:12px;color:#a1a1aa;word-break:break-all;\">",
-            "Если кнопка не работает, открой ссылку: {}</p>",
-            "<p style=\"margin:16px 0 0;font-size:13px;color:#a1a1aa;\">Ссылка одноразовая и действует 30 минут. ",
+            "<p style=\"margin:0 0 16px;color:#d4d4d8;\">Привет, {}! Вот твой одноразовый код для смены пароля:</p>",
+            "<div style=\"font-size:32px;font-weight:700;letter-spacing:6px;text-align:center;",
+            "padding:14px 16px;background:#18181b;border-radius:8px;color:#ffffff;\">{}</div>",
+            "<p style=\"margin:16px 0 0;font-size:13px;color:#a1a1aa;\">Код действует 10 минут. ",
             "Если ты не запрашивал сброс пароля, просто проигнорируй это письмо.</p>",
             "</div>"
         ),
-        safe_name, safe_url, safe_url
+        safe_name, safe_code
     );
     let text = format!(
-        "Привет, {}!\n\nЧтобы сбросить пароль в Recro, перейди по одноразовой ссылке:\n{}\n\nСсылка действует 30 минут. Если ты не запрашивал сброс пароля, просто проигнорируй это письмо.",
-        username, reset_url
+        "Привет, {}!\n\nТвой одноразовый код для сброса пароля в Recro: {}\n\nКод действует 10 минут. Если ты не запрашивал сброс пароля, просто проигнорируй это письмо.",
+        username, code
     );
     (html, text)
 }
 
-/// Sends a one-time password reset email via the Resend HTTP API without logging tokens or API keys.
-pub async fn send_password_reset_email(
+/// Sends a one-time 6-digit password reset code via the Resend HTTP API without logging codes or API keys.
+pub async fn send_password_reset_code_email(
     cfg: &MailerConfig,
     to_email: &str,
     username: &str,
-    reset_url: &str,
+    code: &str,
 ) -> Result<(), EmailSendError> {
-    let (html, text) = build_password_reset_email_bodies(username, reset_url);
+    let (html, text) = build_password_reset_code_email_bodies(username, code);
     let payload = ResendEmailPayload {
         from: format!("{} <{}>", cfg.sender_name, cfg.from_email),
         to: [to_email],
-        subject: "Сброс пароля — Recro",
+        subject: "Код для сброса пароля — Recro",
         html: &html,
         text: &text,
     };
@@ -503,28 +514,23 @@ mod tests {
     }
 
     #[test]
-    fn test_password_reset_token_and_email_escape() {
-        let token = generate_password_reset_token();
-        assert_eq!(token.len(), PASSWORD_RESET_TOKEN_HEX_LEN);
-        assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+    fn test_password_reset_code_domain_separation_and_email_escape() {
+        let secret = b"test_secret_key_for_pw_reset_1234567890";
+        let reset_hash = hash_password_reset_code("u-1", "User@Gmail.com", "654321", secret);
+        let verify_hash = hash_verification_code("u-1", "User@Gmail.com", "654321", secret);
 
-        let norm = validate_reset_token_format(&token.to_ascii_uppercase()).unwrap();
-        assert_eq!(norm, token);
-        assert!(validate_reset_token_format("short").is_err());
-        assert!(validate_reset_token_format(&"g".repeat(PASSWORD_RESET_TOKEN_HEX_LEN)).is_err());
+        // Domain separation: an email-verification code hash MUST NOT verify as a reset code hash
+        assert_ne!(reset_hash, verify_hash);
+        assert!(verify_password_reset_code_hash("u-1", "user@gmail.com", "654321", &reset_hash, secret));
+        assert!(!verify_password_reset_code_hash("u-1", "user@gmail.com", "654321", &verify_hash, secret));
+        assert!(!verify_password_reset_code_hash("u-1", "other@gmail.com", "654321", &reset_hash, secret));
+        assert!(!verify_password_reset_code_hash("u-2", "user@gmail.com", "654321", &reset_hash, secret));
+        assert!(!verify_password_reset_code_hash("u-1", "user@gmail.com", "000000", &reset_hash, secret));
 
-        let h1 = hash_password_reset_token(&token);
-        let h2 = hash_password_reset_token(&token.to_ascii_uppercase());
-        assert_eq!(h1, h2);
-        assert_eq!(h1.len(), 64);
-        assert_ne!(h1, token);
-
-        let (html, _text) = build_password_reset_email_bodies(
-            "<b>evil</b>",
-            "https://recro-player.ru/?reset_token=abc\" onclick=\"alert(1)",
-        );
+        let (html, text) = build_password_reset_code_email_bodies("<b>evil</b>", "654321");
         assert!(!html.contains("<b>evil</b>"));
-        assert!(!html.contains("onclick=\"alert(1)"));
         assert!(html.contains("&lt;b&gt;evil&lt;/b&gt;"));
+        assert!(html.contains("654321"));
+        assert!(text.contains("654321"));
     }
 }
