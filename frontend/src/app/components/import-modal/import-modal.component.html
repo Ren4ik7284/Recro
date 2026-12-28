@@ -212,8 +212,8 @@
             <div class="imp-guide-card">
               <ol class="imp-steps">
                 <li>{{ i18n.currentLang() === 'ru' ? 'Откройте VK Музыку в браузере и прокрутите список до конца.' : 'Open VK Music in your browser and scroll to the bottom.' }}</li>
-                <li>{{ i18n.currentLang() === 'ru' ? 'Нажмите F12 → Console, вставьте скопированный скрипт и нажмите Enter.' : 'Press F12 → Console, paste the script and press Enter.' }}</li>
-                <li>{{ i18n.currentLang() === 'ru' ? 'Скачается vk-music-export.json — перетащите его ниже.' : 'Drop the downloaded vk-music-export.json below.' }}</li>
+                <li>{{ i18n.currentLang() === 'ru' ? 'Нажмите F12 → Console. Если браузер запретит вставку, сначала напишите «разрешить вставку» и нажмите Enter.' : 'Press F12 → Console. If the browser blocks pasting, type "allow pasting" and press Enter first.' }}</li>
+                <li>{{ i18n.currentLang() === 'ru' ? 'Вставьте скрипт и нажмите Enter — скачается vk-music-export.json, перетащите его ниже.' : 'Paste the script and press Enter — drop the downloaded vk-music-export.json below.' }}</li>
               </ol>
               <button type="button" class="imp-ghost-btn font-mono" (click)="copyVkSnippet()">
                 {{ snippetCopied()
