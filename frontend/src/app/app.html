@@ -3160,7 +3160,7 @@
             </h3>
             <p class="modal-subtitle">
               @if (authModalTab() === 'login') {
-                {{ i18n.currentLang() === 'ru' ? 'Вход по логину' : 'Sign in with username' }}
+                {{ i18n.currentLang() === 'ru' ? 'Вход по логину или email' : 'Sign in with username or email' }}
               } @else if (authModalTab() === 'register') {
                 {{ i18n.currentLang() === 'ru' ? 'Создание нового профиля в Recro' : 'Create a new Recro profile' }}
               } @else if (authModalTab() === 'forgot') {
@@ -3225,8 +3225,8 @@
               <span>{{ err }}</span>
             </div>
             @if (err.includes('уже существует') || err.toLowerCase().includes('already exists')) {
-              <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-                <button type="button" class="btn-text-sm" (click)="switchAuthTab('login')">
+              <div class="auth-inline-action-row">
+                <button type="button" class="auth-ghost-btn" (click)="switchAuthTab('login')">
                   {{ i18n.currentLang() === 'ru' ? 'Перейти ко входу' : 'Go to Sign In' }}
                 </button>
               </div>
@@ -3235,10 +3235,15 @@
 
           @if (authModalTab() === 'login') {
             <div class="input-field">
-              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Логин или Email' : 'Username or Email' }}</label>
+              <label class="field-label auth-split-label" for="auth-login-input">
+                <span>{{ i18n.currentLang() === 'ru' ? 'Логин' : 'Username' }}</span>
+                <span class="label-sep" aria-hidden="true">/</span>
+                <span>Email</span>
+              </label>
               <input 
+                id="auth-login-input"
                 type="text" 
-                [placeholder]="i18n.currentLang() === 'ru' ? 'Логин или you@gmail.com...' : 'Username or you@gmail.com...'" 
+                [placeholder]="i18n.currentLang() === 'ru' ? 'username или you@gmail.com' : 'username or you@gmail.com'" 
                 [ngModel]="authUsernameInput()"
                 (ngModelChange)="authUsernameInput.set($event)"
                 (keyup.enter)="submitAuth()"
@@ -3252,9 +3257,15 @@
             </div>
 
             <div class="input-field">
-              <label class="field-label">{{ i18n.currentLang() === 'ru' ? 'Пароль' : 'Password' }}</label>
+              <div class="auth-label-row">
+                <label class="field-label" for="auth-password-input">{{ i18n.currentLang() === 'ru' ? 'Пароль' : 'Password' }}</label>
+                <button type="button" class="auth-link-btn" (click)="openForgotPassword()">
+                  {{ i18n.currentLang() === 'ru' ? 'Забыли пароль?' : 'Forgot password?' }}
+                </button>
+              </div>
               <div class="password-input-wrap">
                 <input 
+                  id="auth-password-input"
                   [type]="showPassword() ? 'text' : 'password'" 
                   [placeholder]="i18n.currentLang() === 'ru' ? 'Ваш пароль...' : 'Your password...'" 
                   [ngModel]="authPasswordInput()"
@@ -3283,11 +3294,6 @@
                       <circle cx="12" cy="12" r="3"/>
                     </svg>
                   }
-                </button>
-              </div>
-              <div style="display: flex; justify-content: flex-end; margin-top: 4px;">
-                <button type="button" class="btn-text-sm font-mono" (click)="openForgotPassword()">
-                  {{ i18n.currentLang() === 'ru' ? 'Забыли пароль?' : 'Forgot password?' }}
                 </button>
               </div>
             </div>
@@ -3410,7 +3416,7 @@
             <div class="verify-resend-row">
               <button
                 type="button"
-                class="btn-text-sm font-mono"
+                class="auth-ghost-btn font-mono"
                 [disabled]="isAuthVerifyBusy() || authVerifyCooldown() > 0"
                 (click)="resendAuthVerifyCode()"
               >
@@ -3422,7 +3428,7 @@
               </button>
               <button
                 type="button"
-                class="btn-text-sm font-mono"
+                class="auth-link-btn"
                 (click)="cancelPendingVerification()"
               >
                 {{ i18n.currentLang() === 'ru' ? 'Назад ко входу' : 'Back to sign in' }}
@@ -3570,7 +3576,7 @@
             <div class="verify-resend-row">
               <button
                 type="button"
-                class="btn-text-sm font-mono"
+                class="auth-ghost-btn font-mono"
                 [disabled]="isAuthResetBusy() || authResetCooldown() > 0"
                 (click)="resendPasswordResetCode()"
               >
@@ -3582,7 +3588,7 @@
               </button>
               <button
                 type="button"
-                class="btn-text-sm font-mono"
+                class="auth-link-btn"
                 (click)="cancelPasswordReset()"
               >
                 {{ i18n.currentLang() === 'ru' ? 'Назад ко входу' : 'Back to sign in' }}

@@ -699,6 +699,7 @@
 .auth-dialog {
   max-width: 400px;
   width: 92vw;
+  color-scheme: dark;
 
   .auth-nav-tabs {
     display: flex;
@@ -749,6 +750,47 @@
         color: #ef4444;
         flex-shrink: 0;
       }
+    }
+
+    .auth-split-label { display: inline-flex; align-items: center; gap: 7px; }
+    .label-sep { color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; opacity: 0.7; }
+    .auth-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .auth-inline-action-row { display: flex; gap: 8px; }
+
+    .auth-link-btn,
+    .auth-ghost-btn {
+      appearance: none;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.2;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+
+      &:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+      &:disabled { opacity: 0.45; cursor: not-allowed; }
+    }
+
+    .auth-link-btn {
+      background: none;
+      border: 0;
+      border-bottom: 1px solid transparent;
+      padding: 2px 0;
+      font-family: var(--font-sans);
+
+      &:hover:not(:disabled) { color: var(--accent-white); border-bottom-color: rgba(250, 250, 250, 0.4); }
+    }
+
+    .auth-ghost-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 6px 12px;
+
+      &:hover:not(:disabled) { color: var(--text-primary); background: rgba(255, 255, 255, 0.09); border-color: var(--border-focus); }
     }
 
     .password-input-wrap {
@@ -876,111 +918,22 @@
       .google-btn-wrapper {
         display: flex;
         justify-content: center;
-        width: 100%;
-        min-height: 44px;
+        width: fit-content;
+        max-width: 100%;
+        min-height: 40px;
+        border-radius: var(--radius-sm);
+        overflow: hidden;
+        background: #131314;
+        color-scheme: dark;
 
         &.hidden {
           display: none;
         }
 
         iframe {
+          display: block;
           margin: 0 auto !important;
-        }
-      }
-
-      .btn-google-auth-custom {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        width: 100%;
-        max-width: 320px;
-        height: 42px;
-        background: #18181b;
-        border: 1px solid var(--border-focus);
-        border-radius: 8px;
-        color: var(--text-primary);
-        font-size: 13px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: all 0.15s ease;
-
-        &:hover {
-          background: #27272a;
-          border-color: rgba(255, 255, 255, 0.25);
-          transform: translateY(-1px);
-        }
-
-        &:active {
-          transform: translateY(0);
-        }
-
-        .google-icon {
-          flex-shrink: 0;
-        }
-      }
-
-      .google-config-panel {
-        width: 100%;
-        background: rgba(255, 255, 255, 0.03);
-        border: 1px solid var(--border-subtle);
-        border-radius: 8px;
-        padding: 12px;
-        font-size: 11px;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-
-        .g-cfg-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-
-          .g-cfg-title {
-            font-weight: 600;
-            color: var(--text-primary);
-          }
-        }
-
-        .g-cfg-hint {
-          color: var(--text-muted);
-          font-size: 11px;
-          line-height: 1.4;
-          margin: 0;
-
-          code {
-            color: #fafafa;
-            background: rgba(255, 255, 255, 0.15);
-            padding: 1px 4px;
-            border-radius: 4px;
-          }
-        }
-
-        .g-cfg-input-row {
-          display: flex;
-          gap: 8px;
-
-          .g-cfg-input {
-            flex: 1;
-            font-size: 11px;
-            padding: 6px 10px;
-          }
-
-          .btn-g-cfg-save {
-            background: var(--accent-green);
-            color: #000;
-            border: none;
-            border-radius: 6px;
-            padding: 0 12px;
-            font-weight: 600;
-            font-size: 11px;
-            cursor: pointer;
-            white-space: nowrap;
-
-            &:hover {
-              opacity: 0.9;
-            }
-          }
+          color-scheme: dark !important;
         }
       }
     }
@@ -992,6 +945,13 @@
     gap: 10px;
     padding: 12px 16px;
     border-top: 1px solid var(--border-subtle);
+
+    .btn-confirm-action:disabled {
+      background: var(--bg-card);
+      color: var(--text-muted);
+      border-color: var(--border-subtle);
+      opacity: 1;
+    }
   }
 }
 
