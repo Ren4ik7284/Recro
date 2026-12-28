@@ -42,15 +42,82 @@
         <div class="m-topbar-title">{{ mobileTopbarTitle() }}</div>
       }
 
-      <button type="button" class="m-topbar-avatar" (click)="onMobileAvatarClick()" [title]="i18n.t('nav.profile')">
-        @if (authService.isAuthenticated() && authService.currentUser()?.avatar_url; as avatar) {
-          <img [src]="avatar" alt="" referrerpolicy="no-referrer" />
-        } @else if (authService.isAuthenticated()) {
-          <span>{{ authService.currentUser()?.username?.slice(0, 1)?.toUpperCase() || 'R' }}</span>
-        } @else {
-          <span>R</span>
+      <div class="m-topbar-avatar-wrap">
+        <button type="button" class="m-topbar-avatar" (click)="onMobileAvatarClick($event)" [title]="i18n.t('nav.profile')" [attr.aria-expanded]="isTopAvatarMenuOpen()">
+          @if (authService.isAuthenticated() && authService.currentUser()?.avatar_url; as avatar) {
+            <img [src]="avatar" alt="" referrerpolicy="no-referrer" />
+          } @else if (authService.isAuthenticated()) {
+            <span>{{ authService.currentUser()?.username?.slice(0, 1)?.toUpperCase() || 'R' }}</span>
+          } @else {
+            <span>R</span>
+          }
+        </button>
+
+        @if (isTopAvatarMenuOpen() && authService.isAuthenticated()) {
+          <div class="m-topbar-dropdown" (click)="$event.stopPropagation()">
+            <div class="m-td-header" (click)="handleTopMenuProfile()">
+              @if (authService.currentUser()?.avatar_url; as avatar) {
+                <img [src]="avatar" class="m-td-avatar" alt="" referrerpolicy="no-referrer" />
+              } @else {
+                <span class="m-td-avatar m-td-avatar-fallback">{{ authService.currentUser()?.username?.slice(0, 1)?.toUpperCase() || 'R' }}</span>
+              }
+              <div class="m-td-info">
+                <div class="m-td-name">{{ authService.currentUser()?.username }}</div>
+                @if (authService.currentUser()?.email; as email) {
+                  <div class="m-td-email font-mono">{{ email }}</div>
+                }
+              </div>
+            </div>
+
+            <button type="button" class="m-td-item" (click)="handleTopMenuProfile()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+              </svg>
+              <span>{{ i18n.t('header.myProfile') }}</span>
+            </button>
+
+            <button type="button" class="m-td-item" (click)="handleTopMenuHistory()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+              </svg>
+              <span>{{ i18n.t('header.listeningHistory') }}</span>
+            </button>
+
+            <button type="button" class="m-td-item" (click)="handleTopMenuImport()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span>{{ i18n.currentLang() === 'ru' ? 'Перенести медиатеку' : 'Import Library' }}</span>
+            </button>
+
+            <div class="m-td-divider"></div>
+
+            <button type="button" class="m-td-item" (click)="handleTopMenuDownload()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>{{ i18n.currentLang() === 'ru' ? 'Скачать на ПК' : 'Download for PC' }}</span>
+              <span class="m-td-badge font-mono">Win / Linux</span>
+            </button>
+
+            <div class="m-td-divider"></div>
+
+            <button type="button" class="m-td-item m-td-logout" (click)="handleTopMenuLogout()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+              </svg>
+              <span>{{ i18n.t('header.logout') }}</span>
+            </button>
+          </div>
         }
-      </button>
+      </div>
     </header>
   }
   
@@ -1779,7 +1846,7 @@
                   </div>
                 </button>
                 @for (pl of libraryService.playlists(); track pl.id) {
-                  <button type="button" class="m-lib-row" (click)="setView('playlist', pl.id)">
+                  <div class="m-lib-row m-lib-row-pl" (click)="setView('playlist', pl.id)" role="button" tabindex="0">
                     <div class="m-lib-cover">
                       @if (pl.coverUrl) {
                         <img [src]="pl.coverUrl" alt="" loading="lazy" />
@@ -1791,7 +1858,19 @@
                       <span class="m-lib-title notranslate" translate="no">{{ pl.title }}</span>
                       <span class="m-lib-sub">{{ i18n.currentLang() === 'ru' ? ('Плейлист • ' + pl.trackIds.length + ' тр.') : ('Playlist • ' + pl.trackIds.length + ' tr.') }}</span>
                     </div>
-                  </button>
+                    <button
+                      type="button"
+                      class="m-lib-del-btn"
+                      (click)="$event.stopPropagation(); deletePlaylistById({ id: pl.id, title: pl.title })"
+                      [title]="i18n.t('catalog.deletePlaylist')"
+                      [attr.aria-label]="i18n.t('catalog.deletePlaylist')"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="3 6 5 6 21 6"/>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                      </svg>
+                    </button>
+                  </div>
                 }
               </div>
             }
@@ -2476,6 +2555,18 @@
                 <span class="pl-name">{{ pl.title }}</span>
                 <span class="pl-count font-mono">{{ pl.trackIds.length }} {{ i18n.t('common.tracks') }}</span>
               </div>
+              <button
+                type="button"
+                class="m-lib-del-btn"
+                (click)="$event.stopPropagation(); deletePlaylistById({ id: pl.id, title: pl.title })"
+                [title]="i18n.t('catalog.deletePlaylist')"
+                [attr.aria-label]="i18n.t('catalog.deletePlaylist')"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="3 6 5 6 21 6"/>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                </svg>
+              </button>
             </div>
           } @empty {
             <div class="empty-sidebar-note">{{ i18n.currentLang() === 'ru' ? 'Нет плейлистов. Создайте первый!' : 'No playlists yet. Create one!' }}</div>

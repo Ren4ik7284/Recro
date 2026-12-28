@@ -292,6 +292,7 @@ export class App implements OnInit, OnDestroy {
 
   readonly isProfileModalOpen = signal<boolean>(false);
   readonly isImportModalOpen = signal<boolean>(false);
+  readonly isTopAvatarMenuOpen = signal<boolean>(false);
 
   readonly isHistoryModalOpen = signal<boolean>(false);
   readonly historyList = signal<HistoryItem[]>([]);
@@ -2170,12 +2171,54 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
-  onMobileAvatarClick() {
+  onMobileAvatarClick(event?: Event) {
+    event?.stopPropagation();
     if (this.authService.isAuthenticated()) {
-      this.openProfileModal();
+      this.isTopAvatarMenuOpen.update((v) => !v);
     } else {
+      this.isTopAvatarMenuOpen.set(false);
       this.openAuthModal();
     }
+  }
+
+  closeTopAvatarMenu() {
+    this.isTopAvatarMenuOpen.set(false);
+  }
+
+  @HostListener('document:click', ['$event'])
+  onTopAvatarMenuOutsideClick(event: MouseEvent) {
+    if (!this.isTopAvatarMenuOpen()) return;
+    const target = event.target as HTMLElement | null;
+    if (target && !target.closest('.m-topbar-avatar-wrap')) {
+      this.closeTopAvatarMenu();
+    }
+  }
+
+  handleTopMenuProfile() {
+    this.closeTopAvatarMenu();
+    this.openProfileModal();
+  }
+
+  handleTopMenuHistory() {
+    this.closeTopAvatarMenu();
+    this.openHistoryModal();
+  }
+
+  handleTopMenuImport() {
+    this.closeTopAvatarMenu();
+    this.isImportModalOpen.set(true);
+  }
+
+  handleTopMenuDownload() {
+    this.closeTopAvatarMenu();
+    this.installPwa();
+  }
+
+  handleTopMenuLogout() {
+    this.closeTopAvatarMenu();
+    this.audioService.resetSessionAudio();
+    this.authService.logout();
+    this.libraryService.onUserLoggedOut();
   }
 
   onMobileQuickTileClick(tile: { type: 'favorites' | 'playlist' | 'track'; id: string; track?: Track }) {
