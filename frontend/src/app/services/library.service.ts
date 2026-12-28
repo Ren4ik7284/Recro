@@ -1287,7 +1287,7 @@ export class LibraryService implements OnDestroy {
     limit?: number;
   }): Promise<Track[]> {
     try {
-      const data: { id: string; title: string; artist: string; duration: number; audio_url: string; cover_url?: string }[] =
+      const data: { id: string; title: string; artist: string; duration: number; audio_url: string; cover_url?: string; momentum?: number }[] =
         await this.fetchJsonWithClusterFailover('/api/wave/discover', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1309,6 +1309,7 @@ export class LibraryService implements OnDestroy {
           plays: 0,
           isFavorite: false,
           addedAt: new Date().toISOString().split('T')[0],
+          momentum: typeof item.momentum === 'number' && Number.isFinite(item.momentum) ? item.momentum : undefined,
         }));
     } catch {
       return [];
@@ -1685,7 +1686,30 @@ export class LibraryService implements OnDestroy {
       }
 
       if (data.mix_config) {
-        const mergedConfig: MixConfig = { ...DEFAULT_MIX_CONFIG, ...data.mix_config };
+        const localVec = this.mixConfig().tasteVector;
+        const cloudVec = data.mix_config.tasteVector;
+        let mergedTaste = cloudVec || localVec;
+        if (localVec && cloudVec && typeof localVec === 'object' && typeof cloudVec === 'object') {
+          const keys = ['energy', 'tempo', 'acoustic', 'hiphop', 'rock', 'electronic', 'pop', 'chill'];
+          const blended: Record<string, number> = {};
+          let valid = true;
+          for (const k of keys) {
+            const lv = Number(localVec[k]);
+            const cv = Number(cloudVec[k]);
+            if (Number.isFinite(lv) && Number.isFinite(cv)) {
+              blended[k] = Math.min(1, Math.max(0, cv * 0.6 + lv * 0.4));
+            } else {
+              valid = false;
+              break;
+            }
+          }
+          if (valid) mergedTaste = blended;
+        }
+        const mergedConfig: MixConfig = {
+          ...DEFAULT_MIX_CONFIG,
+          ...data.mix_config,
+          ...(mergedTaste ? { tasteVector: mergedTaste } : {}),
+        };
         this.mixConfig.set(mergedConfig);
         try {
           localStorage.setItem(this.STORAGE_KEY_MIX_CONFIG, JSON.stringify(mergedConfig));

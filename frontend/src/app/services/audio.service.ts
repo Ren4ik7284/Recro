@@ -2256,8 +2256,13 @@ export class AudioService implements OnDestroy {
       if (q.length === 0) return;
 
       const cur = this.currentTrack();
-      if (cur && this.currentTime() < 15 && !this.isLiveStream()) {
-        this.recService.recordTrackSkip(cur);
+      if (cur && !this.isLiveStream()) {
+        const elapsed = this.currentTime();
+        const total = this.duration() || cur.duration || 0;
+        const progressRatio = total > 0 && isFinite(total) ? Math.min(1, Math.max(0, elapsed / total)) : undefined;
+        if (elapsed < 15 || (progressRatio !== undefined && progressRatio < 0.30)) {
+          this.recService.recordTrackSkip(cur, elapsed, progressRatio);
+        }
       }
 
       let nextIdx = this.queueIndex() + 1;

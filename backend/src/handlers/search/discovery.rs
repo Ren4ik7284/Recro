@@ -417,6 +417,14 @@ pub struct WaveDiscoverRequest {
     pub limit: Option<usize>,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WaveTrack {
+    #[serde(flatten)]
+    pub track: SearchTrack,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub momentum: Option<f32>,
+}
+
 /// Aggregates wave discovery candidates server-side in one request so the browser
 /// does not issue 8-12 parallel discovery HTTP calls on startup or mix replenishment.
 pub async fn discover_wave(
@@ -424,7 +432,7 @@ pub async fn discover_wave(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<WaveDiscoverRequest>,
-) -> Result<Json<Vec<SearchTrack>>, StatusCode> {
+) -> Result<Json<Vec<WaveTrack>>, StatusCode> {
     let client_ip = get_client_ip(&headers, Some(addr));
     check_rate_limit(
         &state.endpoint_rate_limits,
@@ -521,7 +529,11 @@ pub async fn discover_wave(
         }
     });
 
-    let batches = futures_util::future::join_all(futures).await;
+    let (batches, momentum_map, momentum_candidates) = tokio::join!(
+        futures_util::future::join_all(futures),
+        crate::handlers::charts::compute_combined_momentum_map(&state.pool),
+        crate::handlers::charts::get_momentum_candidates(&state.pool, &lang, 14)
+    );
     let exclude_set: HashSet<String> = req.exclude_ids.into_iter().collect();
     let disliked_lower: Vec<String> = req
         .disliked_artists
@@ -532,46 +544,85 @@ pub async fn discover_wave(
 
     let mut seen_ids = HashSet::new();
     let mut artist_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let mut collected = Vec::new();
+    let mut collected: Vec<WaveTrack> = Vec::new();
+
+    let accept_track = |track: &SearchTrack,
+                        seen_ids: &mut HashSet<String>,
+                        artist_counts: &mut std::collections::HashMap<String, usize>|
+     -> bool {
+        if track.id.is_empty() || track.audio_url.trim().is_empty() {
+            return false;
+        }
+        if exclude_set.contains(&track.id) || !seen_ids.insert(track.id.clone()) {
+            return false;
+        }
+        if track.duration > 0.0 && (track.duration < 50.0 || track.duration > 500.0) {
+            return false;
+        }
+        let lower_art = track.artist.trim().to_lowercase();
+        if disliked_lower.iter().any(|d| lower_art.contains(d)) {
+            return false;
+        }
+        let is_ru = is_russian_artist(&track.artist)
+            || track.title.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+        if lang == "ru" && !is_ru {
+            return false;
+        }
+        if lang == "en" && is_ru {
+            return false;
+        }
+        if is_noisy_compilation(&track.title) || is_junk_track(&track.title, &track.artist, is_ru) {
+            return false;
+        }
+        let count = artist_counts.entry(lower_art).or_insert(0);
+        if *count >= 2 {
+            return false;
+        }
+        *count += 1;
+        true
+    };
 
     for batch in batches {
         for track in batch {
-            if track.id.is_empty() || track.audio_url.trim().is_empty() {
+            if !accept_track(&track, &mut seen_ids, &mut artist_counts) {
                 continue;
             }
-            if exclude_set.contains(&track.id) || !seen_ids.insert(track.id.clone()) {
-                continue;
-            }
-            if track.duration > 0.0 && (track.duration < 50.0 || track.duration > 500.0) {
-                continue;
-            }
-            let lower_art = track.artist.trim().to_lowercase();
-            if disliked_lower.iter().any(|d| lower_art.contains(d)) {
-                continue;
-            }
-            let is_ru = is_russian_artist(&track.artist)
-                || track.title.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
-            if lang == "ru" && !is_ru {
-                continue;
-            }
-            if lang == "en" && is_ru {
-                continue;
-            }
-            if is_noisy_compilation(&track.title) || is_junk_track(&track.title, &track.artist, is_ru) {
-                continue;
-            }
-            let count = artist_counts.entry(lower_art).or_insert(0);
-            if *count >= 2 {
-                continue;
-            }
-            *count += 1;
-            collected.push(track);
+            let key = crate::handlers::charts::track_norm_key(&track.title, &track.artist);
+            let momentum = momentum_map.get(&key).copied();
+            collected.push(WaveTrack { track, momentum });
         }
     }
 
-    fastrand::shuffle(&mut collected);
-    collected.truncate(limit);
-    Ok(Json(collected))
+    // Mix in breakout / rapidly rising candidates (up to ~35% of the requested limit).
+    let max_breakout = ((limit as f32) * 0.35).ceil() as usize;
+    let mut added_breakout = 0usize;
+    for (track, score) in momentum_candidates {
+        if added_breakout >= max_breakout {
+            break;
+        }
+        if !accept_track(&track, &mut seen_ids, &mut artist_counts) {
+            continue;
+        }
+        collected.push(WaveTrack {
+            track,
+            momentum: Some(score),
+        });
+        added_breakout += 1;
+    }
+
+    // Light momentum-weighted shuffle so rising tracks surface higher without deterministic loops.
+    let mut keyed: Vec<(f32, WaveTrack)> = collected
+        .into_iter()
+        .map(|wt| {
+            let m = wt.momentum.unwrap_or(0.0);
+            let rand_weight = fastrand::f32();
+            (m * 0.55 + rand_weight * 0.45, wt)
+        })
+        .collect();
+    keyed.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut final_list: Vec<WaveTrack> = keyed.into_iter().map(|(_, wt)| wt).collect();
+    final_list.truncate(limit);
+    Ok(Json(final_list))
 }
 
 #[derive(Debug, serde::Deserialize, Default)]

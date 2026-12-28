@@ -126,6 +126,287 @@ fn save_chart_to_disk(detail: &ChartDetail) {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChartRankSnapshot {
+    ts: i64,
+    charts: HashMap<String, HashMap<String, usize>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct RankHistoryStore {
+    snapshots: Vec<ChartRankSnapshot>,
+}
+
+const RANK_HISTORY_MAX_SNAPSHOTS: usize = 48;
+const RANK_SNAPSHOT_MIN_INTERVAL_SECS: i64 = 20 * 60;
+const RANK_LOOKBACK_WINDOW_SECS: i64 = 72 * 3600;
+
+static RANK_HISTORY_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+pub fn track_norm_key(title: &str, artist: &str) -> String {
+    format!(
+        "{}::{}",
+        artist.trim().to_lowercase(),
+        title.trim().to_lowercase()
+    )
+}
+
+fn get_rank_history_path() -> PathBuf {
+    get_charts_cache_dir().join("rank_history.json")
+}
+
+fn load_rank_history() -> RankHistoryStore {
+    let path = get_rank_history_path();
+    if let Ok(content) = fs::read_to_string(&path) {
+        if let Ok(store) = serde_json::from_str::<RankHistoryStore>(&content) {
+            return store;
+        }
+    }
+    RankHistoryStore::default()
+}
+
+fn save_rank_history(store: &RankHistoryStore) {
+    let path = get_rank_history_path();
+    if let Ok(json) = serde_json::to_string(store) {
+        let _ = fs::write(path, json);
+    }
+}
+
+fn record_rank_snapshot_from_details(details: &[ChartDetail]) {
+    if details.is_empty() {
+        return;
+    }
+    let _guard = RANK_HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let now = chrono::Utc::now().timestamp();
+    let mut store = load_rank_history();
+
+    if let Some(last) = store.snapshots.last() {
+        if now - last.ts < RANK_SNAPSHOT_MIN_INTERVAL_SECS {
+            return;
+        }
+    }
+
+    let mut charts_map: HashMap<String, HashMap<String, usize>> = HashMap::new();
+    for detail in details {
+        let mut ranks: HashMap<String, usize> = HashMap::new();
+        for (idx, tr) in detail.tracks.iter().enumerate() {
+            let key = track_norm_key(&tr.title, &tr.artist);
+            let rank = idx + 1;
+            ranks
+                .entry(key)
+                .and_modify(|existing| {
+                    if rank < *existing {
+                        *existing = rank;
+                    }
+                })
+                .or_insert(rank);
+        }
+        if !ranks.is_empty() {
+            charts_map.insert(detail.id.clone(), ranks);
+        }
+    }
+
+    if charts_map.is_empty() {
+        return;
+    }
+
+    store.snapshots.push(ChartRankSnapshot {
+        ts: now,
+        charts: charts_map,
+    });
+    if store.snapshots.len() > RANK_HISTORY_MAX_SNAPSHOTS {
+        let drain_count = store.snapshots.len() - RANK_HISTORY_MAX_SNAPSHOTS;
+        store.snapshots.drain(0..drain_count);
+    }
+    save_rank_history(&store);
+}
+
+/// Pure momentum computation across historical chart rank snapshots.
+/// Rewards:
+/// - New chart entries (especially top-30)
+/// - Steep upward rank jumps vs earlier snapshot in the 6-72h window
+/// - Cross-chart overlap (2+ or 3+ charts)
+/// - Presence in `viral-trends` (TikTok global + RU viral playlists)
+fn compute_momentum_from_snapshots(store: &RankHistoryStore, now_ts: i64) -> HashMap<String, f32> {
+    let mut scores: HashMap<String, f32> = HashMap::new();
+    let Some(latest) = store.snapshots.last() else {
+        return scores;
+    };
+
+    // Pick baseline snapshot: prefer one from 6..72h ago, otherwise oldest available before latest.
+    let baseline = store
+        .snapshots
+        .iter()
+        .rev()
+        .skip(1)
+        .find(|s| {
+            let age = now_ts - s.ts;
+            age >= 6 * 3600 && age <= RANK_LOOKBACK_WINDOW_SECS
+        })
+        .or_else(|| {
+            if store.snapshots.len() >= 2 {
+                store.snapshots.first()
+            } else {
+                None
+            }
+        });
+
+    let mut chart_presence: HashMap<String, usize> = HashMap::new();
+
+    for (chart_id, ranks) in &latest.charts {
+        let prev_ranks = baseline.and_then(|b| b.charts.get(chart_id));
+        for (key, &cur_rank) in ranks {
+            *chart_presence.entry(key.clone()).or_insert(0) += 1;
+            let entry = scores.entry(key.clone()).or_insert(0.0);
+
+            if chart_id == "viral-trends" {
+                *entry += if cur_rank <= 25 { 0.36 } else { 0.24 };
+            }
+
+            if let Some(prev_map) = prev_ranks {
+                match prev_map.get(key) {
+                    None => {
+                        // Brand-new entry into chart top-100.
+                        *entry += if cur_rank <= 30 {
+                            0.55
+                        } else if cur_rank <= 60 {
+                            0.42
+                        } else {
+                            0.30
+                        };
+                    }
+                    Some(&prev_rank) if prev_rank > cur_rank => {
+                        let jump = (prev_rank - cur_rank) as f32;
+                        *entry += (jump / 40.0).min(0.48);
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+    }
+
+    for (key, count) in chart_presence {
+        let entry = scores.entry(key).or_insert(0.0);
+        if count >= 3 {
+            *entry += 0.32;
+        } else if count == 2 {
+            *entry += 0.18;
+        }
+    }
+
+    for val in scores.values_mut() {
+        *val = val.clamp(0.0, 1.0);
+    }
+    scores.retain(|_, v| *v >= 0.10);
+    scores
+}
+
+/// Computes combined momentum map from chart velocity + internal Recro listening acceleration.
+pub async fn compute_combined_momentum_map(pool: &sqlx::SqlitePool) -> HashMap<String, f32> {
+    let mut scores = {
+        let _guard = RANK_HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let store = load_rank_history();
+        compute_momentum_from_snapshots(&store, chrono::Utc::now().timestamp())
+    };
+
+    // Internal Recro play acceleration: last 24h vs previous 6 days daily average.
+    let now = chrono::Utc::now().timestamp();
+    let day_ago = now - 86_400;
+    let week_ago = now - 7 * 86_400;
+    if let Ok(rows) = sqlx::query(
+        r#"
+        SELECT LOWER(TRIM(track_artist)) || '::' || LOWER(TRIM(track_title)) AS k,
+               SUM(CASE WHEN played_at >= ? THEN 1 ELSE 0 END) AS p24,
+               SUM(CASE WHEN played_at < ? THEN 1 ELSE 0 END) AS p_prev
+        FROM listening_history
+        WHERE played_at >= ?
+        GROUP BY k
+        HAVING p24 >= 2
+        LIMIT 200
+        "#,
+    )
+    .bind(day_ago)
+    .bind(day_ago)
+    .bind(week_ago)
+    .fetch_all(pool)
+    .await
+    {
+        for r in rows {
+            let key: String = sqlx::Row::try_get(&r, "k").unwrap_or_default();
+            let p24: i64 = sqlx::Row::try_get(&r, "p24").unwrap_or(0);
+            let p_prev: i64 = sqlx::Row::try_get(&r, "p_prev").unwrap_or(0);
+            if key.is_empty() || p24 < 2 {
+                continue;
+            }
+            let daily_prev = (p_prev as f32) / 6.0;
+            let accel = (p24 as f32) / (daily_prev.max(0.5));
+            if accel >= 1.5 {
+                let boost = ((accel - 1.0) * 0.12).clamp(0.12, 0.38);
+                let entry = scores.entry(key).or_insert(0.0);
+                *entry = (*entry + boost).clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    scores
+}
+
+/// Returns top breakout/momentum tracks from cached charts matching the requested language.
+pub async fn get_momentum_candidates(
+    pool: &sqlx::SqlitePool,
+    lang: &str,
+    limit: usize,
+) -> Vec<(SearchTrack, f32)> {
+    let momentum_map = compute_combined_momentum_map(pool).await;
+    if momentum_map.is_empty() {
+        return Vec::new();
+    }
+
+    let chart_ids = [
+        "viral-trends",
+        "ru-top",
+        "global-top",
+        "world-hits",
+        "global-editors",
+        "soundcloud-top",
+    ];
+    let mut best_by_key: HashMap<String, (SearchTrack, f32)> = HashMap::new();
+
+    {
+        let guard = CHARTS_CACHE.read().await;
+        for cid in chart_ids {
+            let detail_opt = guard
+                .get(cid)
+                .map(|(d, _)| d.clone())
+                .or_else(|| load_chart_from_disk(cid));
+            let Some(detail) = detail_opt else { continue };
+            for tr in detail.tracks {
+                let key = track_norm_key(&tr.title, &tr.artist);
+                let Some(&score) = momentum_map.get(&key) else {
+                    continue;
+                };
+                if score < 0.20 {
+                    continue;
+                }
+                let is_ru = tr.title.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c))
+                    || tr.artist.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+                if lang == "ru" && !is_ru {
+                    continue;
+                }
+                if lang == "en" && is_ru {
+                    continue;
+                }
+                best_by_key.entry(key).or_insert((tr, score));
+            }
+        }
+    }
+
+    let mut ranked: Vec<(SearchTrack, f32)> = best_by_key.into_values().collect();
+    ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    ranked.truncate(limit);
+    ranked
+}
+
 async fn fetch_apple_music_rss(country: &str, limit: usize, base_url: &str) -> Result<Vec<SearchTrack>, String> {
     let url = format!(
         "https://rss.applemarketingtools.com/api/v2/{}/music/most-played/{}/songs.json",
@@ -851,18 +1132,23 @@ pub fn spawn_charts_background_refresher() {
         loop {
             let base_url = get_base_url();
             let chart_ids = ["ru-top", "global-top", "world-hits", "global-editors", "viral-trends", "soundcloud-top"];
+            let mut refreshed_details = Vec::with_capacity(chart_ids.len());
 
             for cid in chart_ids {
                 if let Ok(tracks) = fetch_chart_tracks(cid, &base_url).await {
                     if !tracks.is_empty() {
                         let updated_detail = build_chart_detail(cid, tracks);
                         save_chart_to_disk(&updated_detail);
+                        refreshed_details.push(updated_detail.clone());
                         let mut guard = CHARTS_CACHE.write().await;
                         guard.insert(cid.to_string(), (updated_detail, Instant::now()));
                     }
                 }
                 tokio::time::sleep(Duration::from_millis(600)).await;
             }
+
+            // Record hourly snapshot for breakout / rising velocity scoring
+            record_rank_snapshot_from_details(&refreshed_details);
 
             // Also refresh popular albums
             let albums = fetch_popular_albums_online(&base_url).await;
@@ -905,5 +1191,46 @@ mod tests {
         assert_eq!(detail.title, "Топ-100: Россия и СНГ");
         assert_eq!(detail.cover_url, Some("https://example.com/cover.jpg".to_string()));
         assert_eq!(detail.tracks.len(), 1);
+    }
+
+    #[test]
+    fn test_momentum_detects_new_entry_and_rank_jump() {
+        let mut prev_ru = HashMap::new();
+        prev_ru.insert(track_norm_key("Steady Hit", "Artist A"), 10);
+        prev_ru.insert(track_norm_key("Climber", "Artist B"), 75);
+
+        let mut latest_ru = HashMap::new();
+        latest_ru.insert(track_norm_key("Steady Hit", "Artist A"), 10);
+        latest_ru.insert(track_norm_key("Climber", "Artist B"), 15);
+        latest_ru.insert(track_norm_key("Breakout", "Artist C"), 12);
+
+        let mut latest_viral = HashMap::new();
+        latest_viral.insert(track_norm_key("Breakout", "Artist C"), 5);
+
+        let now = 100_000;
+        let store = RankHistoryStore {
+            snapshots: vec![
+                ChartRankSnapshot {
+                    ts: now - 12 * 3600,
+                    charts: HashMap::from([("ru-top".to_string(), prev_ru)]),
+                },
+                ChartRankSnapshot {
+                    ts: now,
+                    charts: HashMap::from([
+                        ("ru-top".to_string(), latest_ru),
+                        ("viral-trends".to_string(), latest_viral),
+                    ]),
+                },
+            ],
+        };
+
+        let map = compute_momentum_from_snapshots(&store, now);
+        let steady = map.get(&track_norm_key("Steady Hit", "Artist A")).copied().unwrap_or(0.0);
+        let climber = map.get(&track_norm_key("Climber", "Artist B")).copied().unwrap_or(0.0);
+        let breakout = map.get(&track_norm_key("Breakout", "Artist C")).copied().unwrap_or(0.0);
+
+        assert_eq!(steady, 0.0);
+        assert!(climber >= 0.40, "expected strong jump boost, got {}", climber);
+        assert!(breakout >= 0.90, "expected breakout+viral+cross-chart boost, got {}", breakout);
     }
 }

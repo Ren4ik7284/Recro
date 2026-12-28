@@ -21,6 +21,7 @@ export interface Track {
   isOffline?: boolean;
   playlistOnly?: boolean;
   bpm?: number;
+  momentum?: number;
 }
 
 export interface Playlist {

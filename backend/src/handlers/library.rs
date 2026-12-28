@@ -320,7 +320,27 @@ pub async fn save_library(
         )
     })?;
 
-    let mix_settings_str = data.get("mix_config").map(|v| v.to_string());
+    let sanitized_mix_config = data.get("mix_config").and_then(|v| {
+        let mut obj = v.as_object()?.clone();
+        if let Some(tv) = obj.get("tasteVector").and_then(|x| x.as_object()) {
+            const TV_KEYS: [&str; 8] = [
+                "energy", "tempo", "acoustic", "hiphop", "rock", "electronic", "pop", "chill",
+            ];
+            let mut clean_tv = serde_json::Map::new();
+            for k in TV_KEYS {
+                if let Some(num) = tv.get(k).and_then(|n| n.as_f64()).filter(|n| n.is_finite()) {
+                    clean_tv.insert(k.to_string(), json!(num.clamp(0.0, 1.0)));
+                }
+            }
+            if clean_tv.len() == TV_KEYS.len() {
+                obj.insert("tasteVector".to_string(), Value::Object(clean_tv));
+            } else {
+                obj.remove("tasteVector");
+            }
+        }
+        Some(Value::Object(obj))
+    });
+    let mix_settings_str = sanitized_mix_config.map(|v| v.to_string());
     let disliked_str = data.get("disliked_ids").map(|v| v.to_string());
 
     sqlx::query(

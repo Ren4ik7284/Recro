@@ -477,5 +477,80 @@ describe('RecommendationService & Mix Anti-Repetition', () => {
       const nextCandidates = service.getStarterCandidates('all', 10);
       expect(nextCandidates.some((t) => t.id === chosen.id)).toBe(false);
     });
+
+    it('blends session vibe from completed/liked tracks into target vector', () => {
+      const before = service.getTargetVectorForMood('all');
+      const energeticPhonk: Track = {
+        id: 'sv-1',
+        title: 'Drift Phonk',
+        artist: 'Kordhell',
+        duration: 150,
+        audioUrl: 'u',
+        genre: 'Phonk',
+        format: 'mp3',
+        plays: 0,
+        isFavorite: false,
+        addedAt: '2026-01-01',
+      };
+      service.recordTrackCompletion(energeticPhonk);
+      service.recordTrackCompletion({ ...energeticPhonk, id: 'sv-2', title: 'Neon Drift' });
+      service.recordTrackLike({ ...energeticPhonk, id: 'sv-3', title: 'Night Bass' });
+
+      const after = service.getTargetVectorForMood('all');
+      expect(after.energy).toBeGreaterThan(before.energy);
+      expect(after.electronic).toBeGreaterThan(before.electronic);
+
+      service.clearSessionVibe();
+    });
+
+    it('applies skip penalty by progress ratio and temporary session artist cooldown', () => {
+      const track: Track = {
+        id: 'sk-1',
+        title: 'Loud Track',
+        artist: 'SkipArtist',
+        duration: 200,
+        audioUrl: 'u',
+        genre: 'Electronic',
+        format: 'mp3',
+        plays: 0,
+        isFavorite: false,
+        addedAt: '2026-01-01',
+      };
+      const target = service.getTargetVectorForMood('all');
+      const norm = service.computeVectorNorm(target);
+      const baseScore = service.scoreTrack({ ...track, id: 'sk-other' }, 'all', target, norm);
+
+      // Late skip (>=30%) must be neutral
+      const beforeLate = service.tasteVector().energy;
+      service.recordTrackSkip(track, 90, 0.45);
+      expect(service.tasteVector().energy).toBe(beforeLate);
+
+      // Quick skip (<15s) applies penalty & session artist cooldown
+      service.recordTrackSkip(track, 5, 0.025);
+      service.recordTrackSkip({ ...track, id: 'sk-2' }, 6, 0.03);
+      const cooledScore = service.scoreTrack({ ...track, id: 'sk-other' }, 'all', target, norm);
+      expect(baseScore - cooledScore).toBeGreaterThanOrEqual(80);
+    });
+
+    it('boosts matching tracks with momentum score', () => {
+      const baseTrack: Track = {
+        id: 'mm-1',
+        title: 'Normal Song',
+        artist: 'Artist M',
+        duration: 180,
+        audioUrl: 'u',
+        genre: 'Pop',
+        format: 'mp3',
+        plays: 0,
+        isFavorite: false,
+        addedAt: '2026-01-01',
+      };
+      const target = service.getTargetVectorForMood('all');
+      const norm = service.computeVectorNorm(target);
+      const normalScore = service.scoreTrack(baseTrack, 'all', target, norm);
+      const risingScore = service.scoreTrack({ ...baseTrack, id: 'mm-2', momentum: 0.9 }, 'all', target, norm);
+
+      expect(risingScore).toBeGreaterThan(normalScore + 15);
+    });
   });
 });

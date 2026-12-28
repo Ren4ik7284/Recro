@@ -83,6 +83,10 @@ export class RecommendationService {
   private onlineDiscoveryPool: Track[] = [];
   private artistSeedOffset = Math.floor(Math.random() * 50);
   private activeDiscoveryFetch: Promise<Track[]> | null = null;
+  private sessionVibeVectors: TasteVector[] = [];
+  private readonly sessionQuickSkippedArtists = new Map<string, number>();
+  private tasteSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly MAX_SESSION_VIBE_TRACKS = 5;
 
   clearDiscoveryBuffer(): void {
     this.onlineDiscoveryPool = [];
@@ -329,11 +333,37 @@ export class RecommendationService {
       });
     });
 
+    // Apply cloud-synced tasteVector whenever /api/sync updates mixConfig
+    effect(() => {
+      const cloudVec = this.libraryService.mixConfig()?.tasteVector;
+      untracked(() => {
+        if (cloudVec && typeof cloudVec === 'object') {
+          const merged: TasteVector = { ...DEFAULT_TASTE_VECTOR, ...cloudVec };
+          const cur = this.tasteVector();
+          const changed = (Object.keys(DEFAULT_TASTE_VECTOR) as (keyof TasteVector)[]).some(
+            (k) => Math.abs((merged[k] ?? 0) - (cur[k] ?? 0)) > 0.005
+          );
+          if (changed) {
+            this.tasteVector.set(merged);
+            if (typeof localStorage !== 'undefined') {
+              try {
+                localStorage.setItem(this.STORAGE_KEY_TASTE, JSON.stringify(merged));
+              } catch {}
+            }
+          }
+        }
+      });
+    });
+
     if (typeof window !== 'undefined') {
       window.addEventListener('recro:user-session-changed', () => {
         if (this.prewarmTimer) {
           clearTimeout(this.prewarmTimer);
           this.prewarmTimer = null;
+        }
+        if (this.tasteSyncTimer) {
+          clearTimeout(this.tasteSyncTimer);
+          this.tasteSyncTimer = null;
         }
         this.cachedArtistStatsCtx = null;
         this.vectorCache.clear();
@@ -343,7 +373,9 @@ export class RecommendationService {
         this.lastCalibratedLibraryKey = '';
         this.pendingTasteCalibration = false;
         this.hasSyncedHistory = false;
+        this.clearSessionVibe();
         this.resetMixSession();
+        this.tasteVector.set(this.loadSavedTasteVector());
         this.loadSavedRecentPlays();
         this.loadSavedRecentStarters();
       });
@@ -402,10 +434,65 @@ export class RecommendationService {
   }
 
   private saveTasteVector(vec: TasteVector) {
-    if (typeof localStorage === 'undefined') return;
-    try {
-      localStorage.setItem(this.STORAGE_KEY_TASTE, JSON.stringify(vec));
-    } catch {}
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(this.STORAGE_KEY_TASTE, JSON.stringify(vec));
+      } catch {}
+    }
+    if (this.tasteSyncTimer) clearTimeout(this.tasteSyncTimer);
+    this.tasteSyncTimer = setTimeout(() => {
+      this.tasteSyncTimer = null;
+      this.libraryService.setMixConfig({ tasteVector: vec });
+    }, 10_000);
+  }
+
+  private pushSessionVibe(vec: TasteVector, repeats = 1) {
+    for (let i = 0; i < repeats; i++) {
+      this.sessionVibeVectors.push({ ...vec });
+    }
+    if (this.sessionVibeVectors.length > this.MAX_SESSION_VIBE_TRACKS) {
+      this.sessionVibeVectors.splice(0, this.sessionVibeVectors.length - this.MAX_SESSION_VIBE_TRACKS);
+    }
+  }
+
+  private getSessionVector(): TasteVector | null {
+    const n = this.sessionVibeVectors.length;
+    if (n === 0) return null;
+    const sum: TasteVector = {
+      energy: 0,
+      tempo: 0,
+      acoustic: 0,
+      hiphop: 0,
+      rock: 0,
+      electronic: 0,
+      pop: 0,
+      chill: 0,
+    };
+    for (const v of this.sessionVibeVectors) {
+      sum.energy += v.energy;
+      sum.tempo += v.tempo;
+      sum.acoustic += v.acoustic;
+      sum.hiphop += v.hiphop;
+      sum.rock += v.rock;
+      sum.electronic += v.electronic;
+      sum.pop += v.pop;
+      sum.chill += v.chill;
+    }
+    return {
+      energy: sum.energy / n,
+      tempo: sum.tempo / n,
+      acoustic: sum.acoustic / n,
+      hiphop: sum.hiphop / n,
+      rock: sum.rock / n,
+      electronic: sum.electronic / n,
+      pop: sum.pop / n,
+      chill: sum.chill / n,
+    };
+  }
+
+  clearSessionVibe(): void {
+    this.sessionVibeVectors = [];
+    this.sessionQuickSkippedArtists.clear();
   }
 
   private loadSavedRecentPlays() {
@@ -992,34 +1079,38 @@ export class RecommendationService {
   }
 
   /**
-   * Record when user completes a track (>80% played). Soft positive drift.
+   * Record when user completes a track (>80% played). Strong positive drift + session vibe anchor.
    */
   recordTrackCompletion(track: Track) {
     if (track.isLiveStream) return;
     this.recordTrackStarted(track);
 
     const tVec = this.extractTrackVector(track);
+    this.pushSessionVibe(tVec, 1);
+
     const cur = this.tasteVector();
     const updated: TasteVector = {
-      energy: cur.energy * 0.9 + tVec.energy * 0.1,
-      tempo: cur.tempo * 0.9 + tVec.tempo * 0.1,
-      acoustic: cur.acoustic * 0.9 + tVec.acoustic * 0.1,
-      hiphop: cur.hiphop * 0.9 + tVec.hiphop * 0.1,
-      rock: cur.rock * 0.9 + tVec.rock * 0.1,
-      electronic: cur.electronic * 0.9 + tVec.electronic * 0.1,
-      pop: cur.pop * 0.9 + tVec.pop * 0.1,
-      chill: cur.chill * 0.9 + tVec.chill * 0.1,
+      energy: cur.energy * 0.86 + tVec.energy * 0.14,
+      tempo: cur.tempo * 0.86 + tVec.tempo * 0.14,
+      acoustic: cur.acoustic * 0.86 + tVec.acoustic * 0.14,
+      hiphop: cur.hiphop * 0.86 + tVec.hiphop * 0.14,
+      rock: cur.rock * 0.86 + tVec.rock * 0.14,
+      electronic: cur.electronic * 0.86 + tVec.electronic * 0.14,
+      pop: cur.pop * 0.86 + tVec.pop * 0.14,
+      chill: cur.chill * 0.86 + tVec.chill * 0.14,
     };
     this.tasteVector.set(updated);
     this.saveTasteVector(updated);
   }
 
   /**
-   * Record when user likes/favorites a track. Strong positive reinforcement.
+   * Record when user likes/favorites a track. Strong positive reinforcement + double session vibe anchor.
    */
   recordTrackLike(track: Track) {
     if (track.isLiveStream) return;
     const tVec = this.extractTrackVector(track);
+    this.pushSessionVibe(tVec, 2);
+
     const cur = this.tasteVector();
     const updated: TasteVector = {
       energy: cur.energy * 0.8 + tVec.energy * 0.2,
@@ -1036,36 +1127,57 @@ export class RecommendationService {
   }
 
   /**
-   * Record when user skips a track quickly (<15s).
+   * Record when user skips a track.
+   * - Quick skip (<15s or <12%): strong negative nudge + temporary session artist cooldown.
+   * - Early skip (<30%): mild negative nudge (0.5x).
+   * - Late skip (>=30%): neutral.
    */
-  recordTrackSkip(track: Track) {
+  recordTrackSkip(track: Track, elapsedSec?: number, progressRatio?: number) {
     if (track.isLiveStream) return;
     this.recordTrackStarted(track);
 
+    const isQuick =
+      elapsedSec === undefined && progressRatio === undefined
+        ? true
+        : (elapsedSec !== undefined && elapsedSec < 15) ||
+          (progressRatio !== undefined && progressRatio < 0.12);
+    const isEarly = !isQuick && progressRatio !== undefined && progressRatio < 0.30;
+    if (!isQuick && !isEarly) return;
+
+    const factor = isQuick ? 1.0 : 0.5;
+    if (isQuick) {
+      const art = normalizeArtist(track.artist);
+      if (art) {
+        this.sessionQuickSkippedArtists.set(art, (this.sessionQuickSkippedArtists.get(art) || 0) + 1);
+      }
+    }
+
     const tVec = this.extractTrackVector(track);
     const cur = this.tasteVector();
+    const step = 0.04 * factor;
+    const genreStep = 0.05 * factor;
 
     let newEnergy = cur.energy;
-    if (tVec.energy > 0.7) newEnergy = Math.max(0.1, cur.energy - 0.04);
-    else if (tVec.energy < 0.3) newEnergy = Math.min(0.9, cur.energy + 0.04);
+    if (tVec.energy > 0.7) newEnergy = Math.max(0.1, cur.energy - step);
+    else if (tVec.energy < 0.3) newEnergy = Math.min(0.9, cur.energy + step);
 
     let newTempo = cur.tempo;
-    if (tVec.tempo > 0.7) newTempo = Math.max(0.1, cur.tempo - 0.04);
-    else if (tVec.tempo < 0.3) newTempo = Math.min(0.9, cur.tempo + 0.04);
+    if (tVec.tempo > 0.7) newTempo = Math.max(0.1, cur.tempo - step);
+    else if (tVec.tempo < 0.3) newTempo = Math.min(0.9, cur.tempo + step);
 
     let newAcoustic = cur.acoustic;
-    if (tVec.acoustic > 0.7) newAcoustic = Math.max(0.1, cur.acoustic - 0.04);
-    else if (tVec.acoustic < 0.3) newAcoustic = Math.min(0.9, cur.acoustic + 0.04);
+    if (tVec.acoustic > 0.7) newAcoustic = Math.max(0.1, cur.acoustic - step);
+    else if (tVec.acoustic < 0.3) newAcoustic = Math.min(0.9, cur.acoustic + step);
 
     const updated: TasteVector = {
       energy: newEnergy,
       tempo: newTempo,
       acoustic: newAcoustic,
-      hiphop: Math.max(0.05, cur.hiphop - (tVec.hiphop > 0.4 ? tVec.hiphop * 0.05 : 0)),
-      rock: Math.max(0.05, cur.rock - (tVec.rock > 0.4 ? tVec.rock * 0.05 : 0)),
-      electronic: Math.max(0.05, cur.electronic - (tVec.electronic > 0.4 ? tVec.electronic * 0.05 : 0)),
-      pop: Math.max(0.05, cur.pop - (tVec.pop > 0.4 ? tVec.pop * 0.05 : 0)),
-      chill: Math.max(0.05, cur.chill - (tVec.chill > 0.4 ? tVec.chill * 0.05 : 0)),
+      hiphop: Math.max(0.05, cur.hiphop - (tVec.hiphop > 0.4 ? tVec.hiphop * genreStep : 0)),
+      rock: Math.max(0.05, cur.rock - (tVec.rock > 0.4 ? tVec.rock * genreStep : 0)),
+      electronic: Math.max(0.05, cur.electronic - (tVec.electronic > 0.4 ? tVec.electronic * genreStep : 0)),
+      pop: Math.max(0.05, cur.pop - (tVec.pop > 0.4 ? tVec.pop * genreStep : 0)),
+      chill: Math.max(0.05, cur.chill - (tVec.chill > 0.4 ? tVec.chill * genreStep : 0)),
     };
 
     this.tasteVector.set(updated);
@@ -1118,17 +1230,35 @@ export class RecommendationService {
 
   getTargetVectorForMood(mood: MixMood, currentTrack?: Track | null): TasteVector {
     const base = { ...this.tasteVector() };
+    const sessionVec = this.getSessionVector();
+
+    if (sessionVec) {
+      // Blend session vibe smoothly: 1 track -> 20%, 2 -> 32%, 3+ -> 45%.
+      const count = this.sessionVibeVectors.length;
+      const w = count >= 3 ? 0.45 : count === 2 ? 0.32 : 0.20;
+      const b = 1 - w;
+      base.energy = base.energy * b + sessionVec.energy * w;
+      base.tempo = base.tempo * b + sessionVec.tempo * w;
+      base.acoustic = base.acoustic * b + sessionVec.acoustic * w;
+      base.hiphop = base.hiphop * b + sessionVec.hiphop * w;
+      base.rock = base.rock * b + sessionVec.rock * w;
+      base.electronic = base.electronic * b + sessionVec.electronic * w;
+      base.pop = base.pop * b + sessionVec.pop * w;
+      base.chill = base.chill * b + sessionVec.chill * w;
+    }
 
     if (currentTrack && !currentTrack.isLiveStream) {
       const curVec = this.extractTrackVector(currentTrack);
-      base.energy = base.energy * 0.55 + curVec.energy * 0.45;
-      base.tempo = base.tempo * 0.55 + curVec.tempo * 0.45;
-      base.acoustic = base.acoustic * 0.55 + curVec.acoustic * 0.45;
-      base.hiphop = base.hiphop * 0.55 + curVec.hiphop * 0.45;
-      base.rock = base.rock * 0.55 + curVec.rock * 0.45;
-      base.electronic = base.electronic * 0.55 + curVec.electronic * 0.45;
-      base.pop = base.pop * 0.55 + curVec.pop * 0.45;
-      base.chill = base.chill * 0.55 + curVec.chill * 0.45;
+      const cw = sessionVec ? 0.30 : 0.45;
+      const cb = 1 - cw;
+      base.energy = base.energy * cb + curVec.energy * cw;
+      base.tempo = base.tempo * cb + curVec.tempo * cw;
+      base.acoustic = base.acoustic * cb + curVec.acoustic * cw;
+      base.hiphop = base.hiphop * cb + curVec.hiphop * cw;
+      base.rock = base.rock * cb + curVec.rock * cw;
+      base.electronic = base.electronic * cb + curVec.electronic * cw;
+      base.pop = base.pop * cb + curVec.pop * cw;
+      base.chill = base.chill * cb + curVec.chill * cw;
     }
 
     // Explicit mood parameters strictly dominate the final target vector:
@@ -1276,6 +1406,11 @@ export class RecommendationService {
 
     let score = similarity * 60; // 0..60 очков за соответствие вкусовому профилю
 
+    // Breakout / rising momentum bonus (only after passing taste >= 0.40 & language & dislike gates)
+    if (typeof track.momentum === 'number' && track.momentum > 0) {
+      score += Math.min(28, track.momentum * 28);
+    }
+
     // Explicit user affinity
     if (track.isFavorite) {
       score += 10;
@@ -1319,6 +1454,15 @@ export class RecommendationService {
     // Artist Diversity & Anti-clustering Penalty
     const primaryArt = normalizeArtist(track.artist);
     const curPrimaryArt = normalizeArtist(currentTrack?.artist);
+
+    if (primaryArt) {
+      const quickSkips = this.sessionQuickSkippedArtists.get(primaryArt) || 0;
+      if (quickSkips >= 2) {
+        score -= 120;
+      } else if (quickSkips === 1) {
+        score -= 40;
+      }
+    }
 
     if (primaryArt && curPrimaryArt && primaryArt === curPrimaryArt) {
       score -= 150;
