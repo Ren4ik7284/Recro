@@ -18,8 +18,8 @@ import {
 } from '../../services/import.service';
 import { I18nService } from '../../services/i18n.service';
 
-type ImportTab = 'files' | 'yandex' | 'link';
-type ImportStep = 'input' | 'preview' | 'done';
+type ImportSource = 'yandex' | 'spotify' | 'vk' | 'deezer' | 'files';
+type ImportStep = 'pick' | 'input' | 'preview' | 'done';
 
 @Component({
   selector: 'app-import-modal',
@@ -37,8 +37,8 @@ export class ImportModalComponent {
   readonly closeModal = output<void>();
   readonly notify = output<string>();
 
-  readonly activeTab = signal<ImportTab>('files');
-  readonly step = signal<ImportStep>('input');
+  readonly selectedSource = signal<ImportSource>('yandex');
+  readonly step = signal<ImportStep>('pick');
   readonly isBusy = signal<boolean>(false);
   readonly isDragging = signal<boolean>(false);
   readonly errorMsg = signal<string | null>(null);
@@ -52,7 +52,6 @@ export class ImportModalComponent {
 
   readonly linkUrl = signal<string>('');
   readonly plainText = signal<string>('');
-  readonly showVkGuide = signal<boolean>(false);
   readonly snippetCopied = signal<boolean>(false);
 
   readonly preview = signal<ImportPreview | null>(null);
@@ -83,10 +82,7 @@ export class ImportModalComponent {
     return list.slice(0, 6);
   });
 
-  readonly hasExtractedYandexToken = computed(() => {
-    const raw = this.yandexToken();
-    return /access_token=[^&\s#]+/i.test(raw);
-  });
+  readonly hasExtractedYandexToken = computed(() => /access_token=[^&\s#]+/i.test(this.yandexToken()));
 
   @HostListener('document:keydown.escape')
   onEscape() {
@@ -97,14 +93,22 @@ export class ImportModalComponent {
     this.yandexToken.set('');
     this.showYandexToken.set(false);
     this.errorMsg.set(null);
-    this.step.set('input');
+    this.step.set('pick');
     this.preview.set(null);
     this.result.set(null);
     this.closeModal.emit();
   }
 
-  setTab(tab: ImportTab) {
-    this.activeTab.set(tab);
+  chooseSource(source: ImportSource) {
+    this.selectedSource.set(source);
+    this.errorMsg.set(null);
+    this.linkUrl.set('');
+    this.plainText.set('');
+    this.step.set('input');
+  }
+
+  backToPick() {
+    this.step.set('pick');
     this.errorMsg.set(null);
   }
 
@@ -148,8 +152,8 @@ export class ImportModalComponent {
       if (parsed.stats.total_tracks === 0) {
         this.errorMsg.set(
           this.i18n.currentLang() === 'ru'
-            ? 'Не удалось найти треки в выбранных файлах. Поддерживаются CSV, JSON, M3U и TXT.'
-            : 'No tracks found in the selected files. Supported formats: CSV, JSON, M3U, TXT.'
+            ? 'Не удалось найти треки в файлах. Поддерживаются CSV, JSON, M3U и TXT.'
+            : 'No tracks found in files. Supported formats: CSV, JSON, M3U, TXT.'
         );
         return;
       }
@@ -220,8 +224,8 @@ export class ImportModalComponent {
       if (parsed.stats.total_tracks === 0) {
         this.errorMsg.set(
           this.i18n.currentLang() === 'ru'
-            ? 'Укажите треки в формате «Артист - Название», по одному на строку'
-            : 'Enter tracks as "Artist - Title", one per line'
+            ? 'Укажите треки в формате «Артист - Название» или вставьте список из браузера'
+            : 'Enter tracks as "Artist - Title" or paste a list from your browser'
         );
         return;
       }
@@ -231,8 +235,8 @@ export class ImportModalComponent {
 
     this.errorMsg.set(
       this.i18n.currentLang() === 'ru'
-        ? 'Вставьте ссылку на плейлист или список треков'
-        : 'Paste a playlist URL or a list of tracks'
+        ? 'Вставьте ссылку, загрузите файл или вставьте список треков'
+        : 'Paste a URL, drop a file, or paste a track list'
     );
   }
 
@@ -283,6 +287,17 @@ export class ImportModalComponent {
     const m = Math.floor(sec / 60);
     const s = Math.floor(sec % 60);
     return `${m}:${s.toString().padStart(2, '0')}`;
+  }
+
+  getSelectedSourceTitle(): string {
+    const ru = this.i18n.currentLang() === 'ru';
+    switch (this.selectedSource()) {
+      case 'yandex': return ru ? 'Яндекс.Музыка' : 'Yandex Music';
+      case 'spotify': return 'Spotify';
+      case 'vk': return ru ? 'VK Музыка' : 'VK Music';
+      case 'deezer': return 'Deezer';
+      case 'files': return ru ? 'Другой сервис / Файлы' : 'Other / Files';
+    }
   }
 
   getSourceLabel(source: string): string {

@@ -211,6 +211,21 @@ export class ImportService {
       }
     }
 
+    if (tracks.length === 0 && lines.length >= 3) {
+      const durRe = /^(\d{1,2}):(\d{2})$/;
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(durRe);
+        if (m && i >= 2) {
+          const duration = Number(m[1]) * 60 + Number(m[2]);
+          const artist = lines[i - 1].trim();
+          const title = lines[i - 2].trim();
+          if (title && artist && !durRe.test(title) && !durRe.test(artist)) {
+            tracks.push({ title, artist, duration });
+          }
+        }
+      }
+    }
+
     return this.buildPreview(
       'text',
       [],

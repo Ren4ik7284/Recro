@@ -138,4 +138,16 @@ describe('ImportService', () => {
     expect(service.extractYandexToken('  y0_RAWTOKEN1234567890  ')).toBe('y0_RAWTOKEN1234567890');
     expect(service.extractYandexToken('')).toBe('');
   });
+
+  it('parses multiline browser copy-paste tracks with durations', () => {
+    const raw = ['Minor', 'Miyagi & Andy Panda', '3:15', 'Terminal C', 'MACAN', '2:40'].join('\n');
+    const preview = service.parsePlainTextList(raw, 'Browser Dump');
+    expect(preview.stats.total_tracks).toBe(2);
+    expect(preview.playlists[0].tracks[0]).toEqual({
+      title: 'Minor',
+      artist: 'Miyagi & Andy Panda',
+      duration: 195,
+    });
+    expect(preview.playlists[0].tracks[1].duration).toBe(160);
+  });
 });
