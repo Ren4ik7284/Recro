@@ -4,9 +4,20 @@ import { AuthService } from './auth.service';
 import { LibraryService } from './library.service';
 
 export interface BgPreset {
-  id: 'off' | 'default' | 'grid' | 'waves' | 'rain' | 'custom';
+  id:
+    | 'off'
+    | 'default'
+    | 'torii-mist'
+    | 'japan-temple'
+    | 'misty-forest'
+    | 'kyoto-rain'
+    | 'foggy-lake'
+    | 'autumn-japan'
+    | 'bamboo-mist'
+    | 'custom';
   nameRu: string;
   nameEn: string;
+  imageUrl?: string;
   primaryColor?: string;
   secondaryColor?: string;
 }
@@ -23,11 +34,17 @@ export interface SavedMediaItem {
 export const BG_PRESETS: BgPreset[] = [
   { id: 'off', nameRu: 'Отключен', nameEn: 'Off' },
   { id: 'default', nameRu: 'Обложка трека', nameEn: 'Track Cover' },
-  { id: 'grid', nameRu: 'Сетка', nameEn: 'Grid', primaryColor: '#06b6d4', secondaryColor: '#0b1329' },
-  { id: 'waves', nameRu: 'Волны', nameEn: 'Waves', primaryColor: '#8b5cf6', secondaryColor: '#130924' },
-  { id: 'rain', nameRu: 'Дождь', nameEn: 'Rain', primaryColor: '#38bdf8', secondaryColor: '#0c192c' },
+  { id: 'torii-mist', nameRu: 'Тории в тумане', nameEn: 'Torii in Mist', imageUrl: '/wallpapers/torii-mist.webp', primaryColor: '#ef4444', secondaryColor: '#18181b' },
+  { id: 'japan-temple', nameRu: 'Храм в тумане', nameEn: 'Misty Temple', imageUrl: '/wallpapers/japan-temple.webp', primaryColor: '#d4a373', secondaryColor: '#1c1917' },
+  { id: 'misty-forest', nameRu: 'Хвойный лес', nameEn: 'Misty Forest', imageUrl: '/wallpapers/misty-forest.webp', primaryColor: '#10b981', secondaryColor: '#0f1714' },
+  { id: 'kyoto-rain', nameRu: 'Дождливый Киото', nameEn: 'Kyoto Rain', imageUrl: '/wallpapers/kyoto-rain.webp', primaryColor: '#f59e0b', secondaryColor: '#111318' },
+  { id: 'foggy-lake', nameRu: 'Озеро в тумане', nameEn: 'Foggy Lake', imageUrl: '/wallpapers/foggy-lake.webp', primaryColor: '#94a3b8', secondaryColor: '#0f172a' },
+  { id: 'autumn-japan', nameRu: 'Осенняя Япония', nameEn: 'Autumn Japan', imageUrl: '/wallpapers/autumn-japan.webp', primaryColor: '#f97316', secondaryColor: '#1c1411' },
+  { id: 'bamboo-mist', nameRu: 'Бамбуковый лес', nameEn: 'Bamboo Mist', imageUrl: '/wallpapers/bamboo-mist.webp', primaryColor: '#4ade80', secondaryColor: '#0e1712' },
   { id: 'custom', nameRu: 'Свой GIF / Видео', nameEn: 'Custom Media' },
 ];
+
+const VALID_PRESET_IDS = new Set<string>(BG_PRESETS.map((p) => p.id));
 
 const DB_NAME = 'recro_live_bg_db';
 const DB_VERSION = 1;
@@ -45,7 +62,17 @@ export class LiveBackgroundService implements OnDestroy {
 
   readonly presets = BG_PRESETS;
 
-  readonly activePreset = signal<string>(this.loadStorage('recro_bg_preset', 'default'));
+  readonly activePreset = signal<string>(
+    (() => {
+      const saved = this.loadStorage('recro_bg_preset', 'default');
+      return VALID_PRESET_IDS.has(saved) ? saved : 'default';
+    })()
+  );
+  readonly activePresetImageUrl = computed<string | null>(() => {
+    const id = this.activePreset();
+    const p = BG_PRESETS.find((item) => item.id === id);
+    return p?.imageUrl || null;
+  });
   readonly customMediaUrl = signal<string | null>(this.getInitialCustomMediaUrl());
   readonly customMediaType = signal<'image' | 'video'>((this.loadStorage('recro_bg_custom_type', 'image') as any) || 'image');
   readonly customMediaName = signal<string | null>(this.loadStorage('recro_bg_custom_name', ''));

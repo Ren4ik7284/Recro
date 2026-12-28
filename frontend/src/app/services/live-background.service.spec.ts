@@ -34,11 +34,13 @@ describe('LiveBackgroundService', () => {
   });
 
   it('should switch presets and adapt theme colors when syncThemeWithBg is true', () => {
-    service.setPreset('grid');
-    expect(service.activePreset()).toBe('grid');
+    service.setPreset('torii-mist');
+    expect(service.activePreset()).toBe('torii-mist');
 
-    const gridPreset = BG_PRESETS.find((p) => p.id === 'grid');
-    expect(themeService.currentTheme().color1).toBe(gridPreset?.primaryColor);
+    const toriiPreset = BG_PRESETS.find((p) => p.id === 'torii-mist');
+    expect(toriiPreset?.imageUrl).toBe('/wallpapers/torii-mist.webp');
+    expect(service.activePresetImageUrl()).toBe('/wallpapers/torii-mist.webp');
+    expect(themeService.currentTheme().color1).toBe(toriiPreset?.primaryColor);
   });
 
   it('should switch to off preset and disable global background', () => {
@@ -81,12 +83,12 @@ describe('LiveBackgroundService', () => {
   });
 
   it('should maintain authoritative local state during rapid background switching', () => {
-    service.setPreset('grid');
-    expect(service.activePreset()).toBe('grid');
+    service.setPreset('torii-mist');
+    expect(service.activePreset()).toBe('torii-mist');
     expect(service.hasCustomWallpaper()).toBe(false);
 
-    service.setPreset('waves');
-    expect(service.activePreset()).toBe('waves');
+    service.setPreset('kyoto-rain');
+    expect(service.activePreset()).toBe('kyoto-rain');
 
     service.selectSavedItem({
       id: 'test_1',

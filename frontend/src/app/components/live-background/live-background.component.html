@@ -1,4 +1,17 @@
 <div class="live-bg-container" [style.--bg-blur]="bgService.blurLevel() > 0 ? ('blur(' + bgService.blurLevel() + 'px)') : 'none'">
+  <!-- Built-in 4K wallpaper presets -->
+  @if (bgService.activePresetImageUrl(); as presetUrl) {
+    <img
+      #bgImg
+      [src]="presetUrl"
+      alt="Background"
+      class="live-bg-element img-element"
+      [class.loaded]="isImageLoaded()"
+      (load)="onImageLoaded()"
+      (error)="onMediaError()"
+    />
+  }
+
   <!-- Custom user uploaded GIF / Image / Video -->
   @if (bgService.activePreset() === 'custom' && bgService.customMediaUrl(); as url) {
     @if (bgService.customMediaType() === 'video') {
@@ -28,11 +41,6 @@
         (error)="onMediaError()"
       />
     }
-  }
-
-  <!-- Procedural canvas animations (Grid, Waves, Rain, Stars) -->
-  @if (bgService.activePreset() !== 'default' && bgService.activePreset() !== 'custom' && bgService.activePreset() !== 'off') {
-    <canvas #proceduralCanvas class="live-bg-element canvas-element loaded"></canvas>
   }
 
   <!-- Minimalist Dimmer & Vignette Overlay -->

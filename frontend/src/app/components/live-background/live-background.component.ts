@@ -110,7 +110,7 @@ export class LiveBackgroundComponent implements AfterViewInit, OnDestroy {
   constructor() {
     effect(() => {
       const preset = this.bgService.activePreset();
-      const url = this.bgService.customMediaUrl();
+      const url = this.bgService.activePresetImageUrl() || this.bgService.customMediaUrl();
 
       if (url !== this.lastTrackedUrl) {
         this.lastTrackedUrl = url;
