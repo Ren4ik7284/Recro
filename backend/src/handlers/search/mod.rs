@@ -65,6 +65,25 @@ pub async fn search_music(
         }
     }
 
+    // Deduplicate concurrent identical searches so 10+ users trigger only 1 upstream fan-out.
+    let _search_sf_guard = match state
+        .search_singleflight
+        .acquire_or_wait_timeout(query_key.clone(), Duration::from_secs(8))
+        .await
+    {
+        Some(guard) => Some(guard),
+        None => {
+            if let Ok(guard) = state.search_cache.lock() {
+                if let Some((cached_tracks, cached_at)) = guard.get(&query_key) {
+                    if cached_at.elapsed() < Duration::from_secs(7200) && !cached_tracks.is_empty() {
+                        return Ok(Json(cached_tracks.clone()));
+                    }
+                }
+            }
+            None
+        }
+    };
+
     let _permit = match tokio::time::timeout(
         Duration::from_millis(2000),
         state.heavy_process_semaphore.acquire(),
@@ -103,9 +122,35 @@ pub async fn search_music(
         return Ok(Json(tracks));
     }
 
+    let dz_open = state.upstream_breaker.is_open("deezer").await;
+    let sc_open = state.upstream_breaker.is_open("soundcloud").await;
     let (dz_res, sc_res) = tokio::join!(
-        execute_deezer_search(query, 12, &base_url),
-        state.soundcloud.search_tracks(query, 15, &base_url),
+        async {
+            if dz_open {
+                Vec::new()
+            } else {
+                let res = execute_deezer_search(query, 12, &base_url).await;
+                if res.is_empty() {
+                    state.upstream_breaker.record_failure("deezer").await;
+                } else {
+                    state.upstream_breaker.record_success("deezer").await;
+                }
+                res
+            }
+        },
+        async {
+            if sc_open {
+                Vec::new()
+            } else {
+                let res = state.soundcloud.search_tracks(query, 15, &base_url).await;
+                if res.is_empty() {
+                    state.upstream_breaker.record_failure("soundcloud").await;
+                } else {
+                    state.upstream_breaker.record_success("soundcloud").await;
+                }
+                res
+            }
+        },
     );
 
     let mut combined = Vec::new();

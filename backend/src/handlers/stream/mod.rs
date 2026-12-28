@@ -262,6 +262,39 @@ pub async fn stream_audio(
         }
     }
 
+    // Deduplicate concurrent upstream resolution for the same uncached track.
+    let _stream_sf_guard = if direct_url.is_empty() {
+        match state
+            .stream_singleflight
+            .acquire_or_wait_timeout(url_cache_key.clone(), Duration::from_secs(10))
+            .await
+        {
+            Some(guard) => Some(guard),
+            None => {
+                if params.ss.unwrap_or(0) == 0 && !is_live {
+                    if !is_lossless_requested {
+                        if let Some(resp) = serve_cached_audio_file(&aac_cache_file_path, "audio/mp4", quality_tier, &headers, is_prefetch, true).await {
+                            return Ok(resp);
+                        }
+                    }
+                    if let Some(resp) = serve_cached_audio_file(&cache_file_path, cache_mime, quality_tier, &headers, is_prefetch, false).await {
+                        return Ok(resp);
+                    }
+                }
+                if let Ok(guard) = state.stream_cache.lock() {
+                    if let Some((cached_url, cached_at)) = guard.get(&url_cache_key) {
+                        if cached_at.elapsed() < Duration::from_secs(600) {
+                            direct_url = cached_url.clone();
+                        }
+                    }
+                }
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let permit = Arc::new(if is_prefetch {
         match state.stream_semaphore.clone().try_acquire_owned() {
             Ok(p) => p,

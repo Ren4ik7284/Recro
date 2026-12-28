@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{watch, Mutex};
 
 /// Lightweight in-memory TTL cache to shield upstream music APIs from duplicate requests.
 #[derive(Clone)]
@@ -88,10 +88,12 @@ impl CircuitBreaker {
     }
 }
 
-/// Singleflight deduplicator: ensures only one upstream fetch runs per key concurrently.
+/// Race-free singleflight deduplicator using `tokio::sync::watch`.
+/// Ensures only one upstream fetch runs per key concurrently; followers wait
+/// without deadlocking even if the leader completes immediately.
 #[derive(Clone, Default)]
 pub struct Singleflight<K: Eq + Hash + Clone + Send + 'static> {
-    inflight: Arc<Mutex<HashMap<K, Arc<Notify>>>>,
+    inflight: Arc<Mutex<HashMap<K, watch::Receiver<bool>>>>,
 }
 
 impl<K: Eq + Hash + Clone + Send + 'static> Singleflight<K> {
@@ -102,44 +104,120 @@ impl<K: Eq + Hash + Clone + Send + 'static> Singleflight<K> {
     }
 
     /// Returns `Some(guard)` for the leader that must execute the work,
-    /// or `None` after waiting for the leader to finish.
-    pub async fn acquire_or_wait(&self, key: K) -> Option<SingleflightGuard<K>> {
-        let wait_notify = {
+    /// or `None` after waiting (up to `wait_timeout`) for the leader to finish.
+    pub async fn acquire_or_wait_timeout(
+        &self,
+        key: K,
+        wait_timeout: Duration,
+    ) -> Option<SingleflightGuard<K>> {
+        let maybe_rx = {
             let mut map = self.inflight.lock().await;
-            if let Some(notify) = map.get(&key) {
-                Some(notify.clone())
+            if let Some(rx) = map.get(&key) {
+                Some(rx.clone())
             } else {
-                let notify = Arc::new(Notify::new());
-                map.insert(key.clone(), notify.clone());
-                None
+                let (tx, rx) = watch::channel(false);
+                map.insert(key.clone(), rx);
+                return Some(SingleflightGuard {
+                    key,
+                    tx: Some(tx),
+                    inflight: self.inflight.clone(),
+                });
             }
         };
 
-        if let Some(notify) = wait_notify {
-            notify.notified().await;
-            None
-        } else {
-            Some(SingleflightGuard {
-                key,
-                inflight: self.inflight.clone(),
-            })
+        if let Some(mut rx) = maybe_rx {
+            let _ = tokio::time::timeout(wait_timeout, rx.wait_for(|done| *done)).await;
         }
+        None
     }
 }
 
 pub struct SingleflightGuard<K: Eq + Hash + Clone + Send + 'static> {
     key: K,
-    inflight: Arc<Mutex<HashMap<K, Arc<Notify>>>>,
+    tx: Option<watch::Sender<bool>>,
+    inflight: Arc<Mutex<HashMap<K, watch::Receiver<bool>>>>,
 }
 
 impl<K: Eq + Hash + Clone + Send + 'static> Drop for SingleflightGuard<K> {
     fn drop(&mut self) {
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.send(true);
+        }
         let key = self.key.clone();
-        let inflight = self.inflight.clone();
-        tokio::spawn(async move {
-            if let Some(notify) = inflight.lock().await.remove(&key) {
-                notify.notify_waiters();
+        let removed = if let Ok(mut map) = self.inflight.try_lock() {
+            map.remove(&key);
+            true
+        } else {
+            false
+        };
+        if !removed {
+            let inflight = self.inflight.clone();
+            tokio::spawn(async move {
+                inflight.lock().await.remove(&key);
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn test_ttl_cache_expiry_and_lookup() {
+        let cache = TtlCache::new(64);
+        cache.insert("k1".to_string(), 42u32, Duration::from_millis(80)).await;
+        assert_eq!(cache.get("k1").await, Some(42));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(cache.get("k1").await, None);
+    }
+
+    #[tokio::test]
+    async fn test_circuit_breaker_opens_and_recovers() {
+        let cb = CircuitBreaker::new(2, Duration::from_millis(80));
+        assert!(!cb.is_open("deezer").await);
+        cb.record_failure("deezer").await;
+        assert!(!cb.is_open("deezer").await);
+        cb.record_failure("deezer").await;
+        assert!(cb.is_open("deezer").await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!cb.is_open("deezer").await);
+        cb.record_failure("deezer").await;
+        cb.record_success("deezer").await;
+        assert!(!cb.is_open("deezer").await);
+    }
+
+    #[tokio::test]
+    async fn test_singleflight_deduplicates_concurrent_callers() {
+        let sf = Singleflight::<String>::new();
+        let leader_runs = Arc::new(AtomicUsize::new(0));
+        let mut handles = Vec::new();
+
+        for _ in 0..10 {
+            let sf_c = sf.clone();
+            let runs_c = leader_runs.clone();
+            handles.push(tokio::spawn(async move {
+                if let Some(_guard) = sf_c
+                    .acquire_or_wait_timeout("same-track".to_string(), Duration::from_secs(2))
+                    .await
+                {
+                    runs_c.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    true
+                } else {
+                    false
+                }
+            }));
+        }
+
+        let mut leaders = 0;
+        for h in handles {
+            if h.await.unwrap() {
+                leaders += 1;
             }
-        });
+        }
+        assert_eq!(leaders, 1);
+        assert_eq!(leader_runs.load(Ordering::SeqCst), 1);
     }
 }

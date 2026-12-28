@@ -60,6 +60,9 @@ pub struct AppState {
     pub soundcloud: Arc<SoundCloudClient>,
     pub sync_channel: SyncChannel,
     pub http_client: reqwest::Client,
+    pub search_singleflight: resilience::Singleflight<String>,
+    pub stream_singleflight: resilience::Singleflight<String>,
+    pub upstream_breaker: resilience::CircuitBreaker,
 }
 
 #[tokio::main]
@@ -121,6 +124,9 @@ async fn main() {
         soundcloud,
         sync_channel,
         http_client,
+        search_singleflight: resilience::Singleflight::new(),
+        stream_singleflight: resilience::Singleflight::new(),
+        upstream_breaker: resilience::CircuitBreaker::new(4, std::time::Duration::from_secs(45)),
     };
 
     {

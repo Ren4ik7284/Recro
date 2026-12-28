@@ -100,6 +100,9 @@
             soundcloud: crate::soundcloud::SoundCloudClient::new(),
             sync_channel,
             http_client: reqwest::Client::new(),
+            search_singleflight: crate::resilience::Singleflight::new(),
+            stream_singleflight: crate::resilience::Singleflight::new(),
+            upstream_breaker: crate::resilience::CircuitBreaker::new(4, std::time::Duration::from_secs(45)),
         }
     }
 
