@@ -2,305 +2,312 @@
 
 # 🎵 Recro
 
-### Minimalist Modern Web Audio Player, Smart Wave & Daily Spotify Charts
+### Минималистичный веб-плеер, «Моя Волна», чарты и десктопный/TUI-клиенты
 
-[![Live Demo](https://img.shields.io/badge/⚡_СЛУШАТЬ_ОНЛАЙН-recro--player.vercel.app-007AFF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://recro-player.vercel.app)
-[![Download APK](https://img.shields.io/badge/📱_СКАЧАТЬ_APK-Android_(Прямая_загрузка)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://recro-player.vercel.app/recro.apk)
-[![Download IPA](https://img.shields.io/badge/🍏_СКАЧАТЬ_IPA-iOS_(PWA_/_Сертификат)-white?style=for-the-badge&logo=apple&logoColor=black)](https://recro-player.vercel.app/recro.ipa)
+[![Live Demo](https://img.shields.io/badge/⚡_ОТКРЫТЬ_RECRO-recro--player.ru-007AFF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://recro-player.ru)
+[![Vercel Mirror](https://img.shields.io/badge/☁️_ЗЕРКАЛО-recro--player.vercel.app-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://recro-player.vercel.app)
+[![Download APK](https://img.shields.io/badge/📱_ANDROID_APK-Скачать-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://recro-player.vercel.app/recro.apk)
+[![Download IPA](https://img.shields.io/badge/🍏_iOS_IPA-Sideload_/_PWA-white?style=for-the-badge&logo=apple&logoColor=black)](https://recro-player.vercel.app/recro.ipa)
 
 [![Angular](https://img.shields.io/badge/Angular-21-dd0031.svg?style=flat-square&logo=angular&logoColor=white)](https://angular.dev)
-[![Rust](https://img.shields.io/badge/Rust-Axum-dea584.svg?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/Rust-Axum_0.8-dea584.svg?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![Turso](https://img.shields.io/badge/Turso-SQLite_Edge-00E699.svg?style=flat-square&logo=sqlite&logoColor=black)](https://turso.tech)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-Audio_Engine-007808.svg?style=flat-square&logo=ffmpeg&logoColor=white)](https://ffmpeg.org)
-[![PWA](https://img.shields.io/badge/PWA-v48_Ready-5A0FC8.svg?style=flat-square&logo=pwa&logoColor=white)](https://web.dev/progressive-web-apps/)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+[![PWA](https://img.shields.io/badge/PWA-v103_Ready-5A0FC8.svg?style=flat-square&logo=pwa&logoColor=white)](https://web.dev/progressive-web-apps/)
+[![Argon2id](https://img.shields.io/badge/Auth-Argon2id_%2B_Resend-18181b.svg?style=flat-square)](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
 
-**Recro** — ультрабыстрый, бескомпромиссный музыкальный веб-плеер нового поколения без рекламы и платных подписок. Объединяет стриминг студийного качества из глобальных каталогов (Deezer, SoundCloud, YouTube, Радио), продвинутый алгоритм персональных рекомендаций **«Моя Волна 2.0»** с поиском фитов и подбором по акустическому стилю, живое караоке с эталонной 1:1 синхронизацией текстов, умный таймер под задачи и **ежедневно обновляемый мировой чарт Spotify Top-50**.
+**Recro** — быстрый музыкальный плеер без рекламы и подписок. Объединяет стриминг из глобальных каталогов и радиостанций, бесконечный поток **«Моя Волна»** с интерактивной 3D-сферой, подборки и чарты **Россия/СНГ + Мировой топ**, синхронизированные караоке-тексты, **анимированные фоны**, **умный таймер** и мгновенную облачную синхронизацию между устройствами.
 
 </div>
 
 ---
 
-> ### ⚡ **ОНЛАЙН ДОСТУП И СКАЧИВАНИЕ (РАБОТАЕТ ПРЯМО СЕЙЧАС):**
+> ### ⚡ **Онлайн-доступ и приложения**
 >
-> 🌐 **Веб-плеер:**  
-> 👉 **[https://recro-player.vercel.app](https://recro-player.vercel.app)** 👈  
->
-> 📱 **Скачать приложение на Android (APK):**  
-> 👉 **[https://recro-player.vercel.app/recro.apk](https://recro-player.vercel.app/recro.apk)** 👈  
-> *(Если открываете из Telegram/VK — нажмите ⋮ вверху → «Открыть в браузере», чтобы встроенный вебвью не блокировал скачивание файла)*  
->
-> 🍏 **Установка на iPhone / iPad (iOS):**  
-> 👉 Откройте **[https://recro-player.vercel.app](https://recro-player.vercel.app)** в **Safari** → нажмите **«Поделиться»** (⎋) → **«На экран "Домой"»** 👈  
-> *(Также доступен .ipa для sideload через AltStore/Scarlet: [https://recro-player.vercel.app/recro.ipa](https://recro-player.vercel.app/recro.ipa))*  
->
-> *(Плеер полностью бесплатен, без рекламы, оптимизирован под все модели iPhone со всеми вырезами и Dynamic Island, а также Android, планшеты и ПК!)*
+> 🌐 **Основной сайт:** **[https://recro-player.ru](https://recro-player.ru)** *(зеркало: [recro-player.vercel.app](https://recro-player.vercel.app))*  
+> 📱 **Android (APK):** **[https://recro-player.vercel.app/recro.apk](https://recro-player.vercel.app/recro.apk)**  
+> *(Если открываете из Telegram/VK — нажмите `⋮` → «Открыть в браузере», чтобы встроенный браузер не блокировал загрузку)*  
+> 🍏 **iPhone / iPad (PWA без сертификата):** откройте **[recro-player.ru](https://recro-player.ru)** в **Safari** → **«Поделиться»** → **«На экран "Домой"»**  
+> 🍏 **iPhone / iPad (IPA для sideload):** **[https://recro-player.vercel.app/recro.ipa](https://recro-player.vercel.app/recro.ipa)** *(ESign, SideStore, AltStore, Scarlet, TrollStore)*  
+> 🐧 **Linux (Desktop):** Electron-клиент (`AppImage` / `DEB`) с MPRIS D-Bus и треем — сборка через `scripts/build-linux.sh`  
+> 💻 **Терминал (TUI):** лёгкий клиент на Rust (`recro-tui/` на базе `ratatui`)
 
 ---
 
-## 📸 Галерея интерфейса
+## 📸 Скриншоты
 
-### 🌟 Профиль пользователя и Ежедневный Топ-50 Spotify
+### Главная и «Моя Волна» с 3D-сферой (Desktop & Mobile)
 <p align="center">
-  <img src="docs/screenshots/profile_top_artists.png" alt="Recro Profile & Daily Top 50 Spotify Artists" width="100%" style="border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);"/>
+  <img src="docs/screenshots/desktop_preview.png" alt="Recro Desktop — Моя Волна и 3D-сфера" width="74%" valign="top"/>
+  <img src="docs/screenshots/mobile_preview.png" alt="Recro Mobile — Моя Волна" width="24%" valign="top"/>
 </p>
 
-### 🎤 Синхронизированные тексты песен & ⏱️ Музыкальный таймер под задачи
+### Чарты и тренды (Россия/СНГ и Мировой топ)
 <p align="center">
-  <img src="docs/screenshots/lyrics_karaoke.png" alt="Recro Synchronized Karaoke & Lyrics" width="63%" style="border-radius: 10px; margin-right: 1%; vertical-align: top;"/>
-  <img src="docs/screenshots/music_timer.png" alt="Recro Smart Music Timer" width="34%" style="border-radius: 10px; vertical-align: top;"/>
+  <img src="docs/screenshots/home_charts_desktop.png" alt="Recro — Чарты и тренды" width="100%"/>
+</p>
+
+### Фон и оформление & Музыкальный таймер *(Desktop)*
+<p align="center">
+  <img src="docs/screenshots/live_bg_settings.png" alt="Recro — Фон и оформление (живые обои и свой GIF/Видео)" width="49%"/>
+  <img src="docs/screenshots/music_timer.png" alt="Recro — Музыкальный таймер" width="49%"/>
 </p>
 
 <details>
-<summary><b>📱 Посмотреть десктопный и мобильный плеер</b></summary>
+<summary><b>🎤 Посмотреть караоке-тексты и профиль с Топ-50 исполнителей</b></summary>
 <br>
 
-| Десктопный плеер | Мобильная адаптация |
+| Караоке / синхронизированные тексты | Профиль и ежедневный Топ исполнителей |
 | :---: | :---: |
-| <img src="docs/screenshots/desktop_preview.png" alt="Desktop Preview" width="550"/> | <img src="docs/screenshots/mobile_preview.png" alt="Mobile Preview" width="220"/> |
+| <img src="docs/screenshots/lyrics_karaoke.png" alt="Синхронизированные тексты песен" width="480"/> | <img src="docs/screenshots/profile_top_artists.png" alt="Профиль и Топ-50 исполнителей" width="480"/> |
 
 </details>
 
 ---
 
-## ✨ Ключевые возможности
+## ✨ Что умеет Recro
 
-### 🌊 1. Алгоритм «Моя Волна 2.0» (Smart Wave & Feat Discovery)
-* **Поиск совместных треков (фитов):** Детектор коллабораций распознает связки артистов во всех форматах (`feat`, `ft`, `фит`, `при уч.`, `х`, `&`). Слушая любимого исполнителя, волна находит его совместные работы с другими артистами и расширяет подборку музыкой из их творческого круга.
-* **Подбор по стилю, а не по ярлыку жанра:** Музыка сопоставляется по 8-мерному акустическому вектору (`energy`, `tempo`, `chill`, `acoustic`, `hiphop`, `electronic`, `rock`, `pop`), сравнивая звучание напрямую с текущим треком (`directSeedSim`), исключая ошибки неверных тегов стримингов.
-* **Мгновенный старт 0ms:** Волна начинает играть в первую же миллисекунду после клика благодаря предварительно прогретому пулу треков.
-* **Анти-повторы и защита от спама артистов:** Строгий кулдаун исключает повтор одного и того же артиста в очереди и ограничивает присутствие любого исполнителя в пуле волны максимум двумя треками.
-* **100% языковая изоляция:** Строгое разделение отечественного и зарубежного потоков с возможностью переключения режима в один тап.
-* **Режимы настроения:** Сбалансированный, Энергичный, Чилл, Только любимое.
+### 🌊 «Моя Волна» и 3D-сфера
+- **Интерактивная 3D-сфера** (`app-wave-sphere`), реагирующая на воспроизведение и переключения треков.
+- **Поиск фитов и похожих артистов:** распознаёт коллаборации (`feat`, `ft`, `фит`, `при уч.`, `x`, `&`) и расширяет поток близкими исполнителями.
+- **Подбор по акустическому стилю**, а не только по жанровому ярлыку: режимы настроения, языковой фильтр (RU / зарубежное / любой), защита от спама одним артистом и повторов.
+- **Мгновенный старт и предзагрузка:** предзагрузка следующих **2 треков** и zero-transcode AAC stream copy для быстрого переключения без лагов.
 
-### 🎤 2. Синхронизированные тексты песен (Karaoke & Live Lyrics)
-* **Чистая 1:1 студийная синхронизация:** Устранено искусственное смещение таймингов — текст синхронизируется точно в такт вокалу исполнителя.
-* **Многоуровневый агрегатор:** Поиск по базам LRCLIB, NetEase Cloud Music и Kugou с авто-фоллбэком.
-* **Тонкая калибровка задержки:** Кнопки сдвига тайминга (`-5s`, `-1s`, `-0.2s`, `В такт`, `+0.2s`, `+1s`, `+5s`).
-* **BPM-детектор:** Определение и вывод точного темпа композиции (ударов в минуту).
+### 📊 Чарты, новинки и онлайн-радио
+- Витрина **«Чарты и тренды»**: *Топ: Россия и СНГ*, *Мировой топ*, *Глобальный чарт*, *Выбор редакции*, *Вирусные хиты*, *Фонк и ремиксы*.
+- **Ежедневный Топ-50 артистов Spotify** с числом слушателей, суточной динамикой и кэшированием на стороне Rust-бэкенда.
+- Отдельная вкладка **Радио** с прямыми HTTPS-потоками и возможностью добавлять свои станции.
 
-### 📊 3. Ежедневный Топ-50 Spotify (Daily Global Top Artists)
-* **Мировые данные Spotify:** Интеграция с трекером *Kworb Spotify Charts* с суточным обновлением позиций.
-* **Слушатели и динамика:** Количество ежемесячных слушателей (`129.8M слуш.`) и суточный прирост/падение (`▲ +41.5K` / `▼ -14.8K`).
-* **Официальные HD-обложки:** Студийные фото 640×640 напрямую из CDN Spotify.
-* **Мгновенная отдача:** Кэширование на стороне Rust-бэкенда — чарт отдается клиенту за **0.4 миллисекунды**.
+### 🎨 Фон и оформление *(Desktop)*
+- Встроенные живые стили: **Обложка трека**, **Сетка**, **Волны**, **Дождь**.
+- Загрузка **своего GIF или видео** в качестве фона (`/api/background/upload`).
+- **Матовое стекло**, **адаптация акцентных цветов под фон/кадр**, настройка затемнения и размытия.
 
-### ⏱️ 4. Умный музыкальный таймер (Smart Task Timer)
-* **Точный хронометраж:** Вы задаете время (15, 25, 30, 45, 60, 90, 120 минут), а алгоритм собирает сет треков с точностью до секунд.
-* **Пресеты:**
-  * 🧠 **Фокус и учеба** — Lo-Fi, неоклассика, инструментал.
-  * ⚡ **Спорт и энергия** — фонк, рок, EDM, динамичный бит.
-  * 🌙 **Сон и релакс** — эмбиент, акустика, звуки природы.
-  * ❤️ **Только любимое** — персональный сет из «Избранного».
-  * 🎲 **Вся моя музыка** — случайный сет из библиотеки.
-* **Fade-Out:** Плавное затухание звука в конце таймера без резкого обрыва.
+### ⏱️ Музыкальный таймер *(Desktop)*
+- Длительность **15 / 25 / 30 / 45 / 60 / 90 мин** (слайдером до **120 мин**) с расчётом времени окончания.
+- Режимы: **Фокус и учеба**, **Спорт и энергия**, **Сон и релакс**, **Только любимое**, **Вся моя музыка**.
+- Автоподбор точного сета треков, кнопка перемешивания и плавное затухание (Fade-Out) в конце.
 
-### 🎧 5. Аудиофильский движок и дизайн
-* **Crossfade:** Бесшовное сведение треков без пауз и щелчков.
-* **Нормализация громкости (EBU R128):** Автоматическое выравнивание уровней громкости.
-* **Спектральный анализатор (Visualizer):** Живая визуализация частот в реальном времени.
-* **Ambient Glow:** Динамическая подсветка интерфейса под палитру обложки трека.
+### 🎤 Караоке-тексты и звук
+- **1:1 синхронизированные тексты** (LRCLIB, NetEase, Kugou с авто-фоллбэком).
+- Калибровка сдвига (`-5s`, `-1s`, `-0.2s`, `В такт`, `+0.2s`, `+1s`, `+5s`) и отображение BPM.
+- **Crossfade**, **нормализация громкости (EBU R128)**, спектральный визуализатор, Ambient Glow, поддержка локальных файлов (MP3, FLAC, WAV, M4A, OGG).
 
-### 🔍 6. Мультиплатформенный поиск и оффлайн
-* **Глобальный поиск:** Поиск по каталогам Deezer, SoundCloud, YouTube и онлайн-радиостанциям.
-* **Локальные файлы:** Воспроизведение MP3, FLAC, WAV, M4A, OGG через Drag & Drop.
-* **Оффлайн-режим:** Кэширование треков в IndexedDB браузера в один клик.
-* **PWA Service Worker (v48):** Моментальная загрузка из кэша (Stale-While-Revalidate), поддержка фонового воспроизведения и управления с экрана блокировки.
+### 🔐 Аккаунт, облачная синхронизация и безопасность
+- **Обязательное подтверждение email 6-значным кодом** при регистрации/входе (Resend).
+- **Сброс пароля по 6-значному коду на почту:** кнопка «Забыли пароль?» → код из письма → ввод нового пароля **два раза** для подтверждения → одноразовое удаление кода и **сброс всех старых сессий** (TTL 10 мин, cooldown 60 с, до 5 попыток).
+- **Вход и регистрация через Google OAuth 2.0** с разделением режимов.
+- Пароли хранятся только в виде **Argon2id** (с автоматической миграцией старых bcrypt-хэшей).
+- Сессионные cookie **`HttpOnly; Secure; SameSite=Lax`**, отзываемые серверные сессии, rate-limiting по IP и email, CSP/HSTS, корректный учёт реального IP за прокси (`TRUST_PROXY=true`) и структурированные логи `[SECURITY]` без секретов и кодов.
+- **Мгновенная синхронизация медиатеки** через SSE (`/api/sync/events`), **история прослушиваний**, **Recro Wrapped** и **оффлайн-кэш в IndexedDB** (Service Worker `v103`).
+- Мгновенное переключение языка **RU / EN**.
 
 ---
 
-## 🏛️ Архитектура системы
+## 🏛️ Архитектура
 
 ```mermaid
 flowchart TD
-    subgraph Client["Клиент (Angular 21 PWA / Android APK / iOS IPA)"]
-        UI["UI: Плеер, Профиль, Караоке, Таймер"]
-        AudioEng["AudioEngine: Crossfade, Normalizer, Analyzer"]
-        OfflineStore[("IndexedDB: Offline Cache")]
-        SW["Service Worker v48 (Stale-While-Revalidate)"]
-        UI <--> AudioEng
-        AudioEng <--> OfflineStore
-        UI <--> SW
+    subgraph Clients["Клиенты"]
+        Web["Web / PWA v103 (Angular 21)"]
+        Mobile["Android APK / iOS IPA"]
+        Desktop["Linux Desktop (Electron 33 + MPRIS)"]
+        TUI["recro-tui (Rust ratatui)"]
     end
 
-    subgraph CDN["Edge & CDN Layer"]
-        WebDomain["Main Domain (recro-player.ru)"]
-        VercelCDN["Vercel Anycast Edge (recro-player.vercel.app)"]
-        CaddyGate["Caddy 2 Reverse Proxy (VPS Moscow / Frankfurt)"]
+    subgraph Edge["Edge / Proxy"]
+        Vercel["Vercel Edge (recro-player.ru / .vercel.app)"]
+        Caddy["Caddy 2 (TLS, Security Headers, Reverse Proxy)"]
     end
 
-    subgraph Backend["Rust Axum High-Performance Cluster"]
-        Router["Axum HTTP API Engine"]
-        SpotifyWorker["Spotify Charts Cron Worker (6h)"]
-        StreamEng["FFmpeg Transcoder & Stream Cache"]
-        SearchEng["Smart Search & Feat Aggregator"]
-        DiscCache[("Disk Cache: spotify_top_artists.json")]
-        LocalDB[("SQLite Local / WAL")]
-
-        Router --> StreamEng
-        Router --> SearchEng
-        Router --> SpotifyWorker
-        SpotifyWorker --> DiscCache
-        Router --> LocalDB
+    subgraph Backend["Rust Axum 0.8 Backend"]
+        API["REST API + SSE (/api/sync/events)"]
+        Auth["Auth: Argon2id, Resend Codes, Google OAuth"]
+        Stream["FFmpeg / zero-transcode AAC & Stream Cache"]
+        Charts["Charts & Spotify Top-50 Worker"]
+        SQLite[("SQLite (WAL)")]
     end
 
-    subgraph Cloud["Внешние сервисы и облачные базы"]
-        Kworb["Kworb / Spotify Charts Data"]
-        SpotifyCDN["Spotify Official Image CDN"]
-        TursoCloud[("Turso Cloud Database (Edge Sync)")]
-        Sources["Deezer / SoundCloud / YouTube / LRCLIB"]
+    subgraph External["Внешние сервисы"]
+        Turso[("Turso Cloud Replication")]
+        Resend["Resend Email API"]
+        Sources["Deezer / SoundCloud / YouTube / LRCLIB / Kworb"]
     end
 
-    Client <--> VercelCDN
-    Client <--> CaddyGate
-    VercelCDN <--> Router
-    CaddyGate <--> Router
-    SpotifyWorker --> Kworb
-    SpotifyWorker --> SpotifyCDN
-    Router <--> TursoCloud
-    StreamEng <--> Sources
-    SearchEng <--> Sources
+    Clients --> Vercel --> Caddy --> API
+    API --> Auth --> Resend
+    API --> Stream --> Sources
+    API --> Charts --> Sources
+    API --> SQLite --> Turso
 ```
 
 ---
 
 ## 💻 Технологический стек
 
-| Область | Технологии |
+| Часть | Стек |
 | :--- | :--- |
-| **Frontend** | Angular 21, TypeScript 5.9, SCSS, Angular Signals, RxJS, PWA Service Workers v48 |
-| **Backend** | Rust 1.80+ (2021 Edition), Axum 0.8, Tokio Async Runtime, SQLx, Reqwest, Bcrypt, JWT |
-| **Базы данных** | SQLite (WAL mode) + Turso Cloud (Edge Replication & Cloud Backup) |
-| **Медиа-движок** | FFmpeg, yt-dlp, Web Audio API, Canvas 2D (Visualizer) |
-| **Инфраструктура** | Docker Multi-stage, Caddy 2, Vercel Edge CDN, Nix Flakes |
+| **Frontend** | Angular 21 (Signals, OnPush), TypeScript 5.9, SCSS, Vitest, PWA SW `v103` |
+| **Backend** | Rust 2021, Axum 0.8, Tokio, SQLx, Reqwest (`rustls`), Argon2id, HMAC-SHA256, JWT |
+| **База данных** | SQLite (WAL) + Turso Cloud (Edge-репликация) |
+| **Медиа** | FFmpeg, yt-dlp, Web Audio API, Canvas 2D |
+| **Desktop & TUI** | Electron 33 (`AppImage` / `DEB`, MPRIS D-Bus) · Rust `ratatui` + `crossterm` |
+| **Инфраструктура** | Docker Compose, Caddy 2, Cloudflare Tunnel, Vercel Edge |
 
 ---
 
 ## 🚀 Быстрый запуск
 
-### Вариант 1. Через Docker Compose (Рекомендуется)
+### Требования
+- **Docker** + **Docker Compose** *(для запуска контейнерами)*, либо для локальной разработки:
+  - **Node.js** ≥ 20 и **npm**
+  - **Rust** ≥ 1.80 и **Cargo**
+  - **FFmpeg** и **yt-dlp** в `PATH`
 
+### Вариант 1. Docker Compose
 ```bash
-# 1. Клонируйте репозиторий
 git clone https://github.com/Ren4ik7284/Recro.git
 cd Recro
 
-# 2. Запустите контейнеры
+cp .env.example .env
+# Укажите минимум JWT_SECRET (например: openssl rand -hex 32)
+
 docker compose up --build -d
 ```
-
-* **Веб-интерфейс:** `http://localhost:10000` (или порт из `.env`)
-* **Бэкенд API:** `http://localhost:8085`
-
----
+- Фронтенд: `http://127.0.0.1:4200`
+- Бэкенд API: `http://127.0.0.1:8085`
 
 ### Вариант 2. Локальная разработка
 
-#### Требования:
-* **Node.js** $\ge 20$ и **npm**
-* **Rust** $\ge 1.80$ и **Cargo**
-* Установленные в системе **FFmpeg** и **yt-dlp**
-
-#### 1. Бэкенд (Rust)
+**Бэкенд (Rust):**
 ```bash
 cd backend
-
-# Настройка переменных окружения (опционально)
 cp ../.env.example .env
-
-# Запуск в режиме разработки
 cargo run
 ```
-*Сервер запустится на `http://localhost:8085`.*
+*API поднимется на `http://127.0.0.1:8085`.*
 
-#### 2. Фронтенд (Angular)
+**Фронтенд (Angular):**
 ```bash
 cd frontend
-
-# Установка зависимостей
 npm install
-
-# Запуск dev-сервера с hot-reload
 npm start
 ```
-*Приложение откроется на `http://localhost:4200`.*
+*Dev-сервер откроется на `http://localhost:4200`.*
+
+**Linux Desktop (Electron):**
+```bash
+cd desktop
+npm install
+npm start        # запуск
+npm run dist     # сборка AppImage и DEB
+```
+
+**Терминальный клиент (TUI):**
+```bash
+cd recro-tui
+cargo run
+```
 
 ---
 
 ## 🔧 Переменные окружения (`.env`)
 
-| Переменная | Описание | Значение по умолчанию | Обязательно |
+Актуальный шаблон находится в [.env.example](.env.example):
+
+| Переменная | Назначение | По умолчанию | Обязательно |
 | :--- | :--- | :--- | :---: |
-| `PORT` | Порт прокси/сервера | `10000` | Нет |
-| `BACKEND_PORT` | Внутренний порт Rust-бэкенда | `8085` | Нет |
-| `JWT_SECRET` | Секретный ключ для подписи токенов | Случайная строка | **Да** |
-| `DATABASE_URL` | Путь к базе SQLite | `sqlite://signal.db?mode=rwc` | Нет |
-| `TURSO_DATABASE_URL` | URL базы данных Turso Cloud | — | Опционально |
-| `TURSO_AUTH_TOKEN` | Токен доступа к Turso Cloud | — | Опционально |
-| `GOOGLE_CLIENT_ID` | OAuth Client ID Google | — | Опционально |
-| `ALLOWED_ORIGINS` | Разрешенные CORS домены через запятую | `*` | Нет |
+| `JWT_SECRET` | Секрет для подписи токенов и HMAC-хэшей кодов (≥ 32 байт) | — | **Да** |
+| `DATABASE_URL` | Путь к SQLite-базе | `sqlite://signal.db?mode=rwc` | Нет |
+| `HOST` | Адрес бинда бэкенда (`127.0.0.1` за прокси) | `127.0.0.1` | Нет |
+| `PORT` | Порт бэкенда | `8085` | Нет |
+| `TRUST_PROXY` | Доверять `X-Forwarded-For` / `CF-Connecting-IP` от прокси | `true` | Нет |
+| `BASE_URL` | Публичный URL приложения | `https://recro-player.ru` | Нет |
+| `ALLOWED_ORIGINS` | Разрешённые CORS origins через запятую (в проде только `https://`) | — | Рекомендуется |
+| `RESEND_API_KEY` | API-ключ Resend для писем подтверждения и сброса пароля | — | Для email-кодов |
+| `RESEND_FROM_EMAIL` | Адрес отправителя писем | `noreply@mail.recro-player.ru` | Нет |
+| `EMAIL_SENDER_NAME` | Имя отправителя писем | `Recro` | Нет |
+| `GOOGLE_CLIENT_ID` | Google OAuth 2.0 Client ID | — | Опционально |
+| `TURSO_DATABASE_URL` | URL облачной БД Turso | — | Опционально |
+| `TURSO_AUTH_TOKEN` | Токен записи/чтения Turso | — | Опционально |
+| `CACHE_DIR` | Директория аудио- и медиа-кэша | `/var/www/recro/cache` | Нет |
+| `YOUTUBE_PROXY` | Прокси для `yt-dlp` | — | Опционально |
+| `YT_COOKIES_PATH` | Путь к cookies-файлу для `yt-dlp` | — | Опционально |
 
 ---
 
-## 📡 Основные API Эндпоинты
+## 📡 Основные API эндпоинты
 
-| Метод | Эндпоинт | Описание |
-| :--- | :--- | :--- |
-| `GET` | `/api/top-artists` | Ежедневный мировой Топ-50 артистов Spotify (`?force=true` для принудительного обновления) |
-| `GET` | `/api/search` | Универсальный поиск музыки (Deezer / SoundCloud / YouTube) |
-| `GET` | `/api/stream` | Потоковое аудио с real-time транскодированием через FFmpeg |
-| `GET` | `/api/lyrics` | Синхронизированные караоке-тексты песен |
-| `GET` | `/api/recommendations` | Треки алгоритма «Моя Волна» по вкусовому профилю |
-| `GET` | `/api/similar-tracks` | Поиск похожих треков и радио артистов |
-| `GET` | `/api/stats/wrapped` | Персональная статистика и итоги прослушиваний (Wrapped) |
-| `POST`| `/api/auth/register` | Регистрация нового пользователя |
-| `POST`| `/api/auth/login` | Вход по логину и паролю |
-| `POST`| `/api/auth/google` | Вход через Google OAuth |
-| `GET` | `/api/health` | Проверка работоспособности сервиса |
-
----
-
-## 📱 Установка на телефон (Android & iOS)
-
-### Android (APK)
-1. Скачайте свежий APK-файл: **[https://recro-player.vercel.app/recro.apk](https://recro-player.vercel.app/recro.apk)**
-2. Разрешите установку из неизвестных источников и установите `.apk`.
-
-### iOS / iPadOS (IPA для владельцев сертификатов)
-1. Скачайте свежий IPA-пакет: **[https://recro-player.vercel.app/recro.ipa](https://recro-player.vercel.app/recro.ipa)**
-2. Откройте приложение для подписи на iPhone: **ESign**, **Scarlet**, **Gbox**, **SideStore**, **AltStore** или **TrollStore**.
-3. Импортируйте `recro.ipa`, подпишите сертификатом и нажмите **«Установить»**.
-
-### iOS / iPadOS (Без сертификата — PWA в 1 клик)
-1. Откройте **[https://recro-player.vercel.app](https://recro-player.vercel.app)** в браузере **Safari**.
-2. Нажмите кнопку **«Поделиться»** (квадрат со стрелочкой вверх ⬆).
-3. Пролистайте вниз и выберите **«На экран "Домой"» (Add to Home Screen)**.
-4. Нажмите **«Добавить»** в правом верхнем углу.
+| Группа | Метод | Путь | Описание |
+| :--- | :--- | :--- | :--- |
+| **Система** | `GET` | `/api/health` | Проверка состояния бэкенда |
+| **Авторизация** | `POST` | `/api/auth/register` · `/api/auth/login` · `/api/auth/logout` | Регистрация, вход, выход |
+| | `GET` | `/api/auth/me` · `/api/auth/config` | Текущий профиль и конфиг Google OAuth |
+| | `POST` | `/api/auth/profile` | Обновление профиля |
+| | `POST` | `/api/auth/google` | Вход / регистрация через Google |
+| | `POST` | `/api/auth/email/send-code` · `/api/auth/email/verify-code` | Отправка и проверка 6-значного кода email |
+| | `POST` | `/api/auth/password/forgot` · `/api/auth/password/reset` | Сброс пароля по 6-значному коду |
+| **Медиатека** | `GET/POST` | `/api/sync` | Загрузка и сохранение библиотеки |
+| | `GET` | `/api/sync/events` | SSE-поток обновлений в реальном времени |
+| | `GET/POST/DELETE` | `/api/history` | История прослушиваний |
+| | `GET` | `/api/stats/wrapped` | Персональная статистика Wrapped |
+| **Каталог** | `GET` | `/api/home` · `/api/charts` · `/api/charts/{id}` | Главная витрина и чарты |
+| | `GET` | `/api/top-artists` · `/api/new-releases` | Топ-50 артистов Spotify и новинки |
+| | `GET` | `/api/search` · `/api/recommendations` · `/api/similar-tracks` | Поиск и рекомендации |
+| | `POST` | `/api/wave/discover` | Расширение потока «Моя Волна» |
+| **Аудио и медиа** | `GET` | `/api/stream` · `/api/extract` · `/api/resolve-media` | Стриминг, извлечение и резолв медиа |
+| | `GET` | `/api/lyrics` · `/api/cover` | Синхронизированные тексты и прокси обложек |
+| | `GET/POST` | `/api/track/meta` | Метаданные трека |
+| | `POST` | `/api/background/upload` | Загрузка пользовательского фона (GIF/видео) |
 
 ---
 
-## 🚀 Деплой обновлений на сервер
-
-Чтобы быстро залить обновления фронтенда или бэкенда на все узлы кластера (Москва, Франкфурт, Vercel):
+## 🧪 Тесты и сборка
 
 ```bash
-# 1. Быстрый деплой фронтенда на все VPS и Vercel (~15 сек)
-bash scripts/deploy.sh frontend
-# или из папки frontend:
-npm run deploy
+# Бэкенд (Rust)
+cd backend && cargo test
 
-# 2. Полный деплой (фронтенд + сборка и перезапуск Rust-бэкенда)
-bash scripts/deploy.sh all
-# или из папки frontend:
-npm run deploy:all
+# Фронтенд (Angular + Vitest)
+cd frontend && npm run build && npm test -- --watch=false
+
+# Терминальный клиент
+cd recro-tui && cargo check
 ```
+
+## 🚀 Деплой
+
+```bash
+# Только фронтенд (VPS + Vercel)
+bash scripts/deploy.sh frontend recro-fra
+# или из frontend/: npm run deploy
+
+# Полный деплой (фронтенд + release-сборка Rust-бэкенда в Docker + Vercel)
+bash scripts/deploy.sh all recro-fra
+# или из frontend/: npm run deploy:all
+```
+
+Сборка клиентских пакетов:
+- Android APK: `scripts/build-apk.sh` *(переменные `RECRO_KEYSTORE_PASS` / `RECRO_KEY_PASS` задаются локально, keystore не хранится в git)*
+- iOS IPA: `scripts/build-ipa.sh`
+- Linux Desktop (`AppImage` / `DEB`): `scripts/build-linux.sh`
 
 ---
 
-## 📄 Лицензия
+## 📁 Структура репозитория
 
-Проект распространяется под лицензией **MIT**. Подробности в файле [LICENSE](LICENSE).
+```text
+Recro/
+├── backend/         # Rust Axum API, авторизация, чарты, стриминг и Turso-репликация
+├── frontend/        # Angular 21 PWA (Service Worker v103, тесты Vitest)
+├── desktop/         # Electron 33 клиент для Linux (MPRIS D-Bus, системный трей)
+├── recro-tui/       # Терминальный клиент на Rust (ratatui)
+├── docs/screenshots/# Скриншоты интерфейса для README
+├── scripts/         # Деплой и сборка APK / IPA / Linux-пакетов
+├── Caddyfile        # Конфиг reverse proxy и security-заголовков
+└── docker-compose.yml
+```
 
 <div align="center">
-  <b>Сделано с любовью к музыке и открытому коду 🎧</b>
+  <b>Сделано для музыки без рекламы и лишнего шума 🎧</b>
 </div>
