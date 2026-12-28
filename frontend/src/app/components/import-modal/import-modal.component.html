@@ -201,17 +201,6 @@
                   }
                 </span>
               </div>
-
-              <div class="imp-security-note">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                </svg>
-                <span>
-                  {{ i18n.currentLang() === 'ru'
-                    ? 'Токен используется один раз для чтения списка треков — он не сохраняется в базе и не пишется в логи.'
-                    : 'Your token is used once to read your track list and is never stored or logged.' }}
-                </span>
-              </div>
             } @else {
               <div class="imp-field">
                 <label class="imp-label" for="imp-ym-url">

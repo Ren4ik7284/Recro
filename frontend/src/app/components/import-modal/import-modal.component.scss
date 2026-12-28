@@ -407,25 +407,6 @@
   line-height: 1.4;
 }
 
-.imp-security-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--text-secondary, #a1a1aa);
-  font-size: 11px;
-  line-height: 1.4;
-
-  svg {
-    flex-shrink: 0;
-    margin-top: 1px;
-    color: var(--text-primary, #f4f4f5);
-  }
-}
-
 .imp-divider {
   display: flex;
   align-items: center;
