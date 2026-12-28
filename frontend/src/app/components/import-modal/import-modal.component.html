@@ -113,9 +113,9 @@
             @if (yandexMode() === 'token') {
               <div class="imp-guide-card">
                 <ol class="imp-steps">
-                  <li>{{ i18n.currentLang() === 'ru' ? 'Нажмите кнопку ниже и разрешите доступ в Яндексе.' : 'Click below and allow access in Yandex.' }}</li>
-                  <li>{{ i18n.currentLang() === 'ru' ? 'Скопируйте всю ссылку из адресной строки браузера.' : 'Copy the full URL from your browser address bar.' }}</li>
-                  <li>{{ i18n.currentLang() === 'ru' ? 'Вставьте её сюда — перенесутся лайки и все плейлисты.' : 'Paste it below to import your likes and playlists.' }}</li>
+                  <li>{{ i18n.currentLang() === 'ru' ? 'Нажмите «Открыть Яндекс для доступа» и разрешите вход.' : 'Click "Open Yandex Authorization" and allow access.' }}</li>
+                  <li>{{ i18n.currentLang() === 'ru' ? 'Сразу скопируйте ссылку из адресной строки (если Яндекс быстро стёр хвост с access_token= — нажмите Ctrl+H, там сохранилась полная ссылка, скопируйте её).' : 'Copy the URL from the address bar (if Yandex strips #access_token=, press Ctrl+H to copy the full URL from browser history).' }}</li>
+                  <li>{{ i18n.currentLang() === 'ru' ? 'Вставьте всю ссылку в поле ниже — Recro сам вытащит токен и перенесёт «Мне нравится» и плейлисты.' : 'Paste the full URL below — Recro extracts the token automatically and imports your likes and playlists.' }}</li>
                 </ol>
                 <a class="imp-ghost-btn font-mono" [href]="yandexAuthUrl" target="_blank" rel="noopener noreferrer">
                   <span>{{ i18n.currentLang() === 'ru' ? 'Открыть Яндекс для доступа' : 'Open Yandex Authorization' }}</span>
