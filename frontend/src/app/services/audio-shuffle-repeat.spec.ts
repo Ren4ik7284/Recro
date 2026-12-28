@@ -51,6 +51,12 @@ describe('AudioService - Shuffle and Repeat functionality', () => {
       expect(localStorage.getItem('signal_player_repeat')).toBe('off');
     });
 
+    it('should keep native audio.loop disabled in repeat one mode so streamed tracks restart from 0:00', () => {
+      audioService.cycleRepeat(); // one
+      expect(audioService.repeatMode()).toBe('one');
+      expect((audioService as any).audio.loop).toBe(false);
+    });
+
     it('should loop back to start when queue ends in repeat all mode', async () => {
       audioService.queue.set([...mockTracks]);
       audioService.queueIndex.set(mockTracks.length - 1);

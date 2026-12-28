@@ -459,7 +459,10 @@ export class AudioService implements OnDestroy {
     }
 
     this.audio.volume = this.isMuted() ? 0 : this.effectiveVolume(this.volume());
-    this.audio.loop = (this.repeatMode() === 'one');
+    // Keep native HTMLAudioElement.loop disabled: browser-native loop jumps back to the
+    // buffered tail / seek offset on streamed or chunked HTTP audio instead of 0:00.
+    // Repeat-one is handled explicitly in handleTrackEnded().
+    this.audio.loop = false;
 
     if (typeof window !== 'undefined') {
       (window as any).recroMediaAction = (action: string) => {
@@ -602,7 +605,10 @@ export class AudioService implements OnDestroy {
     }
 
     this.audio.volume = this.isMuted() ? 0 : this.effectiveVolume(this.volume());
-    this.audio.loop = (this.repeatMode() === 'one');
+    // Keep native HTMLAudioElement.loop disabled: browser-native loop jumps back to the
+    // buffered tail / seek offset on streamed or chunked HTTP audio instead of 0:00.
+    // Repeat-one is handled explicitly in handleTrackEnded().
+    this.audio.loop = false;
     this.setupEventListeners();
   }
 
@@ -1008,10 +1014,10 @@ export class AudioService implements OnDestroy {
 
       const total = this.duration();
 
-      if (this.repeatMode() !== 'one' && total > 15 && actual >= total + 3.0 && !this.isLiveStream()) {
+      if (total > 15 && actual >= total + 3.0 && !this.isLiveStream()) {
         const audioDur = this.audio.duration;
         if (!audioDur || isNaN(audioDur) || actual >= this.streamSeekOffset() + audioDur - 0.5) {
-          console.warn(`[AudioService] Playback reached track end (${actual.toFixed(1)}s / ${total}s), advancing to next track`);
+          console.warn(`[AudioService] Playback reached track end (${actual.toFixed(1)}s / ${total}s), handling end`);
           this.handleTrackEnded();
           return;
         }
@@ -1890,7 +1896,10 @@ export class AudioService implements OnDestroy {
     }
 
     this.applyBitPerfectState();
-    this.audio.loop = (this.repeatMode() === 'one');
+    // Keep native HTMLAudioElement.loop disabled: browser-native loop jumps back to the
+    // buffered tail / seek offset on streamed or chunked HTTP audio instead of 0:00.
+    // Repeat-one is handled explicitly in handleTrackEnded().
+    this.audio.loop = false;
 
     this.applyFadeIn(0.12);
 
@@ -2313,17 +2322,30 @@ export class AudioService implements OnDestroy {
     if (this.repeatMode() === 'one') {
       this.isSwitchingTrack = false;
       this.isHandlingEnd = false;
-      if (this.streamSeekOffset() > 0) {
+      const isStreamed = Boolean(this.audio?.src && this.audio.src.includes('/api/stream') && !this.audio.src.startsWith('blob:'));
+      if (this.streamSeekOffset() > 0 || (isStreamed && !this.isCurrentTimeBuffered(0))) {
         this.seek(0, true);
       } else if (this.audio) {
+        this.streamSeekOffset.set(0);
         this.audio.currentTime = 0;
         this.currentTime.set(0);
+        this.updateMediaSessionPosition();
         this.audio.play().catch(() => {});
       }
       return;
     } else {
       this.next(true);
     }
+  }
+
+  private isCurrentTimeBuffered(sec: number): boolean {
+    if (!this.audio?.buffered || this.audio.buffered.length === 0) return false;
+    for (let i = 0; i < this.audio.buffered.length; i++) {
+      if (sec >= this.audio.buffered.start(i) && sec <= this.audio.buffered.end(i)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   setVolume(vol: number) {
@@ -2409,7 +2431,8 @@ export class AudioService implements OnDestroy {
     const next = modes[(modes.indexOf(current) + 1) % modes.length];
     this.repeatMode.set(next);
     if (this.audio) {
-      this.audio.loop = (next === 'one');
+      // Never enable native audio.loop on streamed/seeked audio — handleTrackEnded() owns repeat-one.
+      this.audio.loop = false;
     }
     try {
       localStorage.setItem(this.STORAGE_KEY_REPEAT, next);
