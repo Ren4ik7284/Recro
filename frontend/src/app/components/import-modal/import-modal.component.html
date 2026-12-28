@@ -133,16 +133,49 @@
             </div>
 
             @if (yandexMode() === 'token') {
+              <div class="imp-yandex-guide">
+                <ol class="imp-steps">
+                  <li>
+                    {{ i18n.currentLang() === 'ru'
+                      ? 'Нажмите кнопку ниже и подтвердите доступ в Яндексе.'
+                      : 'Click the button below and allow access in Yandex.' }}
+                  </li>
+                  <li>
+                    {{ i18n.currentLang() === 'ru'
+                      ? 'Откроется страница music.yandex.ru — скопируйте ВСЮ ссылку из адресной строки.'
+                      : 'On the redirected music.yandex.ru page, copy the entire URL from the address bar.' }}
+                  </li>
+                  <li>
+                    {{ i18n.currentLang() === 'ru'
+                      ? 'Вставьте ссылку ниже — Recro сам вырежет токен и перенесёт лайки и все плейлисты.'
+                      : 'Paste the URL below — Recro extracts the token automatically and imports your library.' }}
+                  </li>
+                </ol>
+                <a
+                  class="imp-ghost-btn imp-yandex-link font-mono"
+                  [href]="yandexAuthUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                    <polyline points="15 3 21 3 21 9"/>
+                    <line x1="10" y1="14" x2="21" y2="3"/>
+                  </svg>
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Открыть Яндекс для доступа' : 'Open Yandex Authorization' }}</span>
+                </a>
+              </div>
+
               <div class="imp-field">
                 <label class="imp-label" for="imp-ym-token">
-                  {{ i18n.currentLang() === 'ru' ? 'OAuth-токен Яндекс.Музыки' : 'Yandex Music OAuth token' }}
+                  {{ i18n.currentLang() === 'ru' ? 'Вставьте ссылку из адресной строки (или токен)' : 'Paste the redirect URL (or token)' }}
                 </label>
                 <div class="imp-input-wrap">
                   <input
                     id="imp-ym-token"
                     [type]="showYandexToken() ? 'text' : 'password'"
                     class="imp-input font-mono"
-                    placeholder="y0_AgAAAA..."
+                    placeholder="https://music.yandex.ru/#access_token=..."
                     [ngModel]="yandexToken()"
                     (ngModelChange)="yandexToken.set($event)"
                     (keyup.enter)="submitYandex()"
@@ -157,9 +190,15 @@
                   </button>
                 </div>
                 <span class="imp-hint">
-                  {{ i18n.currentLang() === 'ru'
-                    ? 'Загрузит «Мне нравится» и все ваши плейлисты (до 1000 лайков и 30 плейлистов).'
-                    : 'Imports your liked tracks and playlists (up to 1000 likes and 30 playlists).' }}
+                  @if (hasExtractedYandexToken()) {
+                    {{ i18n.currentLang() === 'ru'
+                      ? 'Токен найден в ссылке — можно нажимать «Загрузить».'
+                      : 'Token detected in URL — ready to load.' }}
+                  } @else {
+                    {{ i18n.currentLang() === 'ru'
+                      ? 'Перенесёт «Мне нравится» и все ваши плейлисты (до 1000 лайков и 30 плейлистов).'
+                      : 'Imports your liked tracks and playlists (up to 1000 likes and 30 playlists).' }}
+                  }
                 </span>
               </div>
 

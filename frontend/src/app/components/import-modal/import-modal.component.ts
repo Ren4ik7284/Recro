@@ -47,6 +47,8 @@ export class ImportModalComponent {
   readonly yandexToken = signal<string>('');
   readonly showYandexToken = signal<boolean>(false);
   readonly yandexUrl = signal<string>('');
+  readonly yandexAuthUrl =
+    'https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d';
 
   readonly linkUrl = signal<string>('');
   readonly plainText = signal<string>('');
@@ -79,6 +81,11 @@ export class ImportModalComponent {
     if (!p) return [];
     const list = [...p.favorites, ...p.playlists.flatMap((pl) => pl.tracks)];
     return list.slice(0, 6);
+  });
+
+  readonly hasExtractedYandexToken = computed(() => {
+    const raw = this.yandexToken();
+    return /access_token=[^&\s#]+/i.test(raw);
   });
 
   @HostListener('document:keydown.escape')

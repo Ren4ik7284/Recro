@@ -146,10 +146,27 @@ export class ImportService {
     }
   }
 
-  async importYandexLibrary(token: string): Promise<{ ok: boolean; preview?: ImportPreview; error?: string }> {
-    const clean = (token || '').trim();
+  extractYandexToken(raw: string): string {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return '';
+    const match = trimmed.match(/access_token=([^&\s#]+)/i);
+    if (match && match[1]) {
+      try {
+        return decodeURIComponent(match[1]).trim();
+      } catch {
+        return match[1].trim();
+      }
+    }
+    return trimmed;
+  }
+
+  async importYandexLibrary(tokenOrUrl: string): Promise<{ ok: boolean; preview?: ImportPreview; error?: string }> {
+    const clean = this.extractYandexToken(tokenOrUrl);
     if (clean.length < 20) {
-      return { ok: false, error: 'Вставьте корректный OAuth-токен Яндекс.Музыки' };
+      return {
+        ok: false,
+        error: 'Вставьте всю ссылку из адресной строки Яндекса (с access_token=) или сам токен',
+      };
     }
     const base = this.libraryService.getBackendUrl();
     try {

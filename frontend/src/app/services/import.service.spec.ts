@@ -130,4 +130,12 @@ describe('ImportService', () => {
     expect(tracksSig().find((t) => t.id === 'existing-1')?.isFavorite).toBe(true);
     expect(playlistsSig()[0].trackIds.length).toBe(2);
   });
+
+  it('extracts Yandex OAuth token from pasted redirect URL or raw token', () => {
+    const url =
+      'https://music.yandex.ru/#access_token=y0_AgAAAAEXAMPLETOKEN123456&token_type=bearer&expires_in=31535645';
+    expect(service.extractYandexToken(url)).toBe('y0_AgAAAAEXAMPLETOKEN123456');
+    expect(service.extractYandexToken('  y0_RAWTOKEN1234567890  ')).toBe('y0_RAWTOKEN1234567890');
+    expect(service.extractYandexToken('')).toBe('');
+  });
 });

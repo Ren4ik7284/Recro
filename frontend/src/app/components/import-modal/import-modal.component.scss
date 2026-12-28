@@ -271,7 +271,11 @@
 
 .imp-ghost-btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   align-self: flex-start;
+  text-decoration: none;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--border-subtle, #27272a);
   border-radius: 6px;
@@ -285,6 +289,16 @@
     background: rgba(255, 255, 255, 0.1);
     border-color: var(--border-focus, #52525b);
   }
+}
+
+.imp-yandex-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(24, 24, 27, 0.55);
+  border: 1px solid var(--border-subtle, #27272a);
 }
 
 .imp-mode-switch {
