@@ -32,6 +32,7 @@ export class HeaderComponent {
   @Output() openHistoryModal = new EventEmitter<void>();
   @Output() openProfileModal = new EventEmitter<void>();
   @Output() openInstallModal = new EventEmitter<InstallPlatform | void>();
+  @Output() openImportModal = new EventEmitter<void>();
   @Output() openMyMusic = new EventEmitter<void>();
 
   readonly isUserMenuOpen = signal<boolean>(false);
@@ -71,6 +72,11 @@ export class HeaderComponent {
   handleInstallClick(platform?: InstallPlatform) {
     this.closeUserMenu();
     this.openInstallModal.emit(platform);
+  }
+
+  handleImportClick() {
+    this.closeUserMenu();
+    this.openImportModal.emit();
   }
 
   handleLogout() {

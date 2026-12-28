@@ -10,7 +10,6 @@ import { PwaService } from '../../services/pwa.service';
 import { ThemeService } from '../../services/theme.service';
 import { I18nService } from '../../services/i18n.service';
 import { Playlist } from '../../models/track.model';
-import { ImportModalComponent } from '../import-modal/import-modal.component';
 import { 
   AVATAR_PRESETS, 
   BANNER_PRESETS, 
@@ -52,7 +51,7 @@ export interface ProfileArtist {
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [CommonModule, FormsModule, ImportModalComponent],
+  imports: [CommonModule, FormsModule],
   templateUrl: './profile.component.html',
   styleUrls: ['./profile.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -87,7 +86,6 @@ export class ProfileComponent {
   readonly isBannerModalOpen = signal<boolean>(false);
   readonly isAddTagOpen = signal<boolean>(false);
   readonly isAchievementsModalOpen = signal<boolean>(false);
-  readonly isImportModalOpen = signal<boolean>(false);
   readonly isEditPlaylistCoverOpen = signal<boolean>(false);
   readonly selectedPlaylistForCover = signal<Playlist | null>(null);
   readonly editPlaylistCoverUrl = signal<string>('');
@@ -135,7 +133,7 @@ export class ProfileComponent {
     if (user?.avatar_url) return user.avatar_url;
     const uid = user?.id || 'guest';
     if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(`recro_custom_avatar_${uid}`) || localStorage.getItem('recro_custom_avatar_guest');
+      const saved = localStorage.getItem(`recro_custom_avatar_${uid}`);
       if (saved) return saved;
     }
     return '';
@@ -146,7 +144,7 @@ export class ProfileComponent {
     if (user?.banner_url) return user.banner_url;
     const uid = user?.id || 'guest';
     if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(`recro_custom_banner_${uid}`) || localStorage.getItem('recro_custom_banner_guest');
+      const saved = localStorage.getItem(`recro_custom_banner_${uid}`);
       if (saved) return saved;
     }
     return '';
@@ -157,7 +155,7 @@ export class ProfileComponent {
     if (user?.username && user.username !== 'Nickname') return user.username;
     const uid = user?.id || 'guest';
     if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(`recro_custom_username_${uid}`) || localStorage.getItem('recro_custom_username_guest');
+      const saved = localStorage.getItem(`recro_custom_username_${uid}`);
       if (saved) return saved;
     }
     return user?.username || 'Nickname';
@@ -521,7 +519,6 @@ export class ProfileComponent {
     if (typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem(`recro_custom_username_${userId}`, name || 'Nickname');
-        localStorage.setItem('recro_custom_username_guest', name || 'Nickname');
       } catch {}
     }
 
@@ -565,7 +562,6 @@ export class ProfileComponent {
       if (typeof localStorage !== 'undefined') {
         try {
           localStorage.setItem(`recro_custom_avatar_${userId}`, avatarToSave);
-          localStorage.setItem('recro_custom_avatar_guest', avatarToSave);
         } catch {}
       }
 
@@ -659,7 +655,6 @@ export class ProfileComponent {
       if (typeof localStorage !== 'undefined') {
         try {
           localStorage.setItem(`recro_custom_banner_${userId}`, bannerToSave);
-          localStorage.setItem('recro_custom_banner_guest', bannerToSave);
         } catch {}
       }
 

@@ -117,7 +117,7 @@
             RegisterRequest {
                 username: "no_mail".to_string(),
                 email: None,
-                password: "password123".to_string(),
+                password: "Password123!".to_string(),
             },
             None,
         )
@@ -131,7 +131,7 @@
             RegisterRequest {
                 username: "alice_1".to_string(),
                 email: Some("  Alice.Test@Gmail.COM ".to_string()),
-                password: "  secret_pass  ".to_string(),
+                password: "  Secret_pass!  ".to_string(),
             },
             None,
         )
@@ -177,7 +177,7 @@
             RegisterRequest {
                 username: "bob_2".to_string(),
                 email: Some("ALICE.TEST@gmail.com".to_string()),
-                password: "another_password".to_string(),
+                password: "Another_password!".to_string(),
             },
             None,
         )
@@ -191,7 +191,7 @@
             RegisterRequest {
                 username: "charlie_3".to_string(),
                 email: Some("not-an-email".to_string()),
-                password: "another_password".to_string(),
+                password: "Another_password!".to_string(),
             },
             None,
         )
@@ -204,7 +204,7 @@
             HeaderMap::new(),
             Json(LoginRequest {
                 login: "alice.test@gmail.com".to_string(),
-                password: "secret_pass".to_string(),
+                password: "Secret_pass!".to_string(),
             }),
         )
         .await;
@@ -216,7 +216,7 @@
             HeaderMap::new(),
             Json(LoginRequest {
                 login: "ALICE.TEST@gmail.com".to_string(),
-                password: "  secret_pass  ".to_string(),
+                password: "  Secret_pass!  ".to_string(),
             }),
         )
         .await
@@ -259,7 +259,7 @@
             HeaderMap::new(),
             Json(LoginRequest {
                 login: "ALICE.TEST@gmail.com".to_string(),
-                password: "  secret_pass  ".to_string(),
+                password: "  Secret_pass!  ".to_string(),
             }),
         )
         .await
@@ -669,8 +669,8 @@
             Json(ResetPasswordRequest {
                 email: "reset@gmail.com".to_string(),
                 code: code.to_string(),
-                new_password: "new_strong_password_123".to_string(),
-                confirm_password: Some("different_password_123".to_string()),
+                new_password: "New_strong_password_123!".to_string(),
+                confirm_password: Some("Different_password_123!".to_string()),
             }),
         )
         .await;
@@ -683,8 +683,8 @@
             Json(ResetPasswordRequest {
                 email: "reset@gmail.com".to_string(),
                 code: "000000".to_string(),
-                new_password: "new_strong_password_123".to_string(),
-                confirm_password: Some("new_strong_password_123".to_string()),
+                new_password: "New_strong_password_123!".to_string(),
+                confirm_password: Some("New_strong_password_123!".to_string()),
             }),
         )
         .await;
@@ -697,8 +697,8 @@
             Json(ResetPasswordRequest {
                 email: "reset@gmail.com".to_string(),
                 code: code.to_string(),
-                new_password: "new_strong_password_123".to_string(),
-                confirm_password: Some("new_strong_password_123".to_string()),
+                new_password: "New_strong_password_123!".to_string(),
+                confirm_password: Some("New_strong_password_123!".to_string()),
             }),
         )
         .await
@@ -712,7 +712,7 @@
                 .await
                 .unwrap();
         assert!(stored_hash.starts_with("$argon2id$"));
-        assert!(verify_password("new_strong_password_123", &stored_hash));
+        assert!(verify_password("New_strong_password_123!", &stored_hash));
 
         assert!(authenticate_request(&state.pool, &old_session_headers).await.is_err());
         let mut second_headers = HeaderMap::new();
@@ -726,8 +726,8 @@
             Json(ResetPasswordRequest {
                 email: "reset@gmail.com".to_string(),
                 code: code.to_string(),
-                new_password: "another_password_456".to_string(),
-                confirm_password: Some("another_password_456".to_string()),
+                new_password: "Another_password_456!".to_string(),
+                confirm_password: Some("Another_password_456!".to_string()),
             }),
         )
         .await;
@@ -756,8 +756,8 @@
                 Json(ResetPasswordRequest {
                     email: "reset@gmail.com".to_string(),
                     code: format!("99999{}", i),
-                    new_password: "brute_password_123".to_string(),
-                    confirm_password: Some("brute_password_123".to_string()),
+                    new_password: "Brute_password_123!".to_string(),
+                    confirm_password: Some("Brute_password_123!".to_string()),
                 }),
             )
             .await;
@@ -770,8 +770,8 @@
             Json(ResetPasswordRequest {
                 email: "reset@gmail.com".to_string(),
                 code: "999999".to_string(),
-                new_password: "brute_password_123".to_string(),
-                confirm_password: Some("brute_password_123".to_string()),
+                new_password: "Brute_password_123!".to_string(),
+                confirm_password: Some("Brute_password_123!".to_string()),
             }),
         )
         .await;

@@ -48,6 +48,7 @@ import { HistoryModalComponent } from './components/history-modal/history-modal.
 import { AddStationModalComponent } from './components/add-station-modal/add-station-modal.component';
 import { AddToPlaylistModalComponent } from './components/add-to-playlist-modal/add-to-playlist-modal.component';
 import { InstallModalComponent } from './components/install-modal/install-modal.component';
+import { ImportModalComponent } from './components/import-modal/import-modal.component';
 
 declare global {
   interface Window {
@@ -78,6 +79,7 @@ declare global {
     AddStationModalComponent,
     AddToPlaylistModalComponent,
     InstallModalComponent,
+    ImportModalComponent,
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',
@@ -289,6 +291,7 @@ export class App implements OnInit, OnDestroy {
   readonly isLoadingWrapped = signal<boolean>(false);
 
   readonly isProfileModalOpen = signal<boolean>(false);
+  readonly isImportModalOpen = signal<boolean>(false);
 
   readonly isHistoryModalOpen = signal<boolean>(false);
   readonly historyList = signal<HistoryItem[]>([]);
@@ -1396,8 +1399,9 @@ export class App implements OnInit, OnDestroy {
         return;
       }
 
-      if (!this.authService.isValidPassword(pass)) {
-        this.authService.authError.set('Пароль должен содержать от 6 до 128 символов');
+      const passErr = this.authService.getPasswordValidationError(pass, this.i18n.currentLang());
+      if (passErr) {
+        this.authService.authError.set(passErr);
         return;
       }
 
@@ -1708,12 +1712,9 @@ export class App implements OnInit, OnDestroy {
       return;
     }
 
-    if (!this.authService.isValidPassword(newPassword)) {
-      this.authService.authError.set(
-        this.i18n.currentLang() === 'ru'
-          ? 'Пароль должен содержать от 6 до 128 символов'
-          : 'Password must be between 6 and 128 characters'
-      );
+    const passErr = this.authService.getPasswordValidationError(newPassword, this.i18n.currentLang());
+    if (passErr) {
+      this.authService.authError.set(passErr);
       return;
     }
 
@@ -2779,8 +2780,25 @@ export class App implements OnInit, OnDestroy {
     if (!this.requireAuth('управлять плейлистами')) return;
     const pl = this.currentPlaylist();
     if (!pl) return;
-    this.libraryService.deletePlaylist(pl.id);
-    this.showToast(`Плейлист "${pl.title}" удален`);
+    this.deletePlaylistById({ id: pl.id, title: pl.title });
+  }
+
+  deletePlaylistById(target: { id: string; title: string }) {
+    if (!this.requireAuth('управлять плейлистами')) return;
+    const msg =
+      this.i18n.currentLang() === 'ru'
+        ? `Удалить плейлист «${target.title}»?`
+        : `Delete playlist "${target.title}"?`;
+    if (typeof window !== 'undefined' && !window.confirm(msg)) return;
+    this.libraryService.deletePlaylist(target.id);
+    if (this.activeTab() === 'playlist' && this.libraryService.activePlaylistId() === target.id) {
+      this.setView('library');
+    }
+    this.showToast(
+      this.i18n.currentLang() === 'ru'
+        ? `Плейлист «${target.title}» удален`
+        : `Playlist "${target.title}" deleted`
+    );
   }
 
   readonly draggedTrackId = signal<string | null>(null);

@@ -99,6 +99,14 @@
               </svg>
               <span>{{ i18n.t('header.listeningHistory') }}</span>
             </button>
+            <button class="user-dropdown-item" (click)="handleImportClick()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span>{{ i18n.currentLang() === 'ru' ? 'Перенести медиатеку' : 'Import Library' }}</span>
+            </button>
             @if (pwaService.isMobile()) {
               <div class="user-dropdown-divider"></div>
               <div class="user-dropdown-section-header">
@@ -129,14 +137,14 @@
                 </svg>
                 <span class="font-mono">{{ i18n.currentLang() === 'ru' ? 'Десктопное приложение' : 'Desktop App' }}</span>
               </div>
-              <button class="user-dropdown-item download-sub-item" (click)="handleInstallClick('linux')">
+              <button class="user-dropdown-item download-sub-item" (click)="handleInstallClick()">
                 <svg class="platform-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
                   <line x1="8" y1="21" x2="16" y2="21"/>
                   <line x1="12" y1="17" x2="12" y2="21"/>
                 </svg>
-                <span>Linux AppImage</span>
-                <span class="platform-badge font-mono">x86_64</span>
+                <span>{{ i18n.currentLang() === 'ru' ? 'Скачать на ПК' : 'Download for PC' }}</span>
+                <span class="platform-badge font-mono">Win / Linux</span>
               </button>
             }
             <div class="user-dropdown-divider"></div>

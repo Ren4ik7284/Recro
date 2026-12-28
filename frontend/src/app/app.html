@@ -61,6 +61,7 @@
     (openHistoryModal)="openHistoryModal()"
     (openProfileModal)="openProfileModal()"
     (openInstallModal)="installPwa($event)"
+    (openImportModal)="isImportModalOpen.set(true)"
     (openMyMusic)="setView('library')"
   ></app-header-bar>
 
@@ -71,6 +72,7 @@
       (viewChange)="setView($any($event.view), $event.playlistId)"
       (triggerSmartMix)="toggleSmartMix()"
       (createPlaylist)="openCreatePlaylistModal()"
+      (deletePlaylist)="deletePlaylistById($event)"
       (openHistory)="openHistoryModal()"
       (openTimer)="timerService.openTimerModal()"
       (openAuth)="openAuthModal()"
@@ -3339,7 +3341,7 @@
               <div class="password-input-wrap">
                 <input 
                   [type]="showPassword() ? 'text' : 'password'" 
-                  [placeholder]="i18n.currentLang() === 'ru' ? 'Минимум 6 символов...' : 'Min 6 characters...'" 
+                  [placeholder]="i18n.currentLang() === 'ru' ? 'Мин. 6 символов, заглавная и спецсимвол' : 'Min 6 chars, uppercase & special'" 
                   [ngModel]="authPasswordInput()"
                   (ngModelChange)="authPasswordInput.set($event)"
                   (keyup.enter)="submitAuth()"
@@ -3501,7 +3503,7 @@
               <div class="password-input-wrap">
                 <input
                   [type]="showResetPassword() ? 'text' : 'password'"
-                  [placeholder]="i18n.currentLang() === 'ru' ? 'Минимум 6 символов...' : 'Min 6 characters...'"
+                  [placeholder]="i18n.currentLang() === 'ru' ? 'Мин. 6 символов, заглавная и спецсимвол' : 'Min 6 chars, uppercase & special'"
                   [ngModel]="authResetPassword()"
                   (ngModelChange)="authResetPassword.set($event)"
                   (keyup.enter)="submitPasswordReset()"
@@ -4151,6 +4153,15 @@
   @if (!isPhoneScreen() && bgService.isSettingsOpen()) {
     @defer (when !isPhoneScreen() && bgService.isSettingsOpen()) {
       <app-live-background-settings></app-live-background-settings>
+    }
+  }
+
+  @if (isImportModalOpen()) {
+    @defer (when isImportModalOpen()) {
+      <app-import-modal
+        [isOpen]="isImportModalOpen()"
+        (closeModal)="isImportModalOpen.set(false)"
+      ></app-import-modal>
     }
   }
 

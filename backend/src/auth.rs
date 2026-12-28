@@ -648,6 +648,12 @@ pub fn validate_password(password: &str) -> Result<(), &'static str> {
     if char_count > MAX_PASSWORD_CHARS || password.len() > MAX_PASSWORD_BYTES {
         return Err("Пароль не должен превышать 128 символов");
     }
+    if !password.chars().any(|c| c.is_uppercase()) {
+        return Err("Пароль должен содержать хотя бы одну заглавную букву");
+    }
+    if !password.chars().any(|c| !c.is_alphanumeric() && !c.is_whitespace()) {
+        return Err("Пароль должен содержать хотя бы один спецсимвол (!@#$%^&* и т.п.)");
+    }
     Ok(())
 }
 
@@ -732,12 +738,15 @@ mod tests {
 
     #[test]
     fn test_validate_password() {
-        assert!(validate_password("123456").is_ok());
-        assert!(validate_password("  ab  ").is_ok()); // preserves leading/trailing spaces
-        assert!(validate_password("a".repeat(120).as_str()).is_ok()); // > 72 chars allowed
-        assert!(validate_password("short").is_err());
+        assert!(validate_password("Abc123!").is_ok());
+        assert!(validate_password("  Ab!  ").is_ok()); // preserves leading/trailing spaces
+        assert!(validate_password(&format!("A!{}", "a".repeat(118))).is_ok()); // > 72 chars allowed
+        assert!(validate_password("123456").is_err()); // missing uppercase & special
+        assert!(validate_password("Abcdef").is_err()); // missing special
+        assert!(validate_password("abc123!").is_err()); // missing uppercase
+        assert!(validate_password("Ab!").is_err()); // too short
         assert!(validate_password("").is_err());
-        assert!(validate_password("a".repeat(129).as_str()).is_err());
+        assert!(validate_password(&format!("A!{}", "a".repeat(127))).is_err()); // > 128 chars
     }
 
     #[test]

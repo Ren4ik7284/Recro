@@ -267,9 +267,36 @@ export class AuthService {
     return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/.test(clean);
   }
 
-  isValidPassword(password: string): boolean {
+  getPasswordValidationError(password: string, lang: 'ru' | 'en' = 'ru'): string | null {
+    if (!password) {
+      return lang === 'ru' ? 'Пароль обязателен для заполнения' : 'Password is required';
+    }
     const len = Array.from(password).length;
-    return len >= 6 && len <= 128;
+    if (len < 6) {
+      return lang === 'ru'
+        ? 'Пароль должен содержать не менее 6 символов'
+        : 'Password must be at least 6 characters';
+    }
+    if (len > 128) {
+      return lang === 'ru'
+        ? 'Пароль не должен превышать 128 символов'
+        : 'Password must not exceed 128 characters';
+    }
+    if (!/\p{Lu}/u.test(password)) {
+      return lang === 'ru'
+        ? 'Пароль должен содержать хотя бы одну заглавную букву'
+        : 'Password must contain at least one uppercase letter';
+    }
+    if (!/[^\p{L}\p{N}\s]/u.test(password)) {
+      return lang === 'ru'
+        ? 'Пароль должен содержать хотя бы один спецсимвол (!@#$%^&* и т.п.)'
+        : 'Password must contain at least one special character (!@#$%^&*, etc.)';
+    }
+    return null;
+  }
+
+  isValidPassword(password: string): boolean {
+    return this.getPasswordValidationError(password) === null;
   }
 
   private get defaultBackendUrl(): string {
@@ -297,12 +324,18 @@ export class AuthService {
         const user: UserInfo = await res.json();
         const cur = this.currentUser();
         const uid = user.id || 'guest';
-        const localAvatar = typeof localStorage !== 'undefined' ? (localStorage.getItem(`recro_custom_avatar_${uid}`) || localStorage.getItem('recro_custom_avatar_guest')) : null;
-        const localBanner = typeof localStorage !== 'undefined' ? (localStorage.getItem(`recro_custom_banner_${uid}`) || localStorage.getItem('recro_custom_banner_guest')) : null;
+        const isGuest = uid === 'guest';
+        const sameUser = cur && cur.id === uid;
+        const localAvatar = typeof localStorage !== 'undefined'
+          ? (localStorage.getItem(`recro_custom_avatar_${uid}`) || (isGuest ? localStorage.getItem('recro_custom_avatar_guest') : null))
+          : null;
+        const localBanner = typeof localStorage !== 'undefined'
+          ? (localStorage.getItem(`recro_custom_banner_${uid}`) || (isGuest ? localStorage.getItem('recro_custom_banner_guest') : null))
+          : null;
         const merged: UserInfo = {
           ...user,
-          avatar_url: user.avatar_url || cur?.avatar_url || localAvatar || undefined,
-          banner_url: user.banner_url || cur?.banner_url || localBanner || undefined,
+          avatar_url: user.avatar_url || (sameUser ? cur?.avatar_url : undefined) || localAvatar || undefined,
+          banner_url: user.banner_url || (sameUser ? cur?.banner_url : undefined) || localBanner || undefined,
         };
         this.currentUser.set(merged);
         try {
@@ -435,8 +468,9 @@ export class AuthService {
       return { status: 'error' };
     }
 
-    if (!this.isValidPassword(password)) {
-      this.authError.set('Пароль должен содержать от 6 до 128 символов');
+    const passwordErr = this.getPasswordValidationError(password);
+    if (passwordErr) {
+      this.authError.set(passwordErr);
       this.isAuthLoading.set(false);
       return { status: 'error' };
     }
@@ -824,8 +858,9 @@ export class AuthService {
     if (!/^\d{6}$/.test(cleanCode)) {
       return { ok: false, error: 'Введите 6-значный код из письма' };
     }
-    if (!this.isValidPassword(newPassword)) {
-      return { ok: false, error: 'Пароль должен содержать от 6 до 128 символов' };
+    const passwordErr = this.getPasswordValidationError(newPassword);
+    if (passwordErr) {
+      return { ok: false, error: passwordErr };
     }
     if (newPassword !== confirmPassword) {
       return { ok: false, error: 'Пароли не совпадают' };

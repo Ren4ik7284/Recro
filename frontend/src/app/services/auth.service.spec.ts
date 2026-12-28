@@ -20,7 +20,7 @@ describe('AuthService mandatory email verification gate', () => {
 
   it('rejects registration when email is empty without hitting backend', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const res = await authService.register('https://example.test', 'newuser', 'password123', '   ');
+    const res = await authService.register('https://example.test', 'newuser', 'Password123!', '   ');
     expect(res.status).toBe('error');
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(authService.isAuthenticated()).toBe(false);
@@ -41,7 +41,7 @@ describe('AuthService mandatory email verification gate', () => {
       )
     );
 
-    const res = await authService.register('https://example.test', 'newuser', 'password123', 'new@gmail.com');
+    const res = await authService.register('https://example.test', 'newuser', 'Password123!', 'new@gmail.com');
     expect(res.status).toBe('verification_required');
     expect(authService.isAuthenticated()).toBe(false);
     expect(authService.getAuthToken()).toBeNull();
@@ -64,7 +64,7 @@ describe('AuthService mandatory email verification gate', () => {
       )
     );
 
-    const loginRes = await authService.login('https://example.test', 'u2@gmail.com', 'password123');
+    const loginRes = await authService.login('https://example.test', 'u2@gmail.com', 'Password123!');
     expect(loginRes.status).toBe('verification_required');
     expect(authService.isAuthenticated()).toBe(false);
     expect(authService.pendingVerificationToken()).toBe('pending-tok-2');

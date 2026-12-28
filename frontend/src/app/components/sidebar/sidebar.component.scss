@@ -243,6 +243,8 @@
         display: flex;
         flex-direction: column;
         overflow: hidden;
+        flex: 1;
+        min-width: 0;
 
         .pl-name {
           font-size: 12px;
@@ -256,6 +258,33 @@
           font-size: 10px;
           color: var(--text-muted);
         }
+      }
+
+      .btn-pl-delete {
+        flex-shrink: 0;
+        width: 24px;
+        height: 24px;
+        border-radius: 5px;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        opacity: 0;
+        transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+
+        &:hover {
+          color: #f87171;
+          background-color: rgba(239, 68, 68, 0.14);
+        }
+      }
+
+      &:hover .btn-pl-delete,
+      &.active .btn-pl-delete,
+      .btn-pl-delete:focus-visible {
+        opacity: 1;
       }
     }
   }

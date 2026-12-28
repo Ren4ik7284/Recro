@@ -153,6 +153,18 @@
             <span class="pl-name">{{ pl.title }}</span>
             <span class="pl-count font-mono">{{ pl.trackIds.length }} {{ i18n.t('common.tracks') }}</span>
           </div>
+          <button
+            type="button"
+            class="btn-pl-delete"
+            (click)="onDeletePlaylistClick($event, pl.id, pl.title)"
+            [title]="i18n.t('catalog.deletePlaylist')"
+            [attr.aria-label]="i18n.t('catalog.deletePlaylist')"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="3 6 5 6 21 6"/>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+            </svg>
+          </button>
         </div>
       } @empty {
         <div class="empty-sidebar-note">{{ i18n.currentLang() === 'ru' ? 'Нет плейлистов' : 'No playlists yet' }}</div>

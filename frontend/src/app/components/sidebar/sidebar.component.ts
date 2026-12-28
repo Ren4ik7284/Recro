@@ -34,6 +34,7 @@ export class SidebarComponent {
   @Output() viewChange = new EventEmitter<{ view: string; playlistId?: string }>();
   @Output() triggerSmartMix = new EventEmitter<void>();
   @Output() createPlaylist = new EventEmitter<void>();
+  @Output() deletePlaylist = new EventEmitter<{ id: string; title: string }>();
   @Output() openWrapped = new EventEmitter<void>();
   @Output() openHistory = new EventEmitter<void>();
   @Output() openTimer = new EventEmitter<void>();
@@ -44,5 +45,10 @@ export class SidebarComponent {
   onMixClick() {
     this.viewChange.emit({ view: 'all' });
     this.triggerSmartMix.emit();
+  }
+
+  onDeletePlaylistClick(event: Event, id: string, title: string) {
+    event.stopPropagation();
+    this.deletePlaylist.emit({ id, title });
   }
 }
