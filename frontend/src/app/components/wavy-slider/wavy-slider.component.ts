@@ -243,12 +243,7 @@ export class WavySliderComponent implements OnInit, AfterViewInit, OnChanges, On
     if (!canvas || !this.isBrowser) return;
     try {
       const style = getComputedStyle(canvas);
-      this.cachedActiveColor =
-        this.color ||
-        style.getPropertyValue('--slider-fill-color').trim() ||
-        style.getPropertyValue('--theme-c1').trim() ||
-        style.getPropertyValue('--accent-blue').trim() ||
-        '#ffffff';
+      this.cachedActiveColor = this.color || '#ffffff';
       this.cachedRemainingColor =
         style.getPropertyValue('--slider-bg-color').trim() ||
         'rgba(255, 255, 255, 0.2)';
