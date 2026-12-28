@@ -16,6 +16,12 @@ type HmacSha256 = Hmac<Sha256>;
 
 pub const PENDING_EMAIL_VERIFY_PURPOSE: &str = "email_verification";
 pub const PENDING_EMAIL_VERIFY_TTL_SECS: i64 = 1800;
+pub const SESSION_TTL_SECS: i64 = 30 * 24 * 3600; // 30 days
+
+const KNOWN_BAD_JWT_SECRETS: &[&str] = &[
+    "super_secret_jwt_random_key_replace_in_prod",
+    "recro_production_jwt_master_secret_2026_super_stable_key_998877_permanent",
+];
 
 /// OWASP-recommended Argon2id baseline parameters (safe for 512 MB containers).
 pub const ARGON2_MEMORY_KIB: u32 = 19_456; // 19 MiB
@@ -154,6 +160,33 @@ impl Drop for VerifyEmailCodeRequest {
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+#[derive(Deserialize)]
+pub struct ResetPasswordRequest {
+    pub token: String,
+    pub new_password: String,
+}
+
+impl fmt::Debug for ResetPasswordRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResetPasswordRequest")
+            .field("token", &"[REDACTED]")
+            .field("new_password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl Drop for ResetPasswordRequest {
+    fn drop(&mut self) {
+        self.token.zeroize();
+        self.new_password.zeroize();
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct AuthResponse {
     pub token: String,
@@ -220,8 +253,12 @@ pub(crate) fn get_jwt_secret() -> &'static [u8] {
     DYNAMIC_JWT_SECRET.get_or_init(|| {
         if let Ok(val) = std::env::var("JWT_SECRET") {
             let trimmed = val.trim();
-            if !trimmed.is_empty() {
+            if KNOWN_BAD_JWT_SECRETS.contains(&trimmed) {
+                eprintln!("[SECURITY] CRITICAL: JWT_SECRET matches a known placeholder or leaked key; ignoring it and falling back to CSPRNG key.");
+            } else if trimmed.len() >= 32 {
                 return trimmed.as_bytes().to_vec();
+            } else if !trimmed.is_empty() {
+                eprintln!("[SECURITY] WARNING: JWT_SECRET is shorter than 32 bytes; ignoring weak value and falling back to CSPRNG key.");
             }
         }
 
@@ -401,13 +438,11 @@ pub fn extract_token_from_headers(headers: &HeaderMap) -> Option<&str> {
 
     if let Some(ah) = auth_header {
         let trimmed = ah.trim();
-        if let Some(stripped) = trimmed.strip_prefix("Bearer ") {
+        if let Some(stripped) = trimmed.strip_prefix("Bearer ").or_else(|| trimmed.strip_prefix("bearer ")) {
             let t = stripped.trim();
             if !t.is_empty() {
                 return Some(t);
             }
-        } else if !trimmed.is_empty() {
-            return Some(trimmed);
         }
     }
 
@@ -425,7 +460,7 @@ pub async fn create_session(
         uuid::Uuid::new_v4().simple()
     );
     let now = chrono::Utc::now().timestamp();
-    let expires_at = now + 365 * 24 * 3600;
+    let expires_at = now + SESSION_TTL_SECS;
 
     sqlx::query(
         "INSERT OR REPLACE INTO user_sessions (token, user_id, username, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
@@ -465,6 +500,18 @@ pub async fn delete_session(pool: &crate::db::DbPool, token: &str) {
     );
 }
 
+pub async fn delete_all_user_sessions(pool: &crate::db::DbPool, user_id: &str) {
+    let _ = sqlx::query("DELETE FROM user_sessions WHERE user_id = ?")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+
+    crate::turso::execute_write(
+        "DELETE FROM user_sessions WHERE user_id = ?",
+        vec![crate::turso::TursoValue::text(user_id)],
+    );
+}
+
 pub async fn authenticate_request(
     pool: &crate::db::DbPool,
     headers: &HeaderMap,
@@ -495,12 +542,8 @@ pub async fn authenticate_request(
         }
     }
 
-    // 2. Fallback to stateless JWT verification (if secret matches)
-    if let Ok(claims) = verify_jwt(token) {
-        return Ok(claims);
-    }
-
-    // 3. Fallback to Turso cloud user_sessions (handles multi-node / container restarts)
+    // 2. Fallback to Turso cloud user_sessions (handles multi-node / container restarts).
+    // Stateless JWT fallback is intentionally disabled so revoked/logged-out tokens cannot be reused.
     if let Some((user_id, username, expires_at)) = crate::turso::query_session_by_token(token).await {
         if expires_at > now {
             let _ = sqlx::query(

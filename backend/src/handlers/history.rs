@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::auth::authenticate_request;
-use crate::security::check_rate_limit;
+use crate::security::{check_rate_limit, is_safe_media_url};
 use crate::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -48,6 +48,22 @@ pub async fn record_play(
     )
     .map_err(|c| (c, Json(json!({ "error": "Превышен лимит запросов истории" }))))?;
 
+    if payload.track_id.trim().is_empty()
+        || payload.track_id.len() > 256
+        || payload.title.len() > 256
+        || payload.artist.len() > 256
+        || payload.genre.as_deref().is_some_and(|g| g.len() > 128)
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Некорректные поля записи истории" })),
+        ));
+    }
+    let safe_cover_url = payload
+        .cover_url
+        .as_deref()
+        .filter(|u| is_safe_media_url(u, true))
+        .map(|u| u.to_string());
     let played_at = chrono::Utc::now().timestamp();
 
     sqlx::query(
@@ -61,7 +77,7 @@ pub async fn record_play(
     .bind(&payload.title)
     .bind(&payload.artist)
     .bind(&payload.genre)
-    .bind(&payload.cover_url)
+    .bind(&safe_cover_url)
     .bind(payload.duration)
     .bind(played_at)
     .execute(&state.pool)
@@ -84,7 +100,7 @@ pub async fn record_play(
             crate::turso::TursoValue::text(&payload.title),
             crate::turso::TursoValue::text(&payload.artist),
             crate::turso::TursoValue::text_opt(payload.genre.clone()),
-            crate::turso::TursoValue::text_opt(payload.cover_url.clone()),
+            crate::turso::TursoValue::text_opt(safe_cover_url),
             crate::turso::TursoValue::float(payload.duration.unwrap_or(0.0)),
             crate::turso::TursoValue::int(played_at),
         ],
@@ -134,6 +150,14 @@ pub async fn get_history(
         (code, Json(json!({ "error": msg })))
     })?;
 
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("history_get:{}", claims.sub),
+        60,
+        60,
+    )
+    .map_err(|c| (c, Json(json!({ "error": "Превышен лимит запросов истории" }))))?;
+
     let rows = sqlx::query(
         r#"
         SELECT id, track_id, track_title, track_artist, track_genre, cover_url, duration, played_at
@@ -177,6 +201,14 @@ pub async fn clear_history(
     let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
+
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("history_clear:{}", claims.sub),
+        15,
+        60,
+    )
+    .map_err(|c| (c, Json(json!({ "error": "Превышен лимит очистки истории" }))))?;
 
     sqlx::query("DELETE FROM listening_history WHERE user_id = ?")
         .bind(&claims.sub)

@@ -178,12 +178,18 @@ pub async fn search_music(
     Ok(Json(combined))
 }
 
+fn is_valid_video_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 20
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn extract_video_id(url: &str) -> Option<String> {
     if let Some(idx) = url.find("v=") {
         let rest = &url[idx + 2..];
         let end = rest.find(['&', '?', '#', '/']).unwrap_or(rest.len());
         let id = &rest[..end];
-        if !id.is_empty() && id.len() <= 20 {
+        if is_valid_video_id(id) {
             return Some(id.to_string());
         }
     }
@@ -191,7 +197,7 @@ fn extract_video_id(url: &str) -> Option<String> {
         let rest = &url[idx + 9..];
         let end = rest.find(['&', '?', '#', '/']).unwrap_or(rest.len());
         let id = &rest[..end];
-        if !id.is_empty() && id.len() <= 20 {
+        if is_valid_video_id(id) {
             return Some(id.to_string());
         }
     }
@@ -213,13 +219,14 @@ pub async fn extract_info(
     )?;
 
     let url = params.url.trim();
-    if url.is_empty() || url.starts_with('-') {
+    if url.is_empty()
+        || url.starts_with('-')
+        || !(url.starts_with("http://") || url.starts_with("https://"))
+    {
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    if url.starts_with("http://") || url.starts_with("https://") {
-        check_url_ssrf(url).await?;
-    }
+    check_url_ssrf(url).await?;
 
     let _permit = match tokio::time::timeout(
         Duration::from_millis(2000),

@@ -26,7 +26,18 @@ pub struct RecommendParams {
 
 pub async fn get_recommendations(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params): Query<RecommendParams>,
+) -> Result<Json<Vec<SearchTrack>>, StatusCode> {
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(&state.endpoint_rate_limits, &format!("rec:{}", client_ip), 60, 60)?;
+    get_recommendations_inner(state, params).await
+}
+
+async fn get_recommendations_inner(
+    state: AppState,
+    params: RecommendParams,
 ) -> Result<Json<Vec<SearchTrack>>, StatusCode> {
     let track_id = params.track_id.as_deref().unwrap_or("").trim();
     let artist = params.artist.as_deref().unwrap_or("").trim();
@@ -215,7 +226,18 @@ pub struct SimilarTracksParams {
 
 pub async fn get_similar_tracks(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(params): Query<SimilarTracksParams>,
+) -> Result<Json<Vec<SearchTrack>>, StatusCode> {
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(&state.endpoint_rate_limits, &format!("similar:{}", client_ip), 60, 60)?;
+    get_similar_tracks_inner(state, params).await
+}
+
+async fn get_similar_tracks_inner(
+    state: AppState,
+    params: SimilarTracksParams,
 ) -> Result<Json<Vec<SearchTrack>>, StatusCode> {
     let title = params.title.as_deref().unwrap_or("").trim();
     let artist = params.artist.as_deref().unwrap_or("").trim();
@@ -471,26 +493,26 @@ pub async fn discover_wave(
         let st = state.clone();
         async move {
             match task {
-                WaveTask::Similar { title, artist, limit } => get_similar_tracks(
-                    State(st),
-                    Query(SimilarTracksParams {
+                WaveTask::Similar { title, artist, limit } => get_similar_tracks_inner(
+                    st,
+                    SimilarTracksParams {
                         title: Some(title),
                         artist: Some(artist),
                         limit: Some(limit),
-                    }),
+                    },
                 )
                 .await
                 .map(|Json(v)| v)
                 .unwrap_or_default(),
-                WaveTask::Recommend { artist, genre, limit } => get_recommendations(
-                    State(st),
-                    Query(RecommendParams {
+                WaveTask::Recommend { artist, genre, limit } => get_recommendations_inner(
+                    st,
+                    RecommendParams {
                         track_id: None,
                         artist: if artist.is_empty() { None } else { Some(artist) },
                         genre,
                         chart: None,
                         limit: Some(limit),
-                    }),
+                    },
                 )
                 .await
                 .map(|Json(v)| v)
@@ -561,9 +583,17 @@ pub struct TopArtistsQuery {
 }
 
 pub async fn get_top_artists(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(query): Query<TopArtistsQuery>,
 ) -> Result<Json<Vec<ChartArtist>>, StatusCode> {
-    let force = query.force.unwrap_or(false);
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(&state.endpoint_rate_limits, &format!("top_artists:{}", client_ip), 60, 60)?;
+    let mut force = query.force.unwrap_or(false);
+    if force && check_rate_limit(&state.endpoint_rate_limits, "top_artists_force_global", 2, 60).is_err() {
+        force = false;
+    }
     let mut artists = crate::spotify_charts::get_cached_spotify_top_artists(force).await;
     if let Some(limit) = query.limit {
         if limit > 0 && limit < artists.len() {
@@ -684,12 +714,14 @@ pub(super) async fn fetch_artist_latest_albums(client: &reqwest::Client, artist_
 }
 
 pub async fn get_new_releases(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(query): Query<NewReleasesQuery>,
 ) -> Result<Json<Vec<ReleaseItem>>, StatusCode> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(6))
-        .build()
-        .unwrap_or_default();
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(&state.endpoint_rate_limits, &format!("new_releases:{}", client_ip), 30, 60)?;
+    let client = state.http_client.clone();
 
     let artists_raw = query.artists.unwrap_or_default();
     let mut artist_list: Vec<String> = artists_raw

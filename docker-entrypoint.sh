@@ -11,9 +11,9 @@ if [ -n "$TURSO_API_TOKEN" ] && [ -x /usr/local/bin/turso ]; then
     /usr/local/bin/turso db export signal-db --output-file /app/data/signal.db --overwrite 2>/dev/null || echo "[Turso] Snapshot export skipped, syncing via Rust runtime."
 fi
 
-# Run Rust backend in background on port 8085
-echo "[Entrypoint] Starting Rust backend on port 8085..."
-PORT=8085 /app/signal-audio-backend &
+# Run Rust backend bound to loopback only on port 8085 (fronted by Caddy)
+echo "[Entrypoint] Starting Rust backend on 127.0.0.1:8085..."
+HOST=127.0.0.1 PORT=8085 /app/signal-audio-backend &
 BACKEND_PID=$!
 
 # Ensure backend started properly and didn't crash on initialization
@@ -46,8 +46,20 @@ if [ -n "$RENDER" ] || [ -n "$RENDER_SERVICE_ID" ] || [ -n "$RAILWAY_ENVIRONMENT
     }
 }
 
+(security_headers) {
+    header -Server
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    header X-Content-Type-Options "nosniff"
+    header X-Frame-Options "DENY"
+    header Referrer-Policy "strict-origin-when-cross-origin"
+    header Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    header X-Permitted-Cross-Domain-Policies "none"
+    header Cross-Origin-Opener-Policy "same-origin-allow-popups"
+    header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' blob: https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self' https: wss:; frame-src https://accounts.google.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+}
+
 (cors) {
-    @allowed_origin header_regexp origin Origin ^https?://(recro-player\.ru|www\.recro-player\.ru|recro-player(-[a-z0-9-]+)?\.vercel\.app|(recro|node-home)\.80\.87\.202\.157\.sslip\.io|80-87-202-157\.sslip\.io|localhost(:[0-9]+)?|127\.0\.0\.1(:[0-9]+)?)$
+    @allowed_origin header_regexp origin Origin ^(https://(recro-player\.ru|www\.recro-player\.ru|recro-player(-[a-z0-9-]+)?\.vercel\.app|(recro|node-home)\.80\.87\.202\.157\.sslip\.io|80-87-202-157\.sslip\.io)|http://(localhost|127\.0\.0\.1)(:[0-9]+)?)$
     header @allowed_origin Access-Control-Allow-Origin "{header.Origin}"
     header @allowed_origin Access-Control-Allow-Credentials "true"
     header Vary Origin
@@ -69,12 +81,14 @@ if [ -n "$RENDER" ] || [ -n "$RENDER_SERVICE_ID" ] || [ -n "$RAILWAY_ENVIRONMENT
         root * /var/www/recro/cache
         import cors
         header X-Content-Type-Options "nosniff"
+        header Content-Security-Policy "default-src 'none'; sandbox"
         header Cache-Control "public, max-age=604800, immutable"
         file_server
     }
 
     handle {
         root * /var/www/recro/frontend
+        import security_headers
         import cors
         try_files {path} {path}/ /index.html
         @nocache path /index.html /sw.js /manifest.json /manifest.webmanifest /

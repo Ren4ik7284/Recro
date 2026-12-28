@@ -16,17 +16,26 @@ use crate::auth::{
     validate_username, verify_dummy_password, verify_password, LoginRequest, RegisterRequest,
     UserInfo,
 };
-use crate::security::get_client_ip;
+use crate::security::{check_rate_limit, get_client_ip, log_security_event, mask_identifier};
 use crate::AppState;
 
 use super::*;
 
 pub async fn logout(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Response {
+    let ip = get_client_ip(&headers, Some(addr));
+    let _ = check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("logout:{}", ip),
+        30,
+        60,
+    );
     if let Some(token) = extract_token_from_headers(&headers) {
         delete_session(&state.pool, token).await;
+        log_security_event("logout", &ip, "session", "revoked");
     }
     let mut resp = Json(json!({ "status": "ok" })).into_response();
     resp.headers_mut().insert(axum::http::header::SET_COOKIE, build_logout_cookie_header());
@@ -65,6 +74,7 @@ pub(super) async fn register_impl(
         } else {
             reg_entry.0 += 1;
             if reg_entry.0 > 5 {
+                log_security_event("register_rate_limited", &ip, &mask_identifier(&payload.username), "ip_limit");
                 return Err((
                     StatusCode::TOO_MANY_REQUESTS,
                     Json(json!({ "error": "Слишком много попыток регистрации. Подождите 10 минут." })),
@@ -223,30 +233,53 @@ pub async fn login(
     Json(payload): Json<LoginRequest>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
     let clean_login = payload.login.trim().to_lowercase();
+    let masked_login = mask_identifier(&clean_login);
     let ip = get_client_ip(&headers, Some(addr));
     let acct_ip_key = format!("acct_ip:{}:{}", clean_login, ip);
+    let acct_key = format!("acct:{}", clean_login);
     let ip_key = format!("ip:{}", ip);
+    let mut had_recent_failures = false;
 
     {
         let mut attempts = state.login_attempts.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         let window = Duration::from_secs(300);
+        let acct_window = Duration::from_secs(900);
 
-        crate::security::prune_rate_limit_map(&mut attempts, now, window, 10_000);
+        crate::security::prune_rate_limit_map(&mut attempts, now, acct_window, 10_000);
 
         if !clean_login.is_empty() {
             if let Some(acct_entry) = attempts.get(&acct_ip_key) {
-                if now.duration_since(acct_entry.1) <= window && acct_entry.0 >= 5 {
-                    return Err((
-                        StatusCode::TOO_MANY_REQUESTS,
-                        Json(json!({ "error": "Слишком много неудачных попыток входа для этой связки логина и IP. Подождите 5 минут." })),
-                    ));
+                if now.duration_since(acct_entry.1) <= window {
+                    had_recent_failures = acct_entry.0 > 0;
+                    if acct_entry.0 >= 5 {
+                        log_security_event("login_blocked_brute_force", &ip, &masked_login, "acct_ip_lockout");
+                        return Err((
+                            StatusCode::TOO_MANY_REQUESTS,
+                            Json(json!({ "error": "Слишком много неудачных попыток входа для этой связки логина и IP. Подождите 5 минут." })),
+                        ));
+                    }
+                }
+            }
+            if let Some(global_acct_entry) = attempts.get(&acct_key) {
+                if now.duration_since(global_acct_entry.1) <= acct_window {
+                    if global_acct_entry.0 > 0 {
+                        had_recent_failures = true;
+                    }
+                    if global_acct_entry.0 >= 25 {
+                        log_security_event("login_blocked_brute_force", &ip, &masked_login, "acct_distributed_lockout");
+                        return Err((
+                            StatusCode::TOO_MANY_REQUESTS,
+                            Json(json!({ "error": "Слишком много неудачных попыток входа в этот аккаунт. Подождите 15 минут." })),
+                        ));
+                    }
                 }
             }
         }
 
         if let Some(ip_entry) = attempts.get(&ip_key) {
             if now.duration_since(ip_entry.1) <= window && ip_entry.0 >= 20 {
+                log_security_event("login_blocked_brute_force", &ip, &masked_login, "ip_lockout");
                 return Err((
                     StatusCode::TOO_MANY_REQUESTS,
                     Json(json!({ "error": "Слишком много неудачных запросов с вашего IP. Подождите 5 минут." })),
@@ -297,7 +330,8 @@ pub async fn login(
         let mut attempts = state.login_attempts.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         let window = Duration::from_secs(300);
-        crate::security::prune_rate_limit_map(&mut attempts, now, window, 10_000);
+        let acct_window = Duration::from_secs(900);
+        crate::security::prune_rate_limit_map(&mut attempts, now, acct_window, 10_000);
 
         if !clean_login.is_empty() {
             let entry = attempts.entry(acct_ip_key.clone()).or_insert((0, now));
@@ -305,6 +339,13 @@ pub async fn login(
                 *entry = (1, now);
             } else {
                 entry.0 += 1;
+            }
+
+            let global_entry = attempts.entry(acct_key.clone()).or_insert((0, now));
+            if now.duration_since(global_entry.1) > acct_window {
+                *global_entry = (1, now);
+            } else {
+                global_entry.0 += 1;
             }
         }
 
@@ -358,6 +399,7 @@ pub async fn login(
                 (cid, cname, cpass, cmail, cverified, cavatar, cbanner, ctags)
             } else {
                 record_attempt();
+                log_security_event("login_failed", &ip, &masked_login, "unknown_user");
                 let _ = tokio::task::spawn_blocking(|| {
                     verify_dummy_password();
                 })
@@ -384,6 +426,12 @@ pub async fn login(
 
     if !is_valid {
         record_attempt();
+        log_security_event(
+            "login_failed",
+            &ip,
+            &masked_login,
+            if password_hash.trim().is_empty() { "oauth_only_account" } else { "wrong_password" },
+        );
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "Неверный логин или пароль" })),
@@ -415,6 +463,13 @@ pub async fn login(
     {
         let mut attempts = state.login_attempts.lock().unwrap_or_else(|e| e.into_inner());
         attempts.remove(&acct_ip_key);
+        attempts.remove(&acct_key);
+    }
+
+    if had_recent_failures {
+        log_security_event("login_success_after_failures", &ip, &masked_login, "suspicious");
+    } else {
+        log_security_event("login_success", &ip, &masked_login, "ok");
     }
 
     // Block session issuance until an attached email address is verified.

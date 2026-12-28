@@ -39,6 +39,8 @@ backend/spotify_top_artists.json
 *.pem
 *.pfx
 *.p12
+*.keystore
+*.jks
 *.token
 *.crt
 id_rsa*

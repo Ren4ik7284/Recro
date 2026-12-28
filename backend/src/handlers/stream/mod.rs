@@ -39,13 +39,12 @@ pub async fn stream_audio(
     let is_prefetch = params.prefetch.unwrap_or(false);
     check_rate_limit(
         &state.endpoint_rate_limits,
-        &format!("stream:{}", client_ip),
-        if is_prefetch { 900 } else { 600 },
+        &format!("{}:{}", if is_prefetch { "stream_prefetch" } else { "stream" }, client_ip),
+        120,
         60,
     )?;
 
     let mut target = String::new();
-    eprintln!("[STREAM] New request: title={:?}, artist={:?}, id={:?}, quality={:?}, format={:?}", params.title, params.artist, params.id, params.quality, params.format);
 
     if let Some(id) = params.id.clone() {
         let id_clean = id.trim().to_string();
@@ -392,7 +391,7 @@ pub async fn stream_audio(
                 if let Some(sc_id) = params.id.as_deref().and_then(|id| id.strip_prefix("sc-")) {
                     if sc_id.chars().all(|c| c.is_ascii_digit()) {
                         if let Ok(Some(u)) = tokio::time::timeout(Duration::from_millis(2500), state.soundcloud.resolve_stream_url(sc_id)).await {
-                            eprintln!("[STREAM] SoundCloud track resolved directly by ID {}: {}", sc_id, u);
+                            eprintln!("[STREAM] SoundCloud track resolved directly by ID {}", sc_id);
                             direct_url = u;
                         }
                     }
@@ -413,7 +412,7 @@ pub async fn stream_audio(
 
                 eprintln!("[STREAM] Querying SoundCloud with sc_query={:?}", sc_query);
                 if let Ok(Some(u)) = tokio::time::timeout(Duration::from_millis(3000), state.soundcloud.search_and_resolve_stream(&sc_query)).await {
-                    eprintln!("[STREAM] SoundCloud stream resolved directly: {}", u);
+                    eprintln!("[STREAM] SoundCloud stream resolved directly");
                     direct_url = u;
                 }
             }
@@ -823,7 +822,11 @@ pub async fn stream_audio(
         ]);
     }
 
-    eprintln!("[STREAM] Spawning ffmpeg for direct_url: {}", direct_url);
+    let stream_host = reqwest::Url::parse(&direct_url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_string()))
+        .unwrap_or_else(|| "unknown".to_string());
+    eprintln!("[STREAM] Spawning ffmpeg for host: {}", stream_host);
     let mut ffmpeg_cmd = Command::new("ffmpeg");
     ffmpeg_cmd.kill_on_drop(true);
     let mut ffmpeg_child = match ffmpeg_cmd
@@ -855,7 +858,7 @@ pub async fn stream_audio(
     let first_n = match tokio::time::timeout(Duration::from_secs(12), stdout.read(&mut first_buf)).await {
         Ok(Ok(n)) if n > 0 => n,
         Ok(Ok(_)) => {
-            eprintln!("[STREAM] ffmpeg exited immediately with 0 bytes for {}", direct_url);
+            eprintln!("[STREAM] ffmpeg exited immediately with 0 bytes for host {}", stream_host);
             let _ = ffmpeg_child.kill().await;
             let _ = ffmpeg_child.wait().await;
             return Err(StatusCode::BAD_GATEWAY);
@@ -867,7 +870,7 @@ pub async fn stream_audio(
             return Err(StatusCode::BAD_GATEWAY);
         }
         Err(_) => {
-            eprintln!("[STREAM] ffmpeg first audio chunk timed out after 12s for {}", direct_url);
+            eprintln!("[STREAM] ffmpeg first audio chunk timed out after 12s for host {}", stream_host);
             let _ = ffmpeg_child.kill().await;
             let _ = ffmpeg_child.wait().await;
             return Err(StatusCode::GATEWAY_TIMEOUT);

@@ -42,12 +42,28 @@ pub struct TrackMetaPayload {
     pub synced_lyrics: Option<String>,
 }
 
+fn escape_like_pattern(input: &str) -> String {
+    input
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
 pub async fn get_track_meta(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Query(query): Query<TrackMetaQuery>,
 ) -> Result<Json<Option<TrackMetaRecord>>, StatusCode> {
+    let client_ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("track_meta_get:{}", client_ip),
+        120,
+        60,
+    )?;
     if let Some(id) = query.id.as_deref() {
-        if !id.trim().is_empty() {
+        if !id.trim().is_empty() && id.len() <= 256 {
             let res = sqlx::query_as::<_, TrackMetaRecord>(
                 "SELECT track_id, title, artist, duration, bpm, lyrics_offset_ms, synced_lyrics, updated_at FROM track_meta WHERE track_id = ?"
             )
@@ -68,12 +84,12 @@ pub async fn get_track_meta(
     if let (Some(title), Some(artist)) = (query.title.as_deref(), query.artist.as_deref()) {
         let clean_t = clean_title(title);
         let clean_a = clean_artist(artist);
-        if !clean_t.is_empty() {
+        if !clean_t.is_empty() && clean_t.len() <= 256 && clean_a.len() <= 256 {
             let res = sqlx::query_as::<_, TrackMetaRecord>(
-                "SELECT track_id, title, artist, duration, bpm, lyrics_offset_ms, synced_lyrics, updated_at FROM track_meta WHERE title LIKE ? AND artist LIKE ? LIMIT 1"
+                "SELECT track_id, title, artist, duration, bpm, lyrics_offset_ms, synced_lyrics, updated_at FROM track_meta WHERE title LIKE ? ESCAPE '\\' AND artist LIKE ? ESCAPE '\\' LIMIT 1"
             )
-            .bind(format!("%{}%", clean_t))
-            .bind(format!("%{}%", clean_a))
+            .bind(format!("%{}%", escape_like_pattern(&clean_t)))
+            .bind(format!("%{}%", escape_like_pattern(&clean_a)))
             .fetch_optional(&state.pool)
             .await
             .map_err(|e| {

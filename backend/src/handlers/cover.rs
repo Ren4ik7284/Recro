@@ -168,13 +168,15 @@ pub async fn resolve_media(
             let slice = &body[pos..];
             if let Some(end) = slice.find(".mp4") {
                 let mp4_url = &slice[..end + 4];
-                return Ok(Json(ResolveMediaResponse {
-                    success: true,
-                    media_url: mp4_url.to_string(),
-                    media_type: "video".to_string(),
-                    original_url: raw_target.to_string(),
-                    title: Some("Pinterest Animated Wallpaper".to_string()),
-                }));
+                if is_http_url(mp4_url) {
+                    return Ok(Json(ResolveMediaResponse {
+                        success: true,
+                        media_url: mp4_url.to_string(),
+                        media_type: "video".to_string(),
+                        original_url: raw_target.to_string(),
+                        title: Some("Pinterest Animated Wallpaper".to_string()),
+                    }));
+                }
             }
         }
 
@@ -227,13 +229,15 @@ pub async fn resolve_media(
         let slice = &body[pos..];
         if let Some(end) = slice.find('"') {
             let img_url = &slice[..end];
-            return Ok(Json(ResolveMediaResponse {
-                success: true,
-                media_url: img_url.to_string(),
-                media_type: "image".to_string(),
-                original_url: raw_target.to_string(),
-                title: Some("Pinterest Image".to_string()),
-            }));
+            if is_http_url(img_url) {
+                return Ok(Json(ResolveMediaResponse {
+                    success: true,
+                    media_url: img_url.to_string(),
+                    media_type: "image".to_string(),
+                    original_url: raw_target.to_string(),
+                    title: Some("Pinterest Image".to_string()),
+                }));
+            }
         }
     }
 

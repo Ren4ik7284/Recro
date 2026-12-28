@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::auth::authenticate_request;
-use crate::security::{check_rate_limit, get_client_ip};
+use crate::security::{check_rate_limit, get_client_ip, is_safe_media_url};
 use crate::AppState;
 
 const TURSO_SYNC_COOLDOWN: Duration = Duration::from_secs(10);
@@ -373,7 +373,10 @@ pub async fn save_library(
             let album = item.get("album").and_then(|v| v.as_str());
             let duration = item.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
             let audio_url = item.get("audioUrl").and_then(|v| v.as_str()).unwrap_or_default();
-            let cover_url = item.get("coverUrl").and_then(|v| v.as_str());
+            let cover_url = item
+                .get("coverUrl")
+                .and_then(|v| v.as_str())
+                .filter(|u| is_safe_media_url(u, true));
             let genre = item.get("genre").and_then(|v| v.as_str()).unwrap_or("Music");
             let format = item.get("format").and_then(|v| v.as_str()).unwrap_or("mp3");
             let bitrate = item.get("bitrate").and_then(|v| v.as_str());
@@ -386,6 +389,9 @@ pub async fn save_library(
             let added_at = item.get("addedAt").and_then(|v| v.as_str()).unwrap_or_default();
 
             if !id.is_empty() && !audio_url.is_empty() {
+                if !is_safe_media_url(audio_url, false) {
+                    continue;
+                }
                 sqlx::query(
                     r#"
                     INSERT OR REPLACE INTO tracks
@@ -450,7 +456,7 @@ pub async fn save_library(
             let cover_url = item.get("coverUrl")
                 .and_then(|v| v.as_str())
                 .map(|s| s.trim())
-                .filter(|s| !s.is_empty());
+                .filter(|s| !s.is_empty() && is_safe_media_url(s, true));
             let track_ids = item.get("trackIds").map(|v| v.to_string()).unwrap_or_else(|| "[]".to_string());
             let now = chrono::Utc::now().timestamp();
 
@@ -507,10 +513,16 @@ pub async fn save_library(
             let genre = item.get("genre").and_then(|v| v.as_str());
             let country = item.get("country").and_then(|v| v.as_str());
             let bitrate = item.get("bitrate").and_then(|v| v.as_str());
-            let favicon = item.get("favicon").and_then(|v| v.as_str());
+            let favicon = item
+                .get("favicon")
+                .and_then(|v| v.as_str())
+                .filter(|u| is_safe_media_url(u, true));
             let is_custom = if item.get("isCustom").and_then(|v| v.as_bool()).unwrap_or(true) { 1 } else { 0 };
 
             if !id.is_empty() && !stream_url.is_empty() {
+                if !is_safe_media_url(stream_url, false) {
+                    continue;
+                }
                 sqlx::query(
                     r#"
                     INSERT OR REPLACE INTO radio_stations (id, user_id, name, stream_url, genre, country, bitrate, favicon, is_custom)
@@ -576,7 +588,11 @@ pub async fn save_library(
             let album = item.get("album").and_then(|v| v.as_str()).map(|s| s.to_string());
             let duration = item.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
             let audio_url = item.get("audioUrl").and_then(|v| v.as_str()).unwrap_or_default();
-            let cover_url = item.get("coverUrl").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let cover_url = item
+                .get("coverUrl")
+                .and_then(|v| v.as_str())
+                .filter(|u| is_safe_media_url(u, true))
+                .map(|s| s.to_string());
             let genre = item.get("genre").and_then(|v| v.as_str()).unwrap_or("Music");
             let format = item.get("format").and_then(|v| v.as_str()).unwrap_or("mp3");
             let bitrate = item.get("bitrate").and_then(|v| v.as_str()).map(|s| s.to_string());
@@ -588,7 +604,7 @@ pub async fn save_library(
             let is_pl_only = if item.get("playlistOnly").and_then(|v| v.as_bool()).unwrap_or(false) { 1 } else { 0 };
             let added_at = item.get("addedAt").and_then(|v| v.as_str()).unwrap_or_default();
 
-            if !id.is_empty() && !audio_url.is_empty() {
+            if !id.is_empty() && !audio_url.is_empty() && is_safe_media_url(audio_url, false) {
                 stmts.push((
                     r#"
                     INSERT OR REPLACE INTO tracks
@@ -634,8 +650,9 @@ pub async fn save_library(
             let cover_text = item.get("coverText").and_then(|v| v.as_str()).unwrap_or("PL");
             let cover_url = item.get("coverUrl")
                 .and_then(|v| v.as_str())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty());
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty() && is_safe_media_url(s, true))
+                .map(|s| s.to_string());
             let track_ids = item.get("trackIds").map(|v| v.to_string()).unwrap_or_else(|| "[]".to_string());
 
             if !id.is_empty() {
@@ -672,10 +689,14 @@ pub async fn save_library(
             let genre = item.get("genre").and_then(|v| v.as_str()).map(|s| s.to_string());
             let country = item.get("country").and_then(|v| v.as_str()).map(|s| s.to_string());
             let bitrate = item.get("bitrate").and_then(|v| v.as_str()).map(|s| s.to_string());
-            let favicon = item.get("favicon").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let favicon = item
+                .get("favicon")
+                .and_then(|v| v.as_str())
+                .filter(|u| is_safe_media_url(u, true))
+                .map(|s| s.to_string());
             let is_custom = if item.get("isCustom").and_then(|v| v.as_bool()).unwrap_or(true) { 1 } else { 0 };
 
-            if !id.is_empty() && !stream_url.is_empty() {
+            if !id.is_empty() && !stream_url.is_empty() && is_safe_media_url(stream_url, false) {
                 stmts.push((
                     r#"
                     INSERT OR REPLACE INTO radio_stations (id, user_id, name, stream_url, genre, country, bitrate, favicon, is_custom)

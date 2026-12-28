@@ -109,7 +109,7 @@ cat << 'EOF' > "$BUILD_DIR/AndroidManifest.xml"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:hardwareAccelerated="true"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Black.NoTitleBar">
         
         <activity
@@ -650,8 +650,7 @@ public class MainActivity extends Activity {
     private static final String[] CANDIDATE_URLS = new String[]{
         "https://recro-player.vercel.app",
         "https://recro.177.3.217.64.sslip.io",
-        "https://recro.80.87.202.157.sslip.io",
-        "http://80.87.202.157"
+        "https://recro.80.87.202.157.sslip.io"
     };
     private int currentUrlIndex = 0;
     private static final int FILECHOOSER_RESULTCODE = 1;
@@ -667,8 +666,9 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     try {
+                        String safeAction = action.replaceAll("[^a-zA-Z0-9_:-]", "");
                         sInstance.webView.evaluateJavascript(
-                            "if(window.recroMediaAction){window.recroMediaAction('" + action + "');}", null);
+                            "if(window.recroMediaAction){window.recroMediaAction('" + safeAction + "');}", null);
                     } catch (Throwable t) {
                         Log.e("RecroApp", "Error sending media action: " + action, t);
                     }
@@ -785,7 +785,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setAllowFileAccess(true);
+        s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
@@ -795,7 +795,7 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(false);
 
         if (Build.VERSION.SDK_INT >= 21) {
-            s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         }
 
         String defaultUA = s.getUserAgentString();
@@ -994,15 +994,30 @@ echo "🔏 [4/4] Adding DEX and signing APK..."
 cd "$BUILD_DIR/bin"
 jar uf unaligned.apk classes.dex
 
-KEYSTORE="$ROOT_DIR/scripts/recro.keystore"
+KEYSTORE="${RECRO_KEYSTORE_PATH:-$ROOT_DIR/scripts/recro.keystore}"
+KEY_ALIAS="${RECRO_KEY_ALIAS:-recro}"
+KS_PASS="${RECRO_KEYSTORE_PASS:-}"
+KEY_PASS="${RECRO_KEY_PASS:-$KS_PASS}"
+
+if [ -z "$KS_PASS" ]; then
+  echo "❌ RECRO_KEYSTORE_PASS is required to sign the APK (do not hardcode keystore passwords in git)."
+  exit 1
+fi
+
 if [ ! -f "$KEYSTORE" ]; then
-  keytool -genkeypair -keystore "$KEYSTORE" -storepass recromusic -keypass recromusic \
-    -alias recro -keyalg RSA -keysize 2048 -validity 10000 \
+  keytool -genkeypair -keystore "$KEYSTORE" -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+    -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=Recro,OU=Player,O=Recro,L=Moscow,ST=RU,C=RU" 2>/dev/null
 fi
 
-"$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass pass:recromusic --key-pass pass:recromusic \
-  --ks-key-alias recro --out "$BUILD_DIR/recro.apk" unaligned.apk
+if [ -n "${RECRO_KEY_PASS:-}" ]; then
+  KEY_PASS_ARG="env:RECRO_KEY_PASS"
+else
+  KEY_PASS_ARG="env:RECRO_KEYSTORE_PASS"
+fi
+
+"$APKSIGNER" sign --ks "$KEYSTORE" --ks-pass env:RECRO_KEYSTORE_PASS --key-pass "$KEY_PASS_ARG" \
+  --ks-key-alias "$KEY_ALIAS" --out "$BUILD_DIR/recro.apk" unaligned.apk
 
 "$APKSIGNER" verify "$BUILD_DIR/recro.apk"
 

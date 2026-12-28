@@ -14,7 +14,7 @@ use crate::auth::{
     build_auth_cookie_header, create_session, hash_password, GoogleAuthRequest,
     UserInfo,
 };
-use crate::security::get_client_ip;
+use crate::security::{get_client_ip, log_security_event, mask_identifier};
 use crate::AppState;
 
 use super::*;
@@ -168,7 +168,7 @@ pub(super) async fn create_google_user(
         (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "Не удалось сгенерировать токен" })))
     })?;
 
-    let cookie_header = build_auth_cookie_header(&token, 365 * 24 * 3600);
+    let cookie_header = build_auth_cookie_header(&token, crate::auth::SESSION_TTL_SECS);
     let mut resp = Json(json!({
         "token": token,
         "is_new_user": true,
@@ -208,6 +208,7 @@ pub async fn google_login(
         } else {
             ip_entry.0 += 1;
             if ip_entry.0 > 20 {
+                log_security_event("google_login_rate_limited", &ip, "google", "ip_limit");
                 return Err((
                     StatusCode::TOO_MANY_REQUESTS,
                     Json(json!({ "error": "Слишком много попыток входа через Google. Подождите 5 минут." })),
@@ -247,6 +248,7 @@ pub async fn google_login(
         })?;
 
     if !resp.status().is_success() {
+        log_security_event("google_login_failed", &ip, "google", "invalid_id_token");
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "Недействительный или просроченный токен Google" })),
@@ -261,6 +263,7 @@ pub async fn google_login(
     })?;
 
     if info.iss != "https://accounts.google.com" && info.iss != "accounts.google.com" {
+        log_security_event("google_login_failed", &ip, "google", "invalid_issuer");
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "Неверный издатель токена Google (iss)" })),
@@ -268,6 +271,7 @@ pub async fn google_login(
     }
 
     if info.aud != expected_client_id {
+        log_security_event("google_login_failed", &ip, "google", "invalid_audience");
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "Токен выдан для другого Client ID" })),
@@ -387,6 +391,7 @@ pub async fn google_login(
             let existing_google_id: Option<String> = row.get("google_id");
             if let Some(ref gid) = existing_google_id {
                 if gid != &google_id {
+                    log_security_event("google_login_conflict", &ip, &mask_identifier(email), "different_google_id");
                     return Err((
                         StatusCode::CONFLICT,
                         Json(json!({ "error": "Этот email уже привязан к другому Google-аккаунту" })),
@@ -397,6 +402,7 @@ pub async fn google_login(
             // Prevent pre-hijacking: never auto-link a verified Google identity to an unverified manual email.
             let existing_email_verified = parse_email_verified_flag(&row);
             if existing_google_id.as_deref() != Some(google_id.as_str()) && !existing_email_verified {
+                log_security_event("google_login_conflict", &ip, &mask_identifier(email), "unverified_manual_account");
                 return Err((
                     StatusCode::CONFLICT,
                     Json(json!({ "error": "Этот email уже указан в неподтверждённом аккаунте. Войдите по логину и паролю." })),

@@ -31,6 +31,17 @@ pub async fn init_db() -> Result<DbPool, sqlx::Error> {
         .connect_with(connection_options)
         .await?;
 
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Some(raw_path) = db_url.strip_prefix("sqlite://") {
+            let file_path = raw_path.split('?').next().unwrap_or(raw_path);
+            if !file_path.is_empty() && file_path != ":memory:" {
+                let _ = std::fs::set_permissions(file_path, std::fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS users (
@@ -233,6 +244,29 @@ pub async fn init_db() -> Result<DbPool, sqlx::Error> {
 
     let _ = sqlx::query(
         "CREATE INDEX IF NOT EXISTS idx_email_verification_expires ON email_verification_codes(expires_at)"
+    ).execute(&pool).await;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            token_hash TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            email TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used_at INTEGER,
+            created_at INTEGER NOT NULL
+        );
+        "#,
+    )
+    .execute(&pool)
+    .await?;
+
+    let _ = sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id)"
+    ).execute(&pool).await;
+
+    let _ = sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_password_reset_expires ON password_reset_tokens(expires_at)"
     ).execute(&pool).await;
 
     sqlx::query(

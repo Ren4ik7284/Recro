@@ -1,5 +1,6 @@
 mod email_verify;
 mod google;
+mod password_reset;
 mod profile;
 mod session;
 #[cfg(test)]
@@ -7,6 +8,7 @@ mod tests;
 
 pub use email_verify::{send_email_verification_code, verify_email_code};
 pub use google::google_login;
+pub use password_reset::{forgot_password, reset_password};
 pub use profile::{get_auth_config, get_me, update_profile};
 pub use session::{login, logout, register};
 
@@ -53,7 +55,7 @@ pub(super) fn parse_email_verified_flag(row: &sqlx::sqlite::SqliteRow) -> bool {
 }
 
 pub(super) fn auth_response_with_cookie(token: String, user: UserInfo) -> Response {
-    let cookie_header = build_auth_cookie_header(&token, 365 * 24 * 3600);
+    let cookie_header = build_auth_cookie_header(&token, crate::auth::SESSION_TTL_SECS);
     let mut resp = Json(AuthResponse { token, user }).into_response();
     resp.headers_mut().insert(axum::http::header::SET_COOKIE, cookie_header);
     resp

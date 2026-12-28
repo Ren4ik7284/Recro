@@ -8,6 +8,77 @@ use std::time::{Duration, Instant};
 
 const MAX_RATE_LIMIT_ENTRIES: usize = 10_000;
 
+fn sanitize_log_field(raw: &str, max_len: usize) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control())
+        .take(max_len)
+        .collect::<String>()
+}
+
+/// Masks email addresses (`a***@g***.com`) or usernames (`al***`) for safe security logging.
+pub fn mask_identifier(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "anonymous".to_string();
+    }
+    let clean = sanitize_log_field(trimmed, 128);
+    if let Some((local, domain)) = clean.split_once('@') {
+        let local_prefix: String = local.chars().take(1).collect();
+        let masked_domain = if let Some((name, tld)) = domain.rsplit_once('.') {
+            let dom_prefix: String = name.chars().take(1).collect();
+            format!("{}***.{}", dom_prefix, sanitize_log_field(tld, 16))
+        } else {
+            "***".to_string()
+        };
+        format!("{}***@{}", local_prefix, masked_domain)
+    } else {
+        let prefix: String = clean.chars().take(2).collect();
+        format!("{}***", prefix)
+    }
+}
+
+/// Emits a structured single-line security event to stderr without exposing secrets or raw tokens.
+pub fn log_security_event(event: &str, ip: &str, actor: &str, details: &str) {
+    let ts = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let payload = serde_json::json!({
+        "ts": ts,
+        "level": "SECURITY",
+        "event": sanitize_log_field(event, 64),
+        "ip": sanitize_log_field(ip, 64),
+        "actor": sanitize_log_field(actor, 64),
+        "details": sanitize_log_field(details, 256),
+    });
+    eprintln!("[SECURITY] {}", payload);
+}
+
+/// Validates that a user-supplied URL uses a safe scheme (`https://`, `http://`, single-slash relative path,
+/// or optionally raster base64 `data:image/*` — strictly rejecting `javascript:`, `vbscript:`, SVG data URIs,
+/// protocol-relative `//`, whitespace, and control characters).
+pub fn is_safe_media_url(raw: &str, allow_data_image: bool) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return false;
+    }
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return reqwest::Url::parse(trimmed).is_ok();
+    }
+    if lower.starts_with('/') && !lower.starts_with("//") && !lower.starts_with("/\\") {
+        return true;
+    }
+    if allow_data_image {
+        return lower.starts_with("data:image/png;base64,")
+            || lower.starts_with("data:image/jpeg;base64,")
+            || lower.starts_with("data:image/jpg;base64,")
+            || lower.starts_with("data:image/webp;base64,")
+            || lower.starts_with("data:image/gif;base64,");
+    }
+    false
+}
+
 pub fn is_private_or_restricted_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_restricted_ipv4(v4),
@@ -94,12 +165,14 @@ pub async fn check_url_ssrf(url_str: &str) -> Result<(), StatusCode> {
 
     let host = parsed_url.host_str().ok_or(StatusCode::BAD_REQUEST)?;
     if is_blocked_hostname(host) {
+        log_security_event("ssrf_blocked_host", "internal", "outbound", &sanitize_log_field(host, 64));
         return Err(StatusCode::FORBIDDEN);
     }
 
     let clean_host = host.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = clean_host.parse::<IpAddr>() {
         return if is_private_or_restricted_ip(ip) {
+            log_security_event("ssrf_blocked_ip", "internal", "outbound", &ip.to_string());
             Err(StatusCode::FORBIDDEN)
         } else {
             Ok(())
@@ -116,6 +189,7 @@ pub async fn check_url_ssrf(url_str: &str) -> Result<(), StatusCode> {
     for addr in addrs {
         resolved = true;
         if is_private_or_restricted_ip(addr.ip()) {
+            log_security_event("ssrf_blocked_resolved_ip", "internal", "outbound", &addr.ip().to_string());
             return Err(StatusCode::FORBIDDEN);
         }
     }
@@ -232,6 +306,7 @@ pub fn get_client_ip(
 
     if trust_proxy {
         // Parse X-Forwarded-For right-to-left: trusted proxies append on the right, attacker controls the left.
+        let mut fallback_private_ip: Option<IpAddr> = None;
         if let Some(forwarded) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
             let parsed_ips: Vec<IpAddr> = forwarded
                 .split(',')
@@ -244,19 +319,24 @@ pub fn get_client_ip(
             {
                 return public_ip.to_string();
             }
-            if let Some(last_ip) = parsed_ips.last() {
-                return last_ip.to_string();
+            fallback_private_ip = parsed_ips.last().copied();
+        }
+        // If X-Forwarded-For contained only loopback/private proxy hops (e.g. cloudflared -> Caddy),
+        // prefer a public IP from X-Real-IP / CF-Connecting-IP before falling back to loopback.
+        for hdr in ["x-real-ip", "cf-connecting-ip"] {
+            if let Some(val) = headers.get(hdr).and_then(|v| v.to_str().ok()) {
+                if let Ok(ip) = val.trim().parse::<IpAddr>() {
+                    if !is_private_or_restricted_ip(ip) {
+                        return ip.to_string();
+                    }
+                    if fallback_private_ip.is_none() {
+                        fallback_private_ip = Some(ip);
+                    }
+                }
             }
         }
-        if let Some(real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-            if let Ok(ip) = real_ip.trim().parse::<IpAddr>() {
-                return ip.to_string();
-            }
-        }
-        if let Some(cf_ip) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()) {
-            if let Ok(ip) = cf_ip.trim().parse::<IpAddr>() {
-                return ip.to_string();
-            }
+        if let Some(ip) = fallback_private_ip {
+            return ip.to_string();
         }
     }
 

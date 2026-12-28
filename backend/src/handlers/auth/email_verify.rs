@@ -11,7 +11,7 @@ use crate::auth::{
     EmailVerifyPrincipal,
     UserInfo, VerifyEmailCodeRequest,
 };
-use crate::security::get_client_ip;
+use crate::security::{get_client_ip, log_security_event, mask_identifier};
 use crate::AppState;
 
 use super::*;
@@ -243,7 +243,7 @@ pub async fn verify_email_code(
             .into_response();
             resp.headers_mut().insert(
                 axum::http::header::SET_COOKIE,
-                build_auth_cookie_header(&session_token, 365 * 24 * 3600),
+                build_auth_cookie_header(&session_token, crate::auth::SESSION_TTL_SECS),
             );
             return Ok(resp);
         }
@@ -342,6 +342,12 @@ pub async fn verify_email_code(
 
     if !crate::email::verify_code_hash(&user_id, &email, &clean_code, &code_hash, get_jwt_secret()) {
         let remaining = (crate::email::MAX_VERIFY_ATTEMPTS - (attempts + 1)).max(0);
+        log_security_event(
+            "email_verify_failed",
+            &ip,
+            &mask_identifier(&email),
+            if remaining == 0 { "attempts_exhausted" } else { "wrong_code" },
+        );
         if remaining == 0 {
             let _ = sqlx::query("DELETE FROM email_verification_codes WHERE user_id = ? AND code_hash = ?")
                 .bind(&user_id)
@@ -446,7 +452,7 @@ pub async fn verify_email_code(
         .into_response();
         resp.headers_mut().insert(
             axum::http::header::SET_COOKIE,
-            build_auth_cookie_header(&session_token, 365 * 24 * 3600),
+            build_auth_cookie_header(&session_token, crate::auth::SESSION_TTL_SECS),
         );
         return Ok(resp);
     }

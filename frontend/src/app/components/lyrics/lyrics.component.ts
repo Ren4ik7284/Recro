@@ -38,6 +38,14 @@ export class LyricsComponent {
 
   readonly isPhoneScreen = signal<boolean>(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
 
+  safeBgCoverUrl(raw: string | undefined | null): string | null {
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const safe = encodeURI(trimmed).replace(/['"()\\]/g, (c) => `\\${c}`);
+    return `url("${safe}")`;
+  }
+
   @ViewChild('lyricsScrollContainer') scrollContainer?: ElementRef<HTMLDivElement>;
 
   @HostListener('window:resize')

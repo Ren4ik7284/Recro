@@ -1,8 +1,9 @@
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use serde_json::{json, Value};
 use sqlx::Row;
+use std::net::SocketAddr;
 
 use crate::auth::{
     authenticate_request,
@@ -10,14 +11,19 @@ use crate::auth::{
     validate_username, AuthConfigResponse, UpdateProfileRequest,
     UserInfo,
 };
+use crate::security::{check_rate_limit, get_client_ip, is_safe_media_url};
 use crate::AppState;
 
 use super::*;
 
 pub async fn get_me(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<Json<UserInfo>, (StatusCode, Json<Value>)> {
+    let ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(&state.endpoint_rate_limits, &format!("auth_me:{}", ip), 120, 60)
+        .map_err(|code| (code, Json(json!({ "error": "Слишком много запросов" }))))?;
     let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
@@ -245,16 +251,7 @@ pub async fn update_profile(
         if trimmed.len() > 2048 {
             return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": "URL изображения слишком длинный" }))));
         }
-        let lower = trimmed.to_ascii_lowercase();
-        let valid_scheme = lower.starts_with("https://")
-            || lower.starts_with("http://")
-            || lower.starts_with('/')
-            || lower.starts_with("data:image/png;base64,")
-            || lower.starts_with("data:image/jpeg;base64,")
-            || lower.starts_with("data:image/jpg;base64,")
-            || lower.starts_with("data:image/webp;base64,")
-            || lower.starts_with("data:image/gif;base64,");
-        if !valid_scheme {
+        if !is_safe_media_url(trimmed, true) {
             return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": "Недопустимый формат URL изображения" }))));
         }
         Ok(Some(trimmed.to_string()))
@@ -345,17 +342,23 @@ pub async fn update_profile(
     }))
 }
 
-pub async fn get_auth_config() -> Json<AuthConfigResponse> {
+pub async fn get_auth_config(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Json<AuthConfigResponse>, StatusCode> {
+    let ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(&state.endpoint_rate_limits, &format!("auth_cfg:{}", ip), 60, 60)?;
     let client_id = std::env::var("GOOGLE_CLIENT_ID")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .or_else(|| Some("248976454900-cs1ni5j4idhdgs5e8docklsruqlrio3v.apps.googleusercontent.com".to_string()));
     let enabled = client_id.is_some();
-    Json(AuthConfigResponse {
+    Ok(Json(AuthConfigResponse {
         google_client_id: client_id,
         google_auth_enabled: enabled,
         email_verification_enabled: crate::email::is_email_verification_configured(),
-    })
+    }))
 }
 

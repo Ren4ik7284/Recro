@@ -12,7 +12,7 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::auth::authenticate_request;
-use crate::security::{check_rate_limit, get_client_ip};
+use crate::security::{check_rate_limit, get_client_ip, log_security_event, mask_identifier};
 use crate::AppState;
 
 static BG_TRANSCODE_SEM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
@@ -118,6 +118,34 @@ fn sniff_allowed_image_ext(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn sanitize_display_filename(raw: &str) -> String {
+    let base = raw
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("wallpaper");
+    let clean: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '"' | '<' | '>' | '|'))
+        .take(120)
+        .collect();
+    let trimmed = clean.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "wallpaper".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn is_allowed_upload_extension(filename: &str) -> bool {
+    let Some((_, ext)) = filename.rsplit_once('.') else {
+        return true; // Allow extension-less blobs; magic bytes are strictly enforced
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "jpg" | "jpeg" | "png" | "webp" | "gif" | "mp4" | "webm" | "mov" | "mkv" | "avi"
+    )
+}
+
 fn looks_like_allowed_video_or_gif(bytes: &[u8]) -> bool {
     if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         return true;
@@ -212,6 +240,7 @@ pub async fn upload_background(
             (status, Json(json!({ "error": msg })))
         })?;
         if data.len() > MAX_BG_UPLOAD_BYTES {
+            log_security_event("bg_upload_rejected", &client_ip, &mask_identifier(&claims.username), "too_large");
             return Err((
                 StatusCode::PAYLOAD_TOO_LARGE,
                 Json(json!({ "error": "Background file exceeds 25 MB limit" })),
@@ -231,17 +260,28 @@ pub async fn upload_background(
         }
     };
 
+    let safe_name = sanitize_display_filename(&original_name);
+    if !is_allowed_upload_extension(&safe_name) {
+        log_security_event("bg_upload_rejected", &client_ip, &mask_identifier(&claims.username), "disallowed_extension");
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Unsupported file extension (allowed: jpg, png, webp, gif, mp4, webm, mov, mkv, avi)" })),
+        ));
+    }
+
     let file_id = Uuid::new_v4().to_string();
-    let lower_name = original_name.to_lowercase();
+    let lower_name = safe_name.to_lowercase();
     let is_video = content_type.starts_with("video/")
         || lower_name.ends_with(".mp4")
         || lower_name.ends_with(".webm")
         || lower_name.ends_with(".mov")
-        || lower_name.ends_with(".mkv");
+        || lower_name.ends_with(".mkv")
+        || lower_name.ends_with(".avi");
     let is_gif = content_type.contains("gif") || lower_name.ends_with(".gif");
 
     if is_video || is_gif {
         if !looks_like_allowed_video_or_gif(&raw_data) {
+            log_security_event("bg_upload_rejected", &client_ip, &mask_identifier(&claims.username), "invalid_video_magic");
             return Err((
                 StatusCode::BAD_REQUEST,
                 Json(json!({ "error": "Unsupported or invalid video/GIF file format" })),
@@ -281,6 +321,10 @@ pub async fn upload_background(
         let mut cmd = Command::new("ffmpeg");
         cmd.kill_on_drop(true);
         cmd.args([
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
             "-y",
             "-protocol_whitelist",
             "file,pipe",
@@ -336,7 +380,7 @@ pub async fn upload_background(
                 "status": "ok",
                 "url": format!("/cache/backgrounds/{}", out_filename),
                 "mediaType": "video",
-                "name": original_name,
+                "name": safe_name,
                 "size": final_size
             })));
         }
@@ -348,6 +392,7 @@ pub async fn upload_background(
         ))
     } else {
         let Some(ext) = sniff_allowed_image_ext(&raw_data) else {
+            log_security_event("bg_upload_rejected", &client_ip, &mask_identifier(&claims.username), "invalid_image_magic");
             return Err((
                 StatusCode::BAD_REQUEST,
                 Json(json!({ "error": "Unsupported image format (JPEG, PNG, WEBP, GIF only)" })),
@@ -368,7 +413,7 @@ pub async fn upload_background(
             "status": "ok",
             "url": format!("/cache/backgrounds/{}", out_filename),
             "mediaType": "image",
-            "name": original_name,
+            "name": safe_name,
             "size": raw_data.len()
         })))
     }

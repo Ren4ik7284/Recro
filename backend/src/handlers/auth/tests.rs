@@ -70,6 +70,20 @@
         .await
         .unwrap();
 
+        sqlx::query(
+            "CREATE TABLE password_reset_tokens (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                email TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                used_at INTEGER,
+                created_at INTEGER NOT NULL
+            )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
         let (sync_channel, _) = tokio::sync::broadcast::channel(16);
         AppState {
             pool,
@@ -628,4 +642,157 @@
         assert_eq!(json["user"]["email"], "alex.new@gmail.com");
         assert_eq!(json["user"]["email_verified"], true);
         assert!(json["token"].as_str().unwrap_or("").starts_with("rs_"));
+    }
+
+    #[tokio::test]
+    async fn test_password_reset_is_single_use_and_revokes_sessions() {
+        use crate::auth::{create_session, ForgotPasswordRequest, ResetPasswordRequest};
+        use crate::email::{generate_password_reset_token, hash_password_reset_token};
+
+        let state = make_test_state().await;
+        let addr: SocketAddr = "127.0.0.1:4242".parse().unwrap();
+        let uid = "u-reset";
+        let old_session_headers =
+            seed_user_with_session(&state, uid, "ResetUser", "reset@gmail.com", true).await;
+        let second_session = create_session(&state.pool, uid, "ResetUser").await.unwrap();
+
+        // Unknown email returns the same generic 200 OK to prevent email enumeration
+        let unknown_res = forgot_password(
+            State(state.clone()),
+            ConnectInfo(addr),
+            HeaderMap::new(),
+            Json(ForgotPasswordRequest {
+                email: "nobody@gmail.com".to_string(),
+            }),
+        )
+        .await
+        .expect("forgot password should return generic ok");
+        assert_eq!(unknown_res.0["status"], "ok");
+
+        // Seed a valid single-use reset token (stored hashed only)
+        let raw_token = generate_password_reset_token();
+        let token_hash = hash_password_reset_token(&raw_token);
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query(
+            "INSERT INTO password_reset_tokens (token_hash, user_id, email, expires_at, used_at, created_at)
+             VALUES (?, ?, ?, ?, NULL, ?)",
+        )
+        .bind(&token_hash)
+        .bind(&uid)
+        .bind("reset@gmail.com")
+        .bind(now + 1800)
+        .bind(now)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+
+        // First use succeeds, rotates password hash to Argon2id, revokes all sessions
+        let ok_resp = reset_password(
+            State(state.clone()),
+            ConnectInfo(addr),
+            HeaderMap::new(),
+            Json(ResetPasswordRequest {
+                token: raw_token.clone(),
+                new_password: "new_strong_password_123".to_string(),
+            }),
+        )
+        .await
+        .expect("first reset use should succeed");
+        assert_eq!(ok_resp.status(), StatusCode::OK);
+
+        let stored_hash: String =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+                .bind(&uid)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert!(stored_hash.starts_with("$argon2id$"));
+        assert!(verify_password("new_strong_password_123", &stored_hash));
+
+        // All previous sessions must be revoked immediately
+        assert!(authenticate_request(&state.pool, &old_session_headers).await.is_err());
+        let mut second_headers = HeaderMap::new();
+        second_headers.insert(AUTHORIZATION, format!("Bearer {}", second_session).parse().unwrap());
+        assert!(authenticate_request(&state.pool, &second_headers).await.is_err());
+
+        // Replaying the same one-time link MUST fail
+        let replay = reset_password(
+            State(state.clone()),
+            ConnectInfo(addr),
+            HeaderMap::new(),
+            Json(ResetPasswordRequest {
+                token: raw_token,
+                new_password: "another_password_456".to_string(),
+            }),
+        )
+        .await;
+        assert_eq!(replay.unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        // Expired token MUST fail
+        let expired_token = generate_password_reset_token();
+        let expired_hash = hash_password_reset_token(&expired_token);
+        sqlx::query(
+            "INSERT INTO password_reset_tokens (token_hash, user_id, email, expires_at, used_at, created_at)
+             VALUES (?, ?, ?, ?, NULL, ?)",
+        )
+        .bind(&expired_hash)
+        .bind(&uid)
+        .bind("reset@gmail.com")
+        .bind(now - 10)
+        .bind(now - 1900)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let expired = reset_password(
+            State(state),
+            ConnectInfo(addr),
+            HeaderMap::new(),
+            Json(ResetPasswordRequest {
+                token: expired_token,
+                new_password: "expired_password_789".to_string(),
+            }),
+        )
+        .await;
+        assert_eq!(expired.unwrap_err().0, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn test_safe_media_url_and_mask_identifier() {
+        use crate::security::{is_safe_media_url, mask_identifier};
+
+        assert!(is_safe_media_url("https://example.com/a.jpg", false));
+        assert!(is_safe_media_url("/api/cover?url=abc", false));
+        assert!(is_safe_media_url("data:image/png;base64,AAAA", true));
+        assert!(!is_safe_media_url("data:image/svg+xml;base64,PHN2Zz4=", true));
+        assert!(!is_safe_media_url("data:text/html,<script>alert(1)</script>", true));
+        assert!(!is_safe_media_url("javascript:alert(1)", true));
+        assert!(!is_safe_media_url("//evil.com/x.png", true));
+        assert!(!is_safe_media_url("https://evil.com/a\nb", false));
+
+        assert_eq!(mask_identifier("alice@gmail.com"), "a***@g***.com");
+        assert_eq!(mask_identifier("ren4ik"), "re***");
+        assert_eq!(mask_identifier(""), "anonymous");
+    }
+
+    #[test]
+    fn test_get_client_ip_falls_through_loopback_xff_to_cf_header() {
+        use crate::security::get_client_ip;
+
+        let prev = std::env::var("TRUST_PROXY").ok();
+        std::env::set_var("TRUST_PROXY", "true");
+
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "127.0.0.1".parse().unwrap());
+        headers.insert("cf-connecting-ip", "1.1.1.1".parse().unwrap());
+        assert_eq!(get_client_ip(&headers, None), "1.1.1.1");
+
+        // When XFF already has a public IP on the right, XFF wins over CF-Connecting-IP
+        headers.insert("x-forwarded-for", "8.8.8.8, 127.0.0.1".parse().unwrap());
+        assert_eq!(get_client_ip(&headers, None), "8.8.8.8");
+
+        if let Some(v) = prev {
+            std::env::set_var("TRUST_PROXY", v);
+        } else {
+            std::env::remove_var("TRUST_PROXY");
+        }
     }

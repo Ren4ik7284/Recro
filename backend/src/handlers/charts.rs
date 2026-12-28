@@ -1,11 +1,12 @@
 use axum::{
-    extract::{Path, State},
-    http::StatusCode,
+    extract::{ConnectInfo, Path, State},
+    http::{HeaderMap, StatusCode},
     Json,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::net::SocketAddr;
 use std::path::{Path as StdPath, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -14,6 +15,7 @@ use tokio::sync::RwLock;
 
 use crate::config::get_base_url;
 use crate::models::SearchTrack;
+use crate::security::{check_rate_limit, get_client_ip};
 use crate::AppState;
 
 const CACHE_TTL_SECS: u64 = 4 * 3600; // 4 hours
@@ -566,8 +568,12 @@ fn build_chart_detail(chart_id: &str, tracks: Vec<SearchTrack>) -> ChartDetail {
 }
 
 pub async fn list_charts(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<ChartSummary>>, StatusCode> {
+    let ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(&state.endpoint_rate_limits, &format!("charts:{}", ip), 120, 60)?;
     let chart_ids = ["ru-top", "global-top", "world-hits", "global-editors", "viral-trends", "soundcloud-top"];
     let mut summaries = Vec::new();
 
@@ -606,9 +612,13 @@ pub async fn list_charts(
 }
 
 pub async fn get_chart_by_id(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Path(chart_id): Path<String>,
 ) -> Result<Json<ChartDetail>, StatusCode> {
+    let ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(&state.endpoint_rate_limits, &format!("charts:{}", ip), 120, 60)?;
     if !is_valid_chart_id(&chart_id) {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -763,8 +773,12 @@ pub async fn get_or_update_popular_albums(base_url: &str) -> Vec<ReleaseItem> {
 }
 
 pub async fn get_home_explore(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
 ) -> Result<Json<HomeExploreData>, StatusCode> {
+    let ip = get_client_ip(&headers, Some(addr));
+    check_rate_limit(&state.endpoint_rate_limits, &format!("home:{}", ip), 120, 60)?;
     let base_url = get_base_url();
 
     // Fetch all explore sections concurrently with a bounded deadline so blocked upstream

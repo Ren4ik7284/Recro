@@ -767,16 +767,67 @@ export class AuthService {
     return this.updateProfile({ profile_tags: tagsStr }, backendUrl);
   }
 
+  async requestPasswordReset(backendUrl: string, email: string): Promise<{ ok: boolean; message?: string; error?: string }> {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!this.isValidEmail(cleanEmail)) {
+      return { ok: false, error: 'Введите корректный email' };
+    }
+    const base = this.getEffectiveBackendUrl(backendUrl);
+    try {
+      const res = await fetch(`${base}/api/auth/password/forgot`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Не удалось отправить запрос на сброс пароля' };
+      }
+      return { ok: true, message: data?.message };
+    } catch {
+      return { ok: false, error: 'Не удалось подключиться к серверу' };
+    }
+  }
+
+  async confirmPasswordReset(backendUrl: string, token: string, newPassword: string): Promise<{ ok: boolean; message?: string; error?: string }> {
+    if (!token || !/^[a-fA-F0-9]{64}$/.test(token.trim())) {
+      return { ok: false, error: 'Некорректная ссылка сброса пароля' };
+    }
+    if (!this.isValidPassword(newPassword)) {
+      return { ok: false, error: 'Пароль должен содержать от 6 до 128 символов' };
+    }
+    const base = this.getEffectiveBackendUrl(backendUrl);
+    try {
+      const res = await fetch(`${base}/api/auth/password/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ token: token.trim().toLowerCase(), new_password: newPassword }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        return { ok: false, error: data?.error || 'Ссылка недействительна или истекла' };
+      }
+      this.clearAuthTokensOnly();
+      return { ok: true, message: data?.message };
+    } catch {
+      return { ok: false, error: 'Не удалось подключиться к серверу' };
+    }
+  }
+
   logout() {
     this.clearSession(true);
   }
 
   private clearSession(callBackend = true) {
+    const authHeaders = this.getAuthHeaders();
     this.pendingVerificationToken.set(null);
     this.clearAuthTokensOnly();
     if (callBackend && typeof window !== 'undefined') {
       fetch(`${this.getEffectiveBackendUrl()}/api/auth/logout`, {
         method: 'POST',
+        headers: authHeaders,
         credentials: 'include',
       }).catch(() => {});
     }

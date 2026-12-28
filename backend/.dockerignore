@@ -7,6 +7,10 @@ cookies*.txt
 *.db-wal
 .env
 .env.*
+*.keystore
+*.jks
+*.pem
+*.key
 charts_cache
 cache
 dist_frontend

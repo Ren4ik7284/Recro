@@ -220,7 +220,8 @@ ipcMain.on('recro:track-info', (event, track) => {
   updateTrayMenu();
 });
 
-ipcMain.on('recro:minimize-tray', () => {
+ipcMain.on('recro:minimize-tray', (event) => {
+  if (!isTrustedSender(event)) return;
   mainWindow?.hide();
   updateTrayMenu();
 });

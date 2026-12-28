@@ -25,8 +25,8 @@ use tower_http::services::{ServeDir, ServeFile};
 use config::{ensure_cookies_on_start, init_cookies_from_env};
 use db::{init_db, DbPool};
 use handlers::auth::{
-    get_auth_config, get_me, google_login, login, logout, register,
-    send_email_verification_code, update_profile, verify_email_code,
+    forgot_password, get_auth_config, get_me, google_login, login, logout, register,
+    reset_password, send_email_verification_code, update_profile, verify_email_code,
 };
 use handlers::cover::{health_check, proxy_cover};
 use handlers::history::{clear_history, get_history, record_play};
@@ -144,10 +144,10 @@ async fn main() {
                     g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(86400));
                 }
                 if let Ok(mut g) = cleanup_state.login_attempts.lock() {
-                    g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(600));
+                    g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(900));
                 }
                 if let Ok(mut g) = cleanup_state.endpoint_rate_limits.lock() {
-                    g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(120));
+                    g.retain(|_, (_, at)| now.duration_since(*at) < std::time::Duration::from_secs(900));
                 }
             }
         });
@@ -257,6 +257,8 @@ async fn main() {
         .route("/api/auth/config", get(get_auth_config))
         .route("/api/auth/email/send-code", post(send_email_verification_code))
         .route("/api/auth/email/verify-code", post(verify_email_code))
+        .route("/api/auth/password/forgot", post(forgot_password))
+        .route("/api/auth/password/reset", post(reset_password))
         .route("/api/auth/google", post(google_login))
         .route("/api/sync", get(get_library).post(save_library))
         .route("/api/sync/events", get(handlers::library::sync_events))
@@ -358,6 +360,17 @@ async fn security_headers_middleware(
         axum::http::header::HeaderName::from_static("x-permitted-cross-domain-policies"),
         axum::http::HeaderValue::from_static("none"),
     );
+    if !headers.contains_key(axum::http::header::CONTENT_SECURITY_POLICY) {
+        let csp = if is_https {
+            "default-src 'self'; script-src 'self' 'unsafe-inline' blob: https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self' https: wss:; frame-src https://accounts.google.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+        } else {
+            "default-src 'self'; script-src 'self' 'unsafe-inline' blob: https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: http:; media-src 'self' blob: data: https: http:; connect-src 'self' https: http: ws: wss:; frame-src https://accounts.google.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+        };
+        headers.insert(
+            axum::http::header::CONTENT_SECURITY_POLICY,
+            axum::http::HeaderValue::from_static(csp),
+        );
+    }
     if is_https {
         headers.insert(
             axum::http::header::STRICT_TRANSPORT_SECURITY,

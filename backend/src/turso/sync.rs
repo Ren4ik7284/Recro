@@ -578,7 +578,6 @@ pub async fn sync_down_on_boot(pool: &DbPool) {
                     .bind(created_at)
                     .execute(pool)
                     .await;
-                    println!("[Turso] Restored user '{}' (id: {}) from cloud database.", username, id);
                 }
             }
             if count > 0 {

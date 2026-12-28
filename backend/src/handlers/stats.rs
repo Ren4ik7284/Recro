@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::auth::authenticate_request;
+use crate::security::check_rate_limit;
 use crate::AppState;
 
 #[derive(Debug, Serialize)]
@@ -57,6 +58,14 @@ pub async fn get_wrapped(
     let claims = authenticate_request(&state.pool, &headers).await.map_err(|(code, msg)| {
         (code, Json(json!({ "error": msg })))
     })?;
+
+    check_rate_limit(
+        &state.endpoint_rate_limits,
+        &format!("stats_wrapped:{}", claims.sub),
+        20,
+        60,
+    )
+    .map_err(|c| (c, Json(json!({ "error": "Превышен лимит запросов статистики" }))))?;
 
     let total_row = sqlx::query(
         r#"
