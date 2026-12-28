@@ -540,13 +540,40 @@
       </div>
 
       <div class="profile-account-box">
+        @if (authService.isAuthenticated()) {
+          <div class="account-action-row">
+            <div class="account-action-meta">
+              <span class="account-action-title font-mono">
+                {{ i18n.currentLang() === 'ru' ? 'Перенести медиатеку' : 'Import library' }}
+              </span>
+              <span class="account-action-desc font-mono">
+                {{ i18n.currentLang() === 'ru' ? 'Яндекс.Музыка, Spotify, VK Музыка, Deezer, CSV / JSON / TXT' : 'Yandex Music, Spotify, VK Music, Deezer, CSV / JSON / TXT' }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn-account-action btn-account-download font-mono"
+              (click)="isImportModalOpen.set(true)"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span>{{ i18n.currentLang() === 'ru' ? 'Импорт' : 'Import' }}</span>
+            </button>
+          </div>
+
+          <div class="account-action-divider"></div>
+        }
+
         <div class="account-action-row">
           <div class="account-action-meta">
             <span class="account-action-title font-mono">
               {{ i18n.currentLang() === 'ru' ? 'Скачать Recro на ПК' : 'Download Recro for PC' }}
             </span>
             <span class="account-action-desc font-mono">
-              {{ i18n.currentLang() === 'ru' ? 'Десктопный клиент (Linux AppImage / DEB / RPM)' : 'Desktop client (Linux AppImage / DEB / RPM)' }}
+              {{ i18n.currentLang() === 'ru' ? 'Десктопный клиент (Windows .exe / Linux AppImage / DEB)' : 'Desktop client (Windows .exe / Linux AppImage / DEB)' }}
             </span>
           </div>
           <button
@@ -1155,4 +1182,9 @@
       </div>
     </div>
   }
+
+  <app-import-modal
+    [isOpen]="isImportModalOpen()"
+    (closeModal)="isImportModalOpen.set(false)"
+  ></app-import-modal>
 </div>

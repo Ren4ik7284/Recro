@@ -10,6 +10,7 @@ import { PwaService } from '../../services/pwa.service';
 import { ThemeService } from '../../services/theme.service';
 import { I18nService } from '../../services/i18n.service';
 import { Playlist } from '../../models/track.model';
+import { ImportModalComponent } from '../import-modal/import-modal.component';
 import { 
   AVATAR_PRESETS, 
   BANNER_PRESETS, 
@@ -51,7 +52,7 @@ export interface ProfileArtist {
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ImportModalComponent],
   templateUrl: './profile.component.html',
   styleUrls: ['./profile.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -86,6 +87,7 @@ export class ProfileComponent {
   readonly isBannerModalOpen = signal<boolean>(false);
   readonly isAddTagOpen = signal<boolean>(false);
   readonly isAchievementsModalOpen = signal<boolean>(false);
+  readonly isImportModalOpen = signal<boolean>(false);
   readonly isEditPlaylistCoverOpen = signal<boolean>(false);
   readonly selectedPlaylistForCover = signal<Playlist | null>(null);
   readonly editPlaylistCoverUrl = signal<string>('');

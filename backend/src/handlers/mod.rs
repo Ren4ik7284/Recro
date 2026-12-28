@@ -3,6 +3,7 @@ pub mod background;
 pub mod charts;
 pub mod cover;
 pub mod history;
+pub mod import;
 pub mod library;
 pub mod search;
 pub mod lyrics;

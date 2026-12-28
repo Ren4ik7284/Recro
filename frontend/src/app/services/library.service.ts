@@ -2274,6 +2274,14 @@ export class LibraryService implements OnDestroy {
     return newPl;
   }
 
+  applyImportedBatch(nextTracks: Track[], nextPlaylists: Playlist[]): void {
+    this.tracks.set(nextTracks);
+    this.playlists.set(nextPlaylists);
+    this.persistTracks();
+    this.persistPlaylists();
+    this.pushLibraryToBackend();
+  }
+
   updatePlaylistCover(playlistId: string, coverUrl: string) {
     this.playlists.update((pls) =>
       pls.map((p) => (p.id === playlistId ? { ...p, coverUrl: coverUrl.trim() || undefined } : p))

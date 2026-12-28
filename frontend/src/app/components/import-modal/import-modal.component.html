@@ -1,0 +1,361 @@
+@if (isOpen()) {
+  <div class="imp-backdrop" (click)="close()">
+    <div class="imp-dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="imp-header">
+        <div class="imp-header-left">
+          <div class="imp-icon-box" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div>
+            <h3 class="imp-title">
+              {{ i18n.currentLang() === 'ru' ? 'Перенести медиатеку' : 'Import Library' }}
+            </h3>
+            <p class="imp-subtitle">
+              {{ i18n.currentLang() === 'ru'
+                ? 'Яндекс.Музыка, Spotify, VK Музыка, Deezer и списки треков'
+                : 'Yandex Music, Spotify, VK Music, Deezer & track lists' }}
+            </p>
+          </div>
+        </div>
+        <button type="button" class="imp-close-btn" (click)="close()" [attr.aria-label]="i18n.t('common.close')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      @if (step() === 'input') {
+        <div class="imp-tabs" role="tablist">
+          <button type="button" class="imp-tab" [class.active]="activeTab() === 'files'" (click)="setTab('files')">
+            {{ i18n.currentLang() === 'ru' ? 'Файлы' : 'Files' }}
+          </button>
+          <button type="button" class="imp-tab" [class.active]="activeTab() === 'yandex'" (click)="setTab('yandex')">
+            {{ i18n.currentLang() === 'ru' ? 'Яндекс.Музыка' : 'Yandex Music' }}
+          </button>
+          <button type="button" class="imp-tab" [class.active]="activeTab() === 'link'" (click)="setTab('link')">
+            {{ i18n.currentLang() === 'ru' ? 'Ссылка / Список' : 'Link / List' }}
+          </button>
+        </div>
+
+        <div class="imp-body">
+          @if (errorMsg(); as err) {
+            <div class="imp-error">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+              <span>{{ err }}</span>
+            </div>
+          }
+
+          @if (activeTab() === 'files') {
+            <label
+              class="imp-dropzone"
+              [class.dragging]="isDragging()"
+              (dragover)="onDragOver($event)"
+              (dragleave)="onDragLeave($event)"
+              (drop)="onDrop($event)"
+            >
+              <input
+                type="file"
+                multiple
+                accept=".json,.csv,.txt,.m3u,.m3u8"
+                class="imp-file-input"
+                (change)="onFilesSelected($event)"
+              />
+              <div class="imp-drop-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <line x1="12" y1="18" x2="12" y2="12"/>
+                  <polyline points="9 15 12 12 15 15"/>
+                </svg>
+              </div>
+              <span class="imp-drop-title">
+                {{ i18n.currentLang() === 'ru' ? 'Перетащите файлы сюда или нажмите для выбора' : 'Drop files here or click to browse' }}
+              </span>
+              <span class="imp-drop-sub font-mono">
+                Spotify JSON · CSV (Exportify / TuneMyMusic) · VK JSON · M3U · TXT
+              </span>
+            </label>
+
+            <div class="imp-source-grid">
+              <div class="imp-source-card">
+                <span class="imp-source-name">Spotify</span>
+                <span class="imp-source-hint">
+                  {{ i18n.currentLang() === 'ru' ? 'Экспорт CSV через Exportify или YourLibrary.json' : 'Exportify CSV or YourLibrary.json' }}
+                </span>
+              </div>
+              <div class="imp-source-card">
+                <span class="imp-source-name">TuneMyMusic / Soundiiz</span>
+                <span class="imp-source-hint">
+                  {{ i18n.currentLang() === 'ru' ? 'Поддерживается выгрузка в CSV и TXT' : 'CSV and TXT exports supported' }}
+                </span>
+              </div>
+            </div>
+
+            <div class="imp-accordion">
+              <button type="button" class="imp-acc-trigger" (click)="showVkGuide.update(v => !v)">
+                <span>{{ i18n.currentLang() === 'ru' ? 'Как выгрузить всю медиатеку из VK Музыки' : 'How to export your VK Music library' }}</span>
+                <svg [class.rotated]="showVkGuide()" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="6 9 12 15 18 9"/>
+                </svg>
+              </button>
+              @if (showVkGuide()) {
+                <div class="imp-acc-body">
+                  <ol class="imp-steps">
+                    <li>{{ i18n.currentLang() === 'ru' ? 'Откройте VK Музыку в браузере и прокрутите список до конца.' : 'Open VK Music in your browser and scroll to load all tracks.' }}</li>
+                    <li>{{ i18n.currentLang() === 'ru' ? 'Откройте консоль (F12 → Console), вставьте скрипт и нажмите Enter.' : 'Open DevTools Console (F12), paste the script and press Enter.' }}</li>
+                    <li>{{ i18n.currentLang() === 'ru' ? 'Скачается файл vk-music-export.json — перетащите его в окно выше.' : 'Drop the downloaded vk-music-export.json into the box above.' }}</li>
+                  </ol>
+                  <button type="button" class="imp-ghost-btn font-mono" (click)="copyVkSnippet()">
+                    @if (snippetCopied()) {
+                      {{ i18n.currentLang() === 'ru' ? 'Скрипт скопирован' : 'Copied!' }}
+                    } @else {
+                      {{ i18n.currentLang() === 'ru' ? 'Скопировать скрипт выгрузки VK' : 'Copy VK export script' }}
+                    }
+                  </button>
+                </div>
+              }
+            </div>
+          } @else if (activeTab() === 'yandex') {
+            <div class="imp-mode-switch">
+              <button type="button" class="imp-mode-btn" [class.active]="yandexMode() === 'token'" (click)="yandexMode.set('token'); errorMsg.set(null)">
+                {{ i18n.currentLang() === 'ru' ? 'Вся медиатека (токен)' : 'Full library (token)' }}
+              </button>
+              <button type="button" class="imp-mode-btn" [class.active]="yandexMode() === 'link'" (click)="yandexMode.set('link'); errorMsg.set(null)">
+                {{ i18n.currentLang() === 'ru' ? 'Плейлист по ссылке' : 'Playlist link' }}
+              </button>
+            </div>
+
+            @if (yandexMode() === 'token') {
+              <div class="imp-field">
+                <label class="imp-label" for="imp-ym-token">
+                  {{ i18n.currentLang() === 'ru' ? 'OAuth-токен Яндекс.Музыки' : 'Yandex Music OAuth token' }}
+                </label>
+                <div class="imp-input-wrap">
+                  <input
+                    id="imp-ym-token"
+                    [type]="showYandexToken() ? 'text' : 'password'"
+                    class="imp-input font-mono"
+                    placeholder="y0_AgAAAA..."
+                    [ngModel]="yandexToken()"
+                    (ngModelChange)="yandexToken.set($event)"
+                    (keyup.enter)="submitYandex()"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="button" class="imp-eye-btn" (click)="showYandexToken.update(v => !v)">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                  </button>
+                </div>
+                <span class="imp-hint">
+                  {{ i18n.currentLang() === 'ru'
+                    ? 'Загрузит «Мне нравится» и все ваши плейлисты (до 1000 лайков и 30 плейлистов).'
+                    : 'Imports your liked tracks and playlists (up to 1000 likes and 30 playlists).' }}
+                </span>
+              </div>
+
+              <div class="imp-security-note">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                </svg>
+                <span>
+                  {{ i18n.currentLang() === 'ru'
+                    ? 'Токен используется один раз для чтения списка треков — он не сохраняется в базе и не пишется в логи.'
+                    : 'Your token is used once to read your track list and is never stored or logged.' }}
+                </span>
+              </div>
+            } @else {
+              <div class="imp-field">
+                <label class="imp-label" for="imp-ym-url">
+                  {{ i18n.currentLang() === 'ru' ? 'Ссылка на публичный плейлист' : 'Public playlist URL' }}
+                </label>
+                <input
+                  id="imp-ym-url"
+                  type="url"
+                  class="imp-input"
+                  placeholder="https://music.yandex.ru/users/.../playlists/..."
+                  [ngModel]="yandexUrl()"
+                  (ngModelChange)="yandexUrl.set($event)"
+                  (keyup.enter)="submitYandex()"
+                />
+                <span class="imp-hint">
+                  {{ i18n.currentLang() === 'ru'
+                    ? 'Плейлист должен быть открытым в настройках Яндекс.Музыки.'
+                    : 'Make sure the playlist is set to public in Yandex Music.' }}
+                </span>
+              </div>
+            }
+          } @else {
+            <div class="imp-field">
+              <label class="imp-label" for="imp-link-url">
+                {{ i18n.currentLang() === 'ru' ? 'Ссылка на плейлист (Spotify / Deezer / Яндекс)' : 'Playlist URL (Spotify / Deezer / Yandex)' }}
+              </label>
+              <input
+                id="imp-link-url"
+                type="url"
+                class="imp-input"
+                placeholder="https://open.spotify.com/playlist/..."
+                [ngModel]="linkUrl()"
+                (ngModelChange)="linkUrl.set($event)"
+                (keyup.enter)="submitLinkOrText()"
+              />
+            </div>
+
+            <div class="imp-divider">
+              <span>{{ i18n.currentLang() === 'ru' ? 'или вставьте список' : 'or paste a list' }}</span>
+            </div>
+
+            <div class="imp-field">
+              <label class="imp-label" for="imp-plain-text">
+                {{ i18n.currentLang() === 'ru' ? 'Треки построчно (Артист - Название)' : 'Tracks (one "Artist - Title" per line)' }}
+              </label>
+              <textarea
+                id="imp-plain-text"
+                rows="5"
+                class="imp-textarea font-mono"
+                [placeholder]="i18n.currentLang() === 'ru' ? 'Miyagi - Minor\nMACAN - Terminal C\nThe Weeknd - Blinding Lights' : 'Artist - Track Name\nThe Weeknd - Blinding Lights'"
+                [ngModel]="plainText()"
+                (ngModelChange)="plainText.set($event)"
+              ></textarea>
+            </div>
+          }
+        </div>
+
+        <div class="imp-footer">
+          <button type="button" class="imp-btn-secondary" (click)="close()">
+            {{ i18n.t('common.cancel') }}
+          </button>
+          @if (activeTab() === 'yandex') {
+            <button
+              type="button"
+              class="imp-btn-primary"
+              [disabled]="isBusy() || (yandexMode() === 'token' ? !yandexToken().trim() : !yandexUrl().trim())"
+              (click)="submitYandex()"
+            >
+              {{ isBusy()
+                ? (i18n.currentLang() === 'ru' ? 'Загрузка...' : 'Loading...')
+                : (i18n.currentLang() === 'ru' ? 'Загрузить' : 'Load') }}
+            </button>
+          } @else if (activeTab() === 'link') {
+            <button
+              type="button"
+              class="imp-btn-primary"
+              [disabled]="isBusy() || (!linkUrl().trim() && !plainText().trim())"
+              (click)="submitLinkOrText()"
+            >
+              {{ isBusy()
+                ? (i18n.currentLang() === 'ru' ? 'Разбор...' : 'Parsing...')
+                : (i18n.currentLang() === 'ru' ? 'Продолжить' : 'Continue') }}
+            </button>
+          }
+        </div>
+      } @else if (step() === 'preview' && preview(); as p) {
+        <div class="imp-body">
+          <div class="imp-summary-row font-mono">
+            <span class="imp-chip">{{ getSourceLabel(p.source) }}</span>
+            <span class="imp-chip">{{ p.stats.total_tracks }} {{ i18n.currentLang() === 'ru' ? 'треков' : 'tracks' }}</span>
+            <span class="imp-chip">{{ p.stats.total_playlists }} {{ i18n.currentLang() === 'ru' ? 'плейлистов' : 'playlists' }}</span>
+            @if (duplicateCount() > 0) {
+              <span class="imp-chip muted">{{ duplicateCount() }} {{ i18n.currentLang() === 'ru' ? 'уже есть' : 'duplicates' }}</span>
+            }
+          </div>
+
+          <div class="imp-list">
+            @if (p.favorites.length > 0) {
+              <label class="imp-select-row" [class.selected]="includeFavorites()">
+                <input type="checkbox" [checked]="includeFavorites()" (change)="includeFavorites.set(!includeFavorites())" />
+                <div class="imp-select-meta">
+                  <span class="imp-select-title">{{ i18n.currentLang() === 'ru' ? 'Избранное (Мне нравится)' : 'Favorites (Liked)' }}</span>
+                  <span class="imp-select-sub font-mono">{{ p.favorites.length }} {{ i18n.currentLang() === 'ru' ? 'треков' : 'tracks' }}</span>
+                </div>
+              </label>
+            }
+
+            @for (pl of p.playlists; track $index) {
+              <label class="imp-select-row" [class.selected]="selectedPlaylistIndices().has($index)">
+                <input
+                  type="checkbox"
+                  [checked]="selectedPlaylistIndices().has($index)"
+                  (change)="togglePlaylist($index)"
+                />
+                <div class="imp-select-meta">
+                  <span class="imp-select-title">{{ pl.title }}</span>
+                  <span class="imp-select-sub font-mono">{{ pl.tracks.length }} {{ i18n.currentLang() === 'ru' ? 'треков' : 'tracks' }}</span>
+                </div>
+              </label>
+            }
+          </div>
+
+          @if (sampleTracks().length > 0) {
+            <div class="imp-sample">
+              <span class="imp-sample-label font-mono">{{ i18n.currentLang() === 'ru' ? 'ПРИМЕР ТРЕКОВ' : 'SAMPLE TRACKS' }}</span>
+              @for (tr of sampleTracks(); track $index) {
+                <div class="imp-sample-row">
+                  <span class="imp-sample-text">{{ tr.artist }} — {{ tr.title }}</span>
+                  <span class="imp-sample-dur font-mono">{{ formatDuration(tr.duration) }}</span>
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="imp-footer">
+          <button type="button" class="imp-btn-secondary" (click)="backToInput()">
+            {{ i18n.currentLang() === 'ru' ? 'Назад' : 'Back' }}
+          </button>
+          <button
+            type="button"
+            class="imp-btn-primary"
+            [disabled]="selectedTrackCount() === 0"
+            (click)="confirmImport()"
+          >
+            {{ i18n.currentLang() === 'ru'
+              ? 'Перенести (' + selectedTrackCount() + ')'
+              : 'Import (' + selectedTrackCount() + ')' }}
+          </button>
+        </div>
+      } @else if (step() === 'done' && result(); as r) {
+        <div class="imp-body imp-done">
+          <div class="imp-done-icon">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+          </div>
+          <h4 class="imp-done-title">
+            {{ i18n.currentLang() === 'ru' ? 'Медиатека перенесена' : 'Library imported' }}
+          </h4>
+          <p class="imp-done-sub">
+            {{ i18n.currentLang() === 'ru'
+              ? 'Все треки и плейлисты уже синхронизируются с вашим аккаунтом.'
+              : 'All tracks and playlists are syncing to your account.' }}
+          </p>
+          <div class="imp-summary-row font-mono">
+            <span class="imp-chip">+{{ r.addedTracks }} {{ i18n.currentLang() === 'ru' ? 'треков' : 'tracks' }}</span>
+            <span class="imp-chip">+{{ r.createdPlaylists }} {{ i18n.currentLang() === 'ru' ? 'плейлистов' : 'playlists' }}</span>
+            @if (r.addedFavorites > 0) {
+              <span class="imp-chip">+{{ r.addedFavorites }} {{ i18n.currentLang() === 'ru' ? 'лайков' : 'likes' }}</span>
+            }
+            @if (r.skippedDuplicates > 0) {
+              <span class="imp-chip muted">{{ r.skippedDuplicates }} {{ i18n.currentLang() === 'ru' ? 'дублей' : 'skipped' }}</span>
+            }
+          </div>
+        </div>
+
+        <div class="imp-footer">
+          <button type="button" class="imp-btn-primary" (click)="close()">
+            {{ i18n.currentLang() === 'ru' ? 'Готово' : 'Done' }}
+          </button>
+        </div>
+      }
+    </div>
+  </div>
+}
