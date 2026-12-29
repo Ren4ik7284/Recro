@@ -961,12 +961,25 @@ export class AudioService implements OnDestroy {
     }) as any;
 
     let stallTimer: any = null;
+    let endGuardTimer: any = null;
+    let nearEndPauseTimer: any = null;
     let lastProgressTime = Date.now();
+    const clearEndTimers = () => {
+      if (endGuardTimer) {
+        clearTimeout(endGuardTimer);
+        endGuardTimer = null;
+      }
+      if (nearEndPauseTimer) {
+        clearTimeout(nearEndPauseTimer);
+        nearEndPauseTimer = null;
+      }
+    };
     audioSig.addEventListener('abort', () => {
       if (stallTimer) {
         clearTimeout(stallTimer);
         stallTimer = null;
       }
+      clearEndTimers();
     }, { once: true });
 
     const onStall = () => {
@@ -1013,13 +1026,68 @@ export class AudioService implements OnDestroy {
       this.currentTime.set(actual);
 
       const total = this.duration();
+      const audioDur = this.audio.duration;
+      const effectiveAudioEnd =
+        audioDur && !isNaN(audioDur) && isFinite(audioDur) && audioDur > 10
+          ? this.streamSeekOffset() + audioDur
+          : 0;
 
-      if (total > 15 && actual >= total + 3.0 && !this.isLiveStream()) {
-        const audioDur = this.audio.duration;
-        if (!audioDur || isNaN(audioDur) || actual >= this.streamSeekOffset() + audioDur - 0.5) {
+      if (!this.isLiveStream() && !this.isHandlingEnd && !this.isSwitchingTrack) {
+        if (this.audio.ended) {
+          clearEndTimers();
+          this.handleTrackEnded();
+          return;
+        }
+        if (effectiveAudioEnd > 10 && actual >= effectiveAudioEnd + 0.5) {
+          clearEndTimers();
+          console.warn(`[AudioService] Playback reached audio end (${actual.toFixed(1)}s / ${effectiveAudioEnd.toFixed(1)}s), handling end`);
+          this.handleTrackEnded();
+          return;
+        }
+        if (total > 15 && actual >= total + 1.5 && (!effectiveAudioEnd || actual >= effectiveAudioEnd - 0.5)) {
+          clearEndTimers();
           console.warn(`[AudioService] Playback reached track end (${actual.toFixed(1)}s / ${total}s), handling end`);
           this.handleTrackEnded();
           return;
+        }
+
+        // Watchdog for chunked/streamed tracks where `ended` never fires after playback freezes near EOF
+        const targetEnd = effectiveAudioEnd > 10 ? effectiveAudioEnd : total;
+        if (targetEnd > 15 && actual >= targetEnd - 3.0) {
+          const snapshotPos = actual;
+          const reqId = this.currentPlayRequestId;
+          const remainingMs = Math.max(0, (targetEnd - actual) * 1000);
+          if (endGuardTimer) clearTimeout(endGuardTimer);
+          endGuardTimer = setTimeout(() => {
+            endGuardTimer = null;
+            if (
+              reqId !== this.currentPlayRequestId ||
+              this.isLiveStream() ||
+              this.isHandlingEnd ||
+              this.isSwitchingTrack ||
+              !this.isPlaying() ||
+              !this.hasAudioStartedPlaying
+            ) {
+              return;
+            }
+            const curPos = this.streamSeekOffset() + (this.audio.currentTime || 0);
+            const curAudioDur = this.audio.duration;
+            const curEffEnd =
+              curAudioDur && !isNaN(curAudioDur) && isFinite(curAudioDur) && curAudioDur > 10
+                ? this.streamSeekOffset() + curAudioDur
+                : this.duration();
+            const isAtEnd =
+              this.audio.ended ||
+              (curEffEnd > 10 && curPos >= curEffEnd - 1.5);
+            const isFrozen = this.audio.paused || Math.abs(curPos - snapshotPos) < 0.08;
+            if (isAtEnd && isFrozen) {
+              console.warn(`[AudioService] Track stuck at end (${curPos.toFixed(1)}s / ${curEffEnd.toFixed(1)}s) without 'ended' event, advancing...`);
+              this.handleTrackEnded();
+            }
+          }, Math.min(5000, Math.max(900, remainingMs + 1000)));
+        } else if (endGuardTimer) {
+          clearTimeout(endGuardTimer);
+          endGuardTimer = null;
         }
       }
 
@@ -1093,11 +1161,13 @@ export class AudioService implements OnDestroy {
 
     this.audio.addEventListener('playing', () => {
       clearStall();
+      clearEndTimers();
       this.clearStartupWatchdog();
       this.isSwitchingTrack = false;
       this.hasAudioStartedPlaying = true;
       this.consecutiveErrorCount = 0;
       this.consecutiveTrackFailures = 0;
+      this.handledFailureRequestId = -1;
       this.isPlaying.set(true);
       this.updateMediaSessionPlaybackState('playing');
       const cur = this.currentTrack();
@@ -1113,8 +1183,38 @@ export class AudioService implements OnDestroy {
       clearStall();
       this.clearStartupWatchdog();
       const curTime = this.audio.currentTime || 0;
-      const dur = this.audio.duration || 0;
-      const isNearEnd = dur > 0 && curTime >= dur - 1.0;
+      const totalPlayed = this.streamSeekOffset() + curTime;
+      const dur = this.audio.duration;
+      const validDur = dur && !isNaN(dur) && isFinite(dur) && dur > 0 ? dur : 0;
+      const knownTotal = this.duration() || this.currentTrack()?.duration || 0;
+      const isNearEnd =
+        (validDur > 0 && curTime >= validDur - 1.2) ||
+        (knownTotal > 15 && totalPlayed >= knownTotal - 1.2);
+
+      if (isNearEnd && !this.isHandlingEnd && !this.isSwitchingTrack && !this.isLiveStream() && this.hasAudioStartedPlaying) {
+        const reqId = this.currentPlayRequestId;
+        if (nearEndPauseTimer) clearTimeout(nearEndPauseTimer);
+        nearEndPauseTimer = setTimeout(() => {
+          nearEndPauseTimer = null;
+          if (
+            reqId !== this.currentPlayRequestId ||
+            this.isHandlingEnd ||
+            this.isSwitchingTrack ||
+            this.isLiveStream()
+          ) {
+            return;
+          }
+          const latestPos = this.streamSeekOffset() + (this.audio.currentTime || 0);
+          const latestDur = this.audio.duration;
+          const latestValidDur = latestDur && !isNaN(latestDur) && isFinite(latestDur) && latestDur > 0 ? this.streamSeekOffset() + latestDur : 0;
+          const latestTotal = latestValidDur || this.duration() || this.currentTrack()?.duration || 0;
+          if (this.audio.ended || (this.isPlaying() && this.audio.paused && latestTotal > 0 && latestPos >= latestTotal - 1.5)) {
+            console.warn(`[AudioService] Audio paused at end (${latestPos.toFixed(1)}s / ${latestTotal.toFixed(1)}s) without 'ended' event, advancing...`);
+            this.handleTrackEnded();
+          }
+        }, 200);
+        return;
+      }
 
       if (!this.isHandlingEnd && !this.isSwitchingTrack && !isNearEnd) {
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && this.isPlaying()) {
