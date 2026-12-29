@@ -3010,6 +3010,7 @@ export class AudioService implements OnDestroy {
 
     for (const t of newTracks) {
       if (existingQueueIds.has(t.id)) continue;
+      if (this.recService.isDisliked(t) || this.libraryService.isArtistDisliked(t.artist)) continue;
       if (this.recService.isSessionDuplicate(t)) continue;
       if (source === 'discovery_heavy' && this.recService.isLibraryTrack(t)) continue;
       if (!isTrackLanguageMatch(t, effectiveLang)) continue;
@@ -3029,6 +3030,7 @@ export class AudioService implements OnDestroy {
     if (strictlyUniqueTracks.length === 0) {
       for (const t of newTracks) {
         if (existingQueueIds.has(t.id)) continue;
+        if (this.recService.isDisliked(t) || this.libraryService.isArtistDisliked(t.artist)) continue;
         if (this.recService.isSessionDuplicate(t)) continue;
         if (source === 'discovery_heavy' && this.recService.isLibraryTrack(t)) continue;
         if (!isTrackLanguageMatch(t, effectiveLang)) continue;
@@ -3041,7 +3043,7 @@ export class AudioService implements OnDestroy {
 
     if (strictlyUniqueTracks.length === 0) {
       const fallbackStarters = this.recService.getStarterCandidates(mood, 10, effectiveLang)
-        .filter((t) => !existingQueueIds.has(t.id) && !this.recService.isLibraryTrack(t) && !this.recService.isSessionDuplicate(t));
+        .filter((t) => !existingQueueIds.has(t.id) && !this.recService.isDisliked(t) && !this.libraryService.isArtistDisliked(t.artist) && !this.recService.isLibraryTrack(t) && !this.recService.isSessionDuplicate(t));
       if (fallbackStarters.length > 0) {
         strictlyUniqueTracks.push(...fallbackStarters.slice(0, 3));
       }

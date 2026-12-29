@@ -166,6 +166,15 @@ export class LibraryService implements OnDestroy {
     this.markUpdated();
   }
 
+  private normalizeDislikePart(value: string): string {
+    return value
+      .toLowerCase()
+      .replace(/\(.*?\)|\[.*?\]/g, ' ')
+      .replace(/\b(feat|ft|prod|remix|slowed|reverb|official|video|audio|lyrics|live)\b\.?/gi, ' ')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  }
+
   dislikeTrack(trackOrId: string | Track) {
     let trackId = typeof trackOrId === 'string' ? trackOrId : trackOrId.id;
     let trackObj = typeof trackOrId === 'object' ? trackOrId : this.tracks().find((t) => t.id === trackId);
@@ -177,6 +186,11 @@ export class LibraryService implements OnDestroy {
         if (trackObj.title) {
           const key = `${trackObj.artist.trim().toLowerCase()}::${trackObj.title.trim().toLowerCase()}`;
           next.add(key);
+          const normArt = this.normalizeDislikePart(trackObj.artist);
+          const normTit = this.normalizeDislikePart(trackObj.title);
+          if (normArt && normTit) {
+            next.add(`norm::${normArt}::${normTit}`);
+          }
         }
         const artKey = `artist:${trackObj.artist.trim().toLowerCase()}`;
         next.add(artKey);
@@ -210,6 +224,17 @@ export class LibraryService implements OnDestroy {
       if (trackOrId.title) {
         const key = `${trackOrId.artist.trim().toLowerCase()}::${trackOrId.title.trim().toLowerCase()}`;
         if (dislikes.has(key)) return true;
+        const normArt = this.normalizeDislikePart(trackOrId.artist);
+        const normTit = this.normalizeDislikePart(trackOrId.title);
+        if (normArt && normTit && dislikes.has(`norm::${normArt}::${normTit}`)) return true;
+        // Also catch legacy raw dislikes saved with suffixes like "(Official Video)" or "(feat. ...)"
+        for (const entry of dislikes) {
+          if (entry.startsWith('artist:') || entry.startsWith('norm::') || !entry.includes('::')) continue;
+          const [rawA, rawT] = entry.split('::');
+          if (rawA && rawT && this.normalizeDislikePart(rawA) === normArt && this.normalizeDislikePart(rawT) === normTit) {
+            return true;
+          }
+        }
       }
     }
     return false;
