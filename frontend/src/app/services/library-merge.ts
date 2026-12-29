@@ -219,19 +219,23 @@ export function sanitizeTracksPure(tracks: Track[], backendUrl: string): Track[]
 
     const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
     if (isHttps) {
-      if (audioUrl.includes('80.87.202.157')) {
-        audioUrl = audioUrl.replace(/https?:\/\/80\.87\.202\.157(:3000|:8085)?/, 'https://recro.80.87.202.157.sslip.io');
+      if (audioUrl.includes('80.87.202.157') && !audioUrl.includes('node-home')) {
+        audioUrl = audioUrl.replace(/https?:\/\/(recro\.)?80\.87\.202\.157(\.sslip\.io)?(:3000|:8085)?/, 'https://recro-player.vercel.app');
       } else if (audioUrl.includes('177.3.217.64')) {
-        audioUrl = audioUrl.replace(/https?:\/\/(recro\.)?177\.3\.217\.64(\.sslip\.io)?(:3000|:8085)?/, 'https://recro-player.ru');
+        audioUrl = audioUrl.replace(/https?:\/\/(recro\.)?177\.3\.217\.64(\.sslip\.io)?(:3000|:8085)?/, 'https://recro-player.vercel.app');
+      } else if (audioUrl.includes('recro-player.ru')) {
+        audioUrl = audioUrl.replace(/https?:\/\/(api\.|www\.)?recro-player\.ru/, 'https://recro-player.vercel.app');
       } else if (audioUrl.startsWith('http://') && !audioUrl.includes('localhost') && !audioUrl.includes('127.0.0.1')) {
         audioUrl = audioUrl.replace(/^http:\/\//, 'https://');
       }
 
       if (coverUrl) {
-        if (coverUrl.includes('80.87.202.157')) {
-          coverUrl = coverUrl.replace(/https?:\/\/80\.87\.202\.157(:3000|:8085)?/, 'https://recro.80.87.202.157.sslip.io');
+        if (coverUrl.includes('80.87.202.157') && !coverUrl.includes('node-home')) {
+          coverUrl = coverUrl.replace(/https?:\/\/(recro\.)?80\.87\.202\.157(\.sslip\.io)?(:3000|:8085)?/, 'https://recro-player.vercel.app');
         } else if (coverUrl.includes('177.3.217.64')) {
-          coverUrl = coverUrl.replace(/https?:\/\/(recro\.)?177\.3\.217\.64(\.sslip\.io)?(:3000|:8085)?/, 'https://recro-player.ru');
+          coverUrl = coverUrl.replace(/https?:\/\/(recro\.)?177\.3\.217\.64(\.sslip\.io)?(:3000|:8085)?/, 'https://recro-player.vercel.app');
+        } else if (coverUrl.includes('recro-player.ru')) {
+          coverUrl = coverUrl.replace(/https?:\/\/(api\.|www\.)?recro-player\.ru/, 'https://recro-player.vercel.app');
         } else if (coverUrl.startsWith('http://')) {
           coverUrl = coverUrl.replace(/^http:\/\//, 'https://');
         }

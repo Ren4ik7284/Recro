@@ -60,10 +60,13 @@ export function formatStreamUrlPure(
   if (isHttps) {
     if (activeBase.includes('node-home')) {
       activeBase = 'https://node-home.80.87.202.157.sslip.io';
-    } else if (activeBase.includes('80.87.202.157')) {
-      activeBase = 'https://recro.80.87.202.157.sslip.io';
-    } else if (activeBase.includes('177.3.217.64')) {
-      activeBase = 'https://recro-player.ru';
+    } else if (
+      activeBase.includes('80.87.202.157') ||
+      activeBase.includes('177.3.217.64') ||
+      activeBase.includes('recro-player.ru') ||
+      activeBase.includes('onrender.com')
+    ) {
+      activeBase = 'https://recro-player.vercel.app';
     } else if (activeBase.startsWith('http://') && !activeBase.includes('localhost') && !activeBase.includes('127.0.0.1')) {
       activeBase = activeBase.replace(/^http:\/\//, 'https://');
     }

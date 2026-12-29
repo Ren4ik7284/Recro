@@ -878,7 +878,7 @@ impl Drop for AudioPlayer {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let backend_url = std::env::var("RECRO_BACKEND_URL")
-        .unwrap_or_else(|_| "https://recro.onrender.com".to_string());
+        .unwrap_or_else(|_| "https://recro-player.vercel.app".to_string());
 
     enable_raw_mode()?;
     let _terminal_guard = TerminalGuard;

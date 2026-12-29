@@ -584,6 +584,10 @@ pub async fn stream_audio(
         }
     }
 
+    // Release singleflight immediately after upstream URL resolution so followers
+    // do not block on SSRF checks, ffmpeg startup, or stream delivery.
+    drop(_stream_sf_guard);
+
     if direct_url.is_empty() {
         return Err(StatusCode::NOT_FOUND);
     }
