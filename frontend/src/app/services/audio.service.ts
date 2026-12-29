@@ -2762,6 +2762,8 @@ export class AudioService implements OnDestroy {
         }
       }
 
+      this.prewarmedWaveTrack.set(preparedStarter);
+
       if (typeof window !== 'undefined') {
         this.clearPreloadCoverImg();
         const coverUrl = typeof this.libraryService?.formatCoverUrl === 'function'
@@ -2782,24 +2784,88 @@ export class AudioService implements OnDestroy {
           !preparedStarter.isOffline &&
           !preparedStarter.audioUrl.startsWith('blob:')
         ) {
-          try {
-            const streamUrl = this.formatStreamUrl(preparedStarter);
-            if (streamUrl.includes('/api/stream') && typeof fetch === 'function') {
-              const glue = streamUrl.includes('?') ? '&' : '?';
-              const res = fetch(`${streamUrl}${glue}prefetch=1`, { mode: 'cors', credentials: 'omit' });
-              if (res && typeof res.catch === 'function') {
-                res.catch(() => {});
-              }
-            }
-          } catch {}
+          this.warmStarterStreamAndBlob(preparedStarter);
         }
       }
 
-      this.prewarmedWaveTrack.set(preparedStarter);
       return preparedStarter;
     } finally {
       this.isPrewarmingWave.set(false);
     }
+  }
+
+  private warmStarterStreamAndBlob(starter: Track): void {
+    if (typeof fetch !== 'function') return;
+    let streamUrl = '';
+    try {
+      streamUrl = this.formatStreamUrl(starter);
+    } catch {
+      return;
+    }
+    if (!streamUrl.includes('/api/stream')) return;
+
+    this.cancelPreload();
+    const controller = new AbortController();
+    this.preloadAbortController = controller;
+    const signal = controller.signal;
+    const glue = streamUrl.includes('?') ? '&' : '?';
+
+    void (async () => {
+      try {
+        await fetch(`${streamUrl}${glue}prefetch=1`, {
+          mode: 'cors',
+          credentials: 'omit',
+          signal,
+        }).catch(() => null);
+
+        if (
+          signal.aborted ||
+          this.isPlaying() ||
+          this.isSwitchingTrack ||
+          this.prewarmedWaveTrack()?.id !== starter.id
+        ) {
+          return;
+        }
+
+        const shouldBufferBlob = !this.isDataSaverConnection() && this.audioQuality() !== 'data_saver';
+        if (!shouldBufferBlob) return;
+
+        const res = await fetch(streamUrl, {
+          mode: 'cors',
+          credentials: 'omit',
+          signal,
+        }).catch(() => null);
+
+        if (!res || !res.ok || signal.aborted) return;
+
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        const cl = Number(res.headers.get('content-length') || '0');
+        const validType = ct.startsWith('audio/') || ct.startsWith('video/mp4') || ct.includes('octet-stream');
+        const withinSize = !cl || cl <= this.MAX_PRELOAD_BLOB_BYTES;
+        if (!validType || !withinSize) return;
+
+        const blob = await res.blob().catch(() => null);
+        if (
+          blob &&
+          !signal.aborted &&
+          !this.isPlaying() &&
+          !this.isSwitchingTrack &&
+          this.prewarmedWaveTrack()?.id === starter.id &&
+          blob.size > this.MIN_PRELOAD_BLOB_BYTES &&
+          blob.size <= this.MAX_PRELOAD_BLOB_BYTES &&
+          typeof URL !== 'undefined' &&
+          typeof URL.createObjectURL === 'function'
+        ) {
+          this.clearPreloadedAudioBlob();
+          this.preloadedAudioBlobUrl = URL.createObjectURL(blob);
+          this.preloadedAudioTrackId = starter.id;
+        }
+      } finally {
+        if (this.preloadAbortController === controller) {
+          this.preloadAbortController = null;
+        }
+      }
+    })();
   }
 
   async ensureSmartQueue(): Promise<void> {

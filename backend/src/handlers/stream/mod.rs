@@ -706,45 +706,9 @@ pub async fn stream_audio(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
 
-    if is_aac_hls_direct && !is_cloud_env() && params.ss.unwrap_or(0) == 0 && !is_live {
-        let should_remux = {
-            let mut guard = state.active_transcodes.lock().unwrap_or_else(|p| p.into_inner());
-            if guard.contains(&aac_cache_filename) {
-                false
-            } else {
-                guard.insert(aac_cache_filename.clone());
-                true
-            }
-        };
-
-        if should_remux {
-            let _guard = ActiveTranscodeGuard {
-                set: state.active_transcodes.clone(),
-                key: aac_cache_filename.clone(),
-            };
-            if remux_aac_hls_to_faststart(&direct_url, referer, &aac_cache_file_path, Duration::from_secs(12)).await {
-                if let Some(resp) = serve_cached_audio_file(&aac_cache_file_path, "audio/mp4", quality_tier, &headers, false, true).await {
-                    return Ok(resp);
-                }
-            }
-        } else {
-            for _ in 0..40 {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                let busy = state
-                    .active_transcodes
-                    .lock()
-                    .map(|g| g.contains(&aac_cache_filename))
-                    .unwrap_or(false);
-                if !busy {
-                    break;
-                }
-            }
-            if let Some(resp) = serve_cached_audio_file(&aac_cache_file_path, "audio/mp4", quality_tier, &headers, false, true).await {
-                return Ok(resp);
-            }
-        }
-    }
-
+    // If the AAC HLS faststart cache file is already on disk, it was served above.
+    // On a live cache miss, do NOT block the first byte waiting up to 12s for a full-file remux:
+    // stream immediately via ffmpeg (-flush_packets 1) while writing to the disk cache.
     let active_mime = if is_aac_hls_direct { "audio/mpeg" } else { active_mime };
     let mut ffmpeg_args = vec![
         "-probesize".to_string(),
