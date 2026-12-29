@@ -1789,7 +1789,7 @@ export class RecommendationService {
         const title = normalizeTitle(t.title);
         if (art && seenArtists.has(art)) continue;
         if (title && seenTitles.has(title)) continue;
-        if (this.isRecentlyPlayed(t, 60)) continue;
+        if (this.isRecentlyPlayed(t, 1440)) continue;
 
         if (selectedTracks.length < count) {
           selectedTracks.push(t);
@@ -1869,6 +1869,14 @@ export class RecommendationService {
         ? [...favTracks].sort(() => 0.5 - Math.random()).slice(0, 2)
         : [];
 
+      const nowMs = Date.now();
+      const recentCutoffMs = nowMs - 36 * 60 * 60 * 1000;
+      const recentExcludeIds = Array.from(this.recentPlays.entries())
+        .filter(([, rec]) => rec.lastPlayed >= recentCutoffMs)
+        .sort((a, b) => b[1].lastPlayed - a[1].lastPlayed)
+        .map(([id]) => id);
+      const mergedExcludeIds = Array.from(new Set([...excludeIds, ...recentExcludeIds])).slice(0, 200);
+
       let rawCandidates: Track[] = [];
       const discoverFn = (this.libraryService as any).discoverWave;
       if (typeof discoverFn === 'function') {
@@ -1887,7 +1895,7 @@ export class RecommendationService {
             .map((f) => ({ title: f.title, artist: f.artist })),
           genre: seedGenre,
           language: effectiveLang,
-          exclude_ids: Array.from(excludeIds).slice(0, 200),
+          exclude_ids: mergedExcludeIds,
           disliked_artists: dislikedArtists,
           limit: 28,
         }).catch(() => [] as Track[]);
@@ -1974,7 +1982,7 @@ export class RecommendationService {
 
         const normTitle = normalizeTitle(t.title);
         if (normTitle && seenTitles.has(normTitle)) continue;
-        if (this.isRecentlyPlayed(t, 60)) continue;
+        if (this.isRecentlyPlayed(t, 1440)) continue;
 
         let artistAffinityBonus = 0;
         let isDirectCircleMatch = false;
@@ -2039,7 +2047,7 @@ export class RecommendationService {
 
       const rankedCandidates = scoredCandidates
         .map((item) => {
-          const jitter = (Math.random() - 0.5) * 0.12;
+          const jitter = (Math.random() - 0.5) * 0.35;
           return { track: item.track, finalScore: item.sim + jitter };
         })
         .sort((a, b) => b.finalScore - a.finalScore);

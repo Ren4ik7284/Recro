@@ -3115,6 +3115,10 @@ export class AudioService implements OnDestroy {
       const blobUrl = await this.offlineService.getOfflineBlobUrl(starter.id);
       const preparedStarter = blobUrl ? { ...starter, audioUrl: blobUrl, isOffline: true } : starter;
       const remainingPool = pool.filter((t) => t.id !== starter.id);
+      for (let i = remainingPool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [remainingPool[i], remainingPool[j]] = [remainingPool[j], remainingPool[i]];
+      }
       const initialTracks = [preparedStarter, ...remainingPool.slice(0, 5)];
 
       this.playTrack(preparedStarter, initialTracks, true, 0);

@@ -611,7 +611,7 @@ pub async fn discover_wave(
         .map(|wt| {
             let m = wt.momentum.unwrap_or(0.0);
             let rand_weight = fastrand::f32();
-            (m * 0.55 + rand_weight * 0.45, wt)
+            (m * 0.25 + rand_weight * 0.75, wt)
         })
         .collect();
     keyed.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
