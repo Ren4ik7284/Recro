@@ -1,5 +1,137 @@
 
-use crate::security::{replace_case_insensitive, truncate_before_case_insensitive};
+use crate::security::truncate_before_case_insensitive;
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '\'' || c == '’'
+}
+
+/// Remove a phrase only when it appears on word boundaries (never inside words like "Alive", "Birthday", "Архитектор").
+fn remove_phrase_word_boundary(s: &str, phrase: &str) -> String {
+    let phrase_lower = phrase.to_lowercase();
+    if phrase_lower.is_empty() {
+        return s.to_string();
+    }
+    let lower_s: String = s.to_lowercase();
+    let mut out = String::with_capacity(s.len());
+    let mut byte_cursor = 0usize;
+
+    while byte_cursor < s.len() {
+        let Some(rel_idx) = lower_s[byte_cursor..].find(&phrase_lower) else {
+            out.push_str(&s[byte_cursor..]);
+            break;
+        };
+        let match_start = byte_cursor + rel_idx;
+        let match_end = match_start + phrase_lower.len();
+
+        // Ensure match aligns to valid UTF-8 char boundaries in original string
+        if !s.is_char_boundary(match_start) || !s.is_char_boundary(match_end) {
+            let next_char_len = s[byte_cursor..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+            out.push_str(&s[byte_cursor..byte_cursor + next_char_len]);
+            byte_cursor += next_char_len;
+            continue;
+        }
+
+        let prev_char = s[..match_start].chars().next_back();
+        let next_char = s[match_end..].chars().next();
+        let left_ok = prev_char.map_or(true, |c| !is_word_char(c));
+        let right_ok = next_char.map_or(true, |c| !is_word_char(c));
+
+        if left_ok && right_ok {
+            out.push_str(&s[byte_cursor..match_start]);
+            out.push(' ');
+            byte_cursor = match_end;
+        } else {
+            out.push_str(&s[byte_cursor..match_end]);
+            byte_cursor = match_end;
+        }
+    }
+    out
+}
+
+pub fn is_generic_artist(artist: &str) -> bool {
+    let norm = normalize_for_comparison(artist);
+    if norm.is_empty() {
+        return true;
+    }
+    matches!(
+        norm.as_str(),
+        "unknown"
+            | "unknown artist"
+            | "неизвестный"
+            | "неизвестный исполнитель"
+            | "разные"
+            | "разные исполнители"
+            | "various"
+            | "various artists"
+            | "youtube"
+            | "soundcloud"
+            | "topic"
+            | "vevo"
+            | "music"
+            | "official"
+            | "audio"
+    )
+}
+
+pub fn is_version_suffix(part: &str) -> bool {
+    let lower = normalize_for_comparison(part);
+    if lower.is_empty() {
+        return true;
+    }
+    let markers = [
+        "remix", "remaster", "remastered", "slowed", "reverb", "speed up", "sped up",
+        "nightcore", "acoustic", "live", "edit", "radio edit", "club mix", "extended",
+        "instrumental", "karaoke", "demo", "version", "vip", "flip", "bootleg",
+        "bass boosted", "cover", "original mix", "explicit", "clean", "deluxe",
+        "bonus", "bonus track", "official", "official video", "official audio",
+        "lyric video", "lyrics", "visualizer", "audio", "video", "clip", "клип",
+        "премьера", "текст", "минус", "акустика", "лайв", "ремикс", "замедлен", "ускорен",
+        "prod", "part", "pt", "ost",
+    ];
+    markers.iter().any(|m| lower == *m || lower.starts_with(&format!("{} ", m)) || lower.ends_with(&format!(" {}", m)))
+}
+
+/// Safely split "Artist - Title" strings without breaking "Title - Slowed" / "Title - Remix".
+pub fn split_artist_title(raw_title: &str, raw_artist: &str) -> (String, String) {
+    let title = raw_title.trim();
+    let artist = raw_artist.trim();
+    let separators = [" - ", " – ", " — ", " | ", " // "];
+
+    for sep in separators {
+        if let Some((left, right)) = title.split_once(sep) {
+            let left = left.trim();
+            let right = right.trim();
+            if left.is_empty() || right.is_empty() {
+                continue;
+            }
+            if is_version_suffix(right) {
+                return (left.to_string(), artist.to_string());
+            }
+            if is_generic_artist(artist) {
+                return (right.to_string(), left.to_string());
+            }
+            let norm_left = normalize_for_comparison(left);
+            let norm_artist = normalize_for_comparison(artist);
+            if !norm_left.is_empty()
+                && !norm_artist.is_empty()
+                && (norm_left == norm_artist
+                    || norm_left.contains(&norm_artist)
+                    || norm_artist.contains(&norm_left)
+                    || check_translit_artist_match(&norm_artist, &norm_left))
+            {
+                return (right.to_string(), artist.to_string());
+            }
+            // If separator is " | " or " // ", right side is usually channel/album noise
+            if sep == " | " || sep == " // " {
+                return (left.to_string(), artist.to_string());
+            }
+            // Fallback: preserve original artist and title when unsure
+            return (title.to_string(), artist.to_string());
+        }
+    }
+
+    (title.to_string(), artist.to_string())
+}
 
 pub fn clean_title(title: &str) -> String {
     let mut s = title.to_string();
@@ -27,16 +159,28 @@ pub fn clean_title(title: &str) -> String {
     if let Some(pipe) = s.find('|') {
         s.truncate(pipe);
     }
+
+    // Truncate inline feat./prod. suffixes that weren't wrapped in brackets
+    let inline_cut_markers = [
+        " feat. ", " feat ", " ft. ", " ft ", " featuring ",
+        " prod. ", " prod by ", " produced by ", " при уч. ", " при уч ", " с участием ",
+    ];
+    s = truncate_before_case_insensitive(&s, &inline_cut_markers);
+
     let noise = [
-        "official music video", "official video", "official audio", "official",
-        "lyric video", "lyrics", "visualizer", "audio", "clip officiel",
-        "remastered", "4k", "hd", "hq", "live", "full album", "премьера клипа",
-        "премьера песни", "клип", "новинка", "хит", "slowed + reverb", "slowed & reverb",
-        "slowed reverb", "slowed", "reverb", "speed up", "sped up", "bass boosted",
+        "official music video", "official video", "official audio", "music video",
+        "lyric video", "lyrics", "visualizer", "clip officiel", "full album",
+        "премьера клипа", "премьера песни", "премьера трека", "официальный клип",
+        "текст песни", "slowed + reverb", "slowed & reverb", "slowed reverb",
+        "speed up", "sped up", "bass boosted", "nightcore", "remastered", "remaster",
+        "official", "audio", "4k", "hd", "hq", "live", "клип", "новинка", "хит",
     ];
     for word in noise {
-        s = replace_case_insensitive(&s, word, " ");
+        s = remove_phrase_word_boundary(&s, word);
     }
+    s = s
+        .trim_matches(|c: char| matches!(c, '"' | '\'' | '«' | '»' | '“' | '”' | '-' | '–' | '—' | ':' | ' '))
+        .to_string();
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -44,9 +188,14 @@ pub fn clean_artist(artist: &str) -> String {
     let mut s = artist.to_string();
     let noise = ["topic", "vevo", "records", "music", "official", "channel", "label"];
     for word in noise {
-        s = replace_case_insensitive(&s, word, " ");
+        s = remove_phrase_word_boundary(&s, word);
     }
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    let cleaned = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cleaned.is_empty() {
+        artist.trim().to_string()
+    } else {
+        cleaned
+    }
 }
 
 pub fn extract_primary_artist(artist: &str) -> String {
@@ -61,12 +210,57 @@ pub fn extract_primary_artist(artist: &str) -> String {
 
 pub(super) fn normalize_for_comparison(s: &str) -> String {
     s.to_lowercase()
+        .replace('ё', "е")
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { ' ' })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Deterministic Cyrillic -> Latin transliteration for fuzzy cross-script matching & queries.
+pub(super) fn cyrillic_to_latin(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for c in input.to_lowercase().chars() {
+        match c {
+            'а' => out.push('a'),
+            'б' => out.push('b'),
+            'в' => out.push('v'),
+            'г' => out.push('g'),
+            'д' => out.push('d'),
+            'е' | 'ё' | 'э' => out.push('e'),
+            'ж' => out.push_str("zh"),
+            'з' => out.push('z'),
+            'и' | 'ы' => out.push('i'),
+            'й' => out.push('y'),
+            'к' => out.push('k'),
+            'л' => out.push('l'),
+            'м' => out.push('m'),
+            'н' => out.push('n'),
+            'о' => out.push('o'),
+            'п' => out.push('p'),
+            'р' => out.push('r'),
+            'с' => out.push('s'),
+            'т' => out.push('t'),
+            'у' => out.push('u'),
+            'ф' => out.push('f'),
+            'х' => out.push_str("kh"),
+            'ц' => out.push_str("ts"),
+            'ч' => out.push_str("ch"),
+            'ш' => out.push_str("sh"),
+            'щ' => out.push_str("sch"),
+            'ю' => out.push_str("yu"),
+            'я' => out.push_str("ya"),
+            'ъ' | 'ь' => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+pub(super) fn has_cyrillic(s: &str) -> bool {
+    s.chars().any(|c| matches!(c, '\u{0400}'..='\u{04FF}'))
 }
 
 pub fn get_artist_aliases(artist: &str) -> Vec<String> {
@@ -144,6 +338,12 @@ pub fn get_artist_aliases(artist: &str) -> Vec<String> {
             aliases.push(ru.to_string());
         }
     }
+    if has_cyrillic(&norm) {
+        let translit = cyrillic_to_latin(&norm);
+        if !translit.is_empty() && translit != norm && !aliases.contains(&translit) {
+            aliases.push(translit);
+        }
+    }
     aliases
 }
 
@@ -213,6 +413,13 @@ pub(super) fn check_translit_artist_match(exp: &str, cand: &str) -> bool {
     ];
     for (ru, en) in pairs {
         if (exp.contains(ru) && cand.contains(en)) || (exp.contains(en) && cand.contains(ru)) {
+            return true;
+        }
+    }
+    if has_cyrillic(exp) != has_cyrillic(cand) {
+        let e = if has_cyrillic(exp) { cyrillic_to_latin(exp) } else { exp.to_string() };
+        let c = if has_cyrillic(cand) { cyrillic_to_latin(cand) } else { cand.to_string() };
+        if !e.is_empty() && !c.is_empty() && (e == c || e.contains(&c) || c.contains(&e)) {
             return true;
         }
     }

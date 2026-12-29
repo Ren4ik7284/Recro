@@ -40,11 +40,14 @@ pub(super) async fn fetch_lrclib(
     if search_artists.is_empty() {
         queries.push(format!("q={}", urlencoding::encode(title)));
     }
+    // Deduplicate while keeping order
+    let mut seen_q = std::collections::HashSet::new();
+    queries.retain(|q| seen_q.insert(q.clone()));
 
     let mut best_synced: Option<(f64, LyricsResponse)> = None;
     let mut best_plain: Option<(f64, LyricsResponse)> = None;
 
-    for q in queries {
+    for q in &queries {
         let is_search = q.starts_with("q=");
         let url = if is_search {
             format!("https://lrclib.net/api/search?{}", q)
@@ -55,7 +58,7 @@ pub(super) async fn fetch_lrclib(
         let req = client
             .get(&url)
             .header("User-Agent", "RecroPlayer/1.0 (https://github.com/Ren4ik7284/Recro)")
-            .timeout(std::time::Duration::from_millis(3000));
+            .timeout(std::time::Duration::from_millis(2500));
         if let Ok(res) = req.send().await {
             let status = res.status();
             if status.as_u16() == 429 || status.as_u16() == 503 {
@@ -87,7 +90,7 @@ pub(super) async fn fetch_lrclib(
                                         },
                                     ));
                                 }
-                            } else if score >= 55.0 && !plain.is_empty() && best_synced.is_none() {
+                            } else if score >= 45.0 && !plain.is_empty() && best_synced.is_none() {
                                 if best_plain.as_ref().map_or(true, |(best_s, _)| score > *best_s) {
                                     best_plain = Some((
                                         score,
@@ -122,7 +125,7 @@ pub(super) async fn fetch_lrclib(
                             artist_name: Some(cand_artist.to_string()),
                             duration: cand_dur,
                         });
-                    } else if score >= 55.0 && !plain.is_empty() && best_plain.is_none() {
+                    } else if score >= 45.0 && !plain.is_empty() && best_plain.is_none() {
                         best_plain = Some((
                             score,
                             LyricsResponse {
@@ -141,6 +144,62 @@ pub(super) async fn fetch_lrclib(
         if let Some((score, resp)) = &best_synced {
             if *score >= 65.0 {
                 return Some(resp.clone());
+            }
+        }
+    }
+
+    // Final relaxed title-only search if artist-scoped queries found nothing
+    if best_synced.is_none() && best_plain.is_none() && !search_artists.is_empty() && !title.is_empty() {
+        let url = format!("https://lrclib.net/api/search?q={}", urlencoding::encode(title));
+        if let Ok(res) = client
+            .get(&url)
+            .header("User-Agent", "RecroPlayer/1.0 (https://github.com/Ren4ik7284/Recro)")
+            .timeout(std::time::Duration::from_millis(2200))
+            .send()
+            .await
+        {
+            if res.status().is_success() {
+                if let Ok(items) = res.json::<Vec<serde_json::Value>>().await {
+                    for it in items {
+                        let cand_title = it["trackName"].as_str().unwrap_or("");
+                        let cand_artist = it["artistName"].as_str().unwrap_or("");
+                        let cand_dur = it["duration"].as_f64();
+                        let synced = it["syncedLyrics"].as_str().unwrap_or("").trim();
+                        let plain = it["plainLyrics"].as_str().unwrap_or("").trim();
+                        let has_synced = !synced.is_empty();
+
+                        let score = calc_match_score(title, artist, duration, cand_title, cand_artist, cand_dur, has_synced);
+                        if score >= 55.0 && has_synced {
+                            if best_synced.as_ref().map_or(true, |(best_s, _)| score > *best_s) {
+                                best_synced = Some((
+                                    score,
+                                    LyricsResponse {
+                                        synced: true,
+                                        lyrics: synced.to_string(),
+                                        source: "lrclib".to_string(),
+                                        track_name: Some(cand_title.to_string()),
+                                        artist_name: Some(cand_artist.to_string()),
+                                        duration: cand_dur,
+                                    },
+                                ));
+                            }
+                        } else if score >= 50.0 && !plain.is_empty() && best_synced.is_none() {
+                            if best_plain.as_ref().map_or(true, |(best_s, _)| score > *best_s) {
+                                best_plain = Some((
+                                    score,
+                                    LyricsResponse {
+                                        synced: false,
+                                        lyrics: plain.to_string(),
+                                        source: "lrclib".to_string(),
+                                        track_name: Some(cand_title.to_string()),
+                                        artist_name: Some(cand_artist.to_string()),
+                                        duration: cand_dur,
+                                    },
+                                ));
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -415,6 +474,8 @@ pub(super) async fn fetch_netease(
         queries.push(title.to_string());
     }
 
+    let mut best_plain: Option<LyricsResponse> = None;
+
     for query in queries {
         let search_url = format!(
             "https://music.163.com/api/search/get?s={}&type=1&limit=5",
@@ -497,13 +558,22 @@ pub(super) async fn fetch_netease(
                             artist_name: Some(cand_artist.to_string()),
                             duration: cand_dur,
                         });
+                    } else if raw_lrc.len() > 30 && best_plain.is_none() {
+                        best_plain = Some(LyricsResponse {
+                            synced: false,
+                            lyrics: raw_lrc.to_string(),
+                            source: "netease".to_string(),
+                            track_name: Some(cand_title.to_string()),
+                            artist_name: Some(cand_artist.to_string()),
+                            duration: cand_dur,
+                        });
                     }
                 }
             }
         }
     }
 
-    None
+    best_plain
 }
 
 pub(super) fn decode_html_entities(input: &str) -> String {
@@ -687,7 +757,7 @@ pub(super) async fn fetch_genius(
         let res = match client
             .get(&search_url)
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
-            .timeout(std::time::Duration::from_millis(3500))
+            .timeout(std::time::Duration::from_millis(2200))
             .send()
             .await
         {
@@ -772,32 +842,44 @@ pub(super) async fn fetch_lyrics_ovh(
     if clean_a.is_empty() || title.is_empty() {
         return None;
     }
-    let url = format!(
-        "https://api.lyrics.ovh/v1/{}/{}",
-        urlencoding::encode(&clean_a),
-        urlencoding::encode(title)
-    );
-    let res = client
-        .get(&url)
-        .header("User-Agent", "Mozilla/5.0")
-        .timeout(std::time::Duration::from_millis(3000))
-        .send()
-        .await
-        .ok()?;
-    if !res.status().is_success() {
-        return None;
+    let mut artists = vec![clean_a.clone()];
+    for alias in get_artist_aliases(&clean_a) {
+        if !artists.contains(&alias) {
+            artists.push(alias);
+        }
     }
-    let json: serde_json::Value = res.json().await.ok()?;
-    let text = json["lyrics"].as_str()?.trim();
-    if text.len() > 30 {
-        return Some(LyricsResponse {
-            synced: false,
-            lyrics: text.to_string(),
-            source: "lyrics_ovh".to_string(),
-            track_name: Some(title.to_string()),
-            artist_name: Some(clean_a),
-            duration: None,
-        });
+    for cand_a in artists {
+        let url = format!(
+            "https://api.lyrics.ovh/v1/{}/{}",
+            urlencoding::encode(&cand_a),
+            urlencoding::encode(title)
+        );
+        let Ok(res) = client
+            .get(&url)
+            .header("User-Agent", "Mozilla/5.0")
+            .timeout(std::time::Duration::from_millis(2500))
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !res.status().is_success() {
+            continue;
+        }
+        if let Ok(json) = res.json::<serde_json::Value>().await {
+            if let Some(text) = json["lyrics"].as_str().map(str::trim) {
+                if text.len() > 30 {
+                    return Some(LyricsResponse {
+                        synced: false,
+                        lyrics: text.to_string(),
+                        source: "lyrics_ovh".to_string(),
+                        track_name: Some(title.to_string()),
+                        artist_name: Some(cand_a),
+                        duration: None,
+                    });
+                }
+            }
+        }
     }
     None
 }

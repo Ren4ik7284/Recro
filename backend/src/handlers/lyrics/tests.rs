@@ -55,3 +55,36 @@ use super::*;
         );
         assert!(score >= 60.0, "Multi-word exact title match must be accepted, score: {}", score);
     }
+
+    #[test]
+    fn test_clean_title_preserves_words_containing_noise_substrings() {
+        assert_eq!(clean_title("Alive"), "Alive");
+        assert_eq!(clean_title("Birthday"), "Birthday");
+        assert_eq!(clean_title("Архитектор"), "Архитектор");
+        assert_eq!(clean_title("Эклипс (Official Video)"), "Эклипс");
+        assert_eq!(clean_title("Дым feat. Баста"), "Дым");
+    }
+
+    #[test]
+    fn test_split_artist_title_keeps_version_suffix_out_of_artist() {
+        let (t, a) = split_artist_title("Sunset - Slowed", "M83");
+        assert_eq!(t, "Sunset");
+        assert_eq!(a, "M83");
+
+        let (t2, a2) = split_artist_title("Nightcall - Remix", "Kavinsky");
+        assert_eq!(t2, "Nightcall");
+        assert_eq!(a2, "Kavinsky");
+
+        let (t3, a3) = split_artist_title("Miyagi - Captain", "Unknown Artist");
+        assert_eq!(t3, "Captain");
+        assert_eq!(a3, "Miyagi");
+    }
+
+    #[test]
+    fn test_normalize_and_translit_matching() {
+        assert_eq!(
+            normalize_for_comparison("Алёна Швец - Слёзы"),
+            normalize_for_comparison("Алена Швец - Слезы")
+        );
+        assert!(check_translit_artist_match("комета", "kometa"));
+    }

@@ -706,7 +706,11 @@ export class LyricsService implements OnDestroy {
     }
 
     try {
-      const lyricsData = await this.fetchFromLrcLib(track, abortCtrl.signal);
+      let lyricsData = await this.fetchFromLrcLib(track, abortCtrl.signal);
+
+      if (!lyricsData) {
+        lyricsData = await this.fetchFromLyricsOvh(track, abortCtrl.signal);
+      }
 
       if (abortCtrl.signal.aborted || this.audioService.currentTrack()?.id !== targetTrackId) {
         return;
@@ -996,9 +1000,26 @@ export class LyricsService implements OnDestroy {
   private normalizeForComparison(s: string): string {
     return (s || '')
       .toLowerCase()
+      .replace(/ё/g, 'е')
       .replace(/[^\p{L}\p{N}\s]/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  private isVersionSuffix(part: string): boolean {
+    const norm = this.normalizeForComparison(part);
+    if (!norm) return true;
+    const markers = [
+      'remix', 'remaster', 'remastered', 'slowed', 'reverb', 'speed up', 'sped up',
+      'nightcore', 'acoustic', 'live', 'edit', 'radio edit', 'club mix', 'extended',
+      'instrumental', 'karaoke', 'demo', 'version', 'vip', 'flip', 'bootleg',
+      'bass boosted', 'cover', 'original mix', 'explicit', 'clean', 'deluxe',
+      'bonus', 'bonus track', 'official', 'official video', 'official audio',
+      'lyric video', 'lyrics', 'visualizer', 'audio', 'video', 'clip', 'клип',
+      'премьера', 'текст', 'минус', 'акустика', 'лайв', 'ремикс', 'замедлен', 'ускорен',
+      'prod', 'part', 'pt', 'ost',
+    ];
+    return markers.some((m) => norm === m || norm.startsWith(`${m} `) || norm.endsWith(` ${m}`));
   }
 
   public getArtistAliases(artist: string): string[] {
@@ -1165,8 +1186,23 @@ export class LyricsService implements OnDestroy {
     for (const sep of separators) {
       if (rawTitle.includes(sep)) {
         const parts = rawTitle.split(sep);
-        extractedArtist = parts[0].trim();
-        extractedTitle = parts.slice(1).join(sep).trim();
+        const left = parts[0].trim();
+        const right = parts.slice(1).join(sep).trim();
+        if (left && right) {
+          if (this.isVersionSuffix(right) || sep === ' | ' || sep === ' // ') {
+            extractedTitle = left;
+          } else {
+            const isGenericRaw =
+              !rawArtist ||
+              /^(unknown|неизвестный|разные|youtube|soundcloud|topic|vevo|records|music|label|production|official)/i.test(rawArtist);
+            const normLeft = this.normalizeForComparison(left);
+            const normRaw = this.normalizeForComparison(rawArtist);
+            if (isGenericRaw || (normLeft && normRaw && (normLeft === normRaw || normLeft.includes(normRaw) || normRaw.includes(normLeft) || this.checkTranslitArtistMatch(normRaw, normLeft)))) {
+              extractedArtist = left;
+              extractedTitle = right;
+            }
+          }
+        }
         break;
       }
     }
@@ -1421,7 +1457,7 @@ export class LyricsService implements OnDestroy {
     if (abortSignal.aborted || allCandidates.length === 0) return null;
 
     let bestCandidate: any = null;
-    let bestScore = 55; // Высокий порог: требует совпадения названия и артиста
+    let bestScore = 45; // Позволяет принимать точные plain-тексты, сохраняя фильтр по артисту
 
     for (const item of allCandidates) {
       const score = this.matchScore(item, cleanT, cleanA || fallbackArtist || '', durationSec);
@@ -1448,6 +1484,30 @@ export class LyricsService implements OnDestroy {
       return resParsed;
     }
 
+    return null;
+  }
+
+  private async fetchFromLyricsOvh(track: Track, abortSignal: AbortSignal): Promise<ParsedLyrics | null> {
+    const { artist: cleanA, title: cleanT } = this.extractSearchInfo(track);
+    if (!cleanA || !cleanT) return null;
+
+    const artists = [cleanA, ...this.getArtistAliases(cleanA)].filter((v, i, a) => v && a.indexOf(v) === i);
+    for (const a of artists) {
+      if (abortSignal.aborted) return null;
+      try {
+        const res = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(cleanT)}`, {
+          signal: abortSignal,
+        });
+        if (!res.ok) continue;
+        const json = await res.json();
+        const text = (json?.lyrics || '').trim();
+        if (text.length > 30) {
+          return this.parseLrc(text, 'imported');
+        }
+      } catch (e: any) {
+        if (e?.name === 'AbortError') throw e;
+      }
+    }
     return null;
   }
 }
