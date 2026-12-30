@@ -1294,7 +1294,7 @@ export class LibraryService implements OnDestroy {
     limit?: number;
   }): Promise<Track[]> {
     try {
-      const data: { id: string; title: string; artist: string; duration: number; audio_url: string; cover_url?: string; momentum?: number }[] =
+      const data: { id: string; title: string; artist: string; duration: number; audio_url: string; cover_url?: string; momentum?: number; consensus_hits?: number }[] =
         await this.fetchJsonWithClusterFailover('/api/wave/discover', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1317,6 +1317,7 @@ export class LibraryService implements OnDestroy {
           isFavorite: false,
           addedAt: new Date().toISOString().split('T')[0],
           momentum: typeof item.momentum === 'number' && Number.isFinite(item.momentum) ? item.momentum : undefined,
+          consensusHits: typeof item.consensus_hits === 'number' && Number.isFinite(item.consensus_hits) ? item.consensus_hits : undefined,
         }));
     } catch {
       return [];

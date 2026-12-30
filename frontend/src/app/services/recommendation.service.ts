@@ -1789,7 +1789,7 @@ export class RecommendationService {
         const title = normalizeTitle(t.title);
         if (art && seenArtists.has(art)) continue;
         if (title && seenTitles.has(title)) continue;
-        if (this.isRecentlyPlayed(t, 1440)) continue;
+        if (this.isRecentlyPlayed(t, 240)) continue;
 
         if (selectedTracks.length < count) {
           selectedTracks.push(t);
@@ -1870,7 +1870,7 @@ export class RecommendationService {
         : [];
 
       const nowMs = Date.now();
-      const recentCutoffMs = nowMs - 36 * 60 * 60 * 1000;
+      const recentCutoffMs = nowMs - 12 * 60 * 60 * 1000;
       const recentExcludeIds = Array.from(this.recentPlays.entries())
         .filter(([, rec]) => rec.lastPlayed >= recentCutoffMs)
         .sort((a, b) => b[1].lastPlayed - a[1].lastPlayed)
@@ -1885,6 +1885,10 @@ export class RecommendationService {
           if (entry.startsWith('artist:')) {
             dislikedArtists.push(entry.slice(7));
           }
+        }
+        // Temporarily exclude artists quick-skipped 2+ times in the current session.
+        for (const [art, skips] of this.sessionQuickSkippedArtists.entries()) {
+          if (skips >= 2) dislikedArtists.push(art);
         }
         rawCandidates = await discoverFn.call(this.libraryService, {
           seed_title: effectiveSeed?.title || undefined,
@@ -1982,7 +1986,7 @@ export class RecommendationService {
 
         const normTitle = normalizeTitle(t.title);
         if (normTitle && seenTitles.has(normTitle)) continue;
-        if (this.isRecentlyPlayed(t, 1440)) continue;
+        if (this.isRecentlyPlayed(t, 240)) continue;
 
         let artistAffinityBonus = 0;
         let isDirectCircleMatch = false;
@@ -2018,6 +2022,20 @@ export class RecommendationService {
           artistAffinityBonus -= 0.35;
         }
 
+        // Penalize artists skipped early during the current listening session.
+        const maxQuickSkips = candArtists.reduce(
+          (max, a) => Math.max(max, this.sessionQuickSkippedArtists.get(a) || 0),
+          0
+        );
+        if (maxQuickSkips >= 2) continue;
+        if (maxQuickSkips === 1) {
+          artistAffinityBonus -= 0.25;
+        }
+
+        // Reward tracks returned by multiple independent similarity seeds on the backend.
+        const consensusHits = typeof t.consensusHits === 'number' ? t.consensusHits : 0;
+        const consensusBonus = consensusHits > 1 ? Math.min(0.45, (consensusHits - 1) * 0.22) : 0;
+
         const trackVec = this.extractTrackVector(t);
         if (mood === 'energetic') {
           if (trackVec.energy < 0.52 || (trackVec.chill > 0.60 && trackVec.energy < 0.65)) continue;
@@ -2034,9 +2052,9 @@ export class RecommendationService {
           styleSim = this.cosineSimilarityFast(targetVec, targetNorm, trackVec);
         }
 
-        let sim = styleSim + artistAffinityBonus + collabBonus;
+        let sim = styleSim + artistAffinityBonus + collabBonus + consensusBonus;
 
-        if (collabWithSeed.isDirectSeedFeat || collabWithAnyFavorite.isDirectSeedFeat || isDirectCircleMatch) {
+        if (collabWithSeed.isDirectSeedFeat || collabWithAnyFavorite.isDirectSeedFeat || isDirectCircleMatch || consensusHits > 1) {
           if (sim < 0.32) continue;
         } else {
           if (sim < 0.40) continue;
@@ -2047,7 +2065,7 @@ export class RecommendationService {
 
       const rankedCandidates = scoredCandidates
         .map((item) => {
-          const jitter = (Math.random() - 0.5) * 0.35;
+          const jitter = (Math.random() - 0.5) * 0.12;
           return { track: item.track, finalScore: item.sim + jitter };
         })
         .sort((a, b) => b.finalScore - a.finalScore);

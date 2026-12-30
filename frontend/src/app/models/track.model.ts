@@ -22,6 +22,7 @@ export interface Track {
   playlistOnly?: boolean;
   bpm?: number;
   momentum?: number;
+  consensusHits?: number;
 }
 
 export interface Playlist {
