@@ -14,6 +14,7 @@ use crate::security::{check_rate_limit, get_client_ip};
 use crate::AppState;
 
 use super::*;
+use super::providers::fetch_lastfm_similar_tracks;
 
 #[derive(Debug, serde::Deserialize)]
 pub struct RecommendParams {
@@ -338,17 +339,47 @@ async fn get_similar_tracks_inner(
             }
         }
 
-        if tracks.len() < limit {
-            if let Some(sc_id) = first_sc_id {
-                let sc_related = state.soundcloud.get_related_tracks(&sc_id, limit, &base_url).await;
-                for t in sc_related {
-                    if (t.duration == 0.0 || (t.duration >= 50.0 && t.duration <= 500.0))
-                        && !is_noisy_compilation(&t.title)
-                        && !is_junk_track(&t.title, &t.artist, is_russian)
-                    {
-                        let norm_art = t.artist.to_lowercase();
-                        if seen_artists.insert(norm_art) && seen_ids.insert(t.id.clone()) {
-                            tracks.push(t);
+        // Always query SoundCloud's behavioral related-tracks graph when we have a match,
+        // instead of skipping it whenever Deezer radio already filled the list.
+        if let Some(sc_id) = first_sc_id {
+            let sc_related = state.soundcloud.get_related_tracks(&sc_id, limit, &base_url).await;
+            for t in sc_related {
+                if (t.duration == 0.0 || (t.duration >= 50.0 && t.duration <= 500.0))
+                    && !is_noisy_compilation(&t.title)
+                    && !is_junk_track(&t.title, &t.artist, is_russian)
+                {
+                    let norm_art = t.artist.to_lowercase();
+                    if seen_artists.insert(norm_art) && seen_ids.insert(t.id.clone()) {
+                        tracks.push(t);
+                    }
+                }
+            }
+        }
+
+        // Optional Last.fm track.getSimilar co-listening graph when LASTFM_API_KEY is configured.
+        if let Ok(lfm_key) = std::env::var("LASTFM_API_KEY") {
+            if !lfm_key.trim().is_empty() && !title.is_empty() {
+                let lfm_pairs = fetch_lastfm_similar_tracks(artist, title, &lfm_key, 8).await;
+                if !lfm_pairs.is_empty() {
+                    let b = base_url.clone();
+                    let dz_futs = lfm_pairs.into_iter().take(6).map(|(a, t)| {
+                        let base = b.clone();
+                        async move {
+                            let q = format!("{} {}", a, t);
+                            execute_deezer_search(&q, 1, &base).await
+                        }
+                    });
+                    for res in futures_util::future::join_all(dz_futs).await {
+                        for t in res {
+                            if (t.duration == 0.0 || (t.duration >= 50.0 && t.duration <= 500.0))
+                                && !is_noisy_compilation(&t.title)
+                                && !is_junk_track(&t.title, &t.artist, is_russian)
+                            {
+                                let norm_art = t.artist.to_lowercase();
+                                if seen_artists.insert(norm_art) && seen_ids.insert(t.id.clone()) {
+                                    tracks.insert(0, t);
+                                }
+                            }
                         }
                     }
                 }
@@ -420,6 +451,124 @@ pub struct WaveTrack {
     pub track: SearchTrack,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub momentum: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consensus_hits: Option<usize>,
+}
+
+/// Pure, consensus-first ranker for wave discovery.
+///
+/// Instead of blindly injecting unrelated global chart tracks or sorting mostly by
+/// random noise, this scores candidates by how many independent seed tasks returned
+/// the same normalized track or artist, adds a small momentum tie-breaker only for
+/// tracks already inside the similarity graph, and keeps diversity via a per-artist
+/// cap and mild jitter.
+pub fn rank_wave_candidates(
+    batches: Vec<Vec<SearchTrack>>,
+    momentum_map: &std::collections::HashMap<String, f32>,
+    exclude_ids: &HashSet<String>,
+    disliked_artists: &[String],
+    lang: &str,
+    limit: usize,
+    jitter_fn: impl Fn() -> f32,
+) -> Vec<WaveTrack> {
+    let disliked_lower: Vec<String> = disliked_artists
+        .iter()
+        .map(|a| a.trim().to_lowercase())
+        .filter(|a| !a.is_empty())
+        .collect();
+
+    let mut track_seed_hits: std::collections::HashMap<String, HashSet<usize>> = std::collections::HashMap::new();
+    let mut artist_seed_hits: std::collections::HashMap<String, HashSet<usize>> = std::collections::HashMap::new();
+    let mut candidates: Vec<(usize, usize, SearchTrack)> = Vec::new();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+
+    for (batch_idx, batch) in batches.into_iter().enumerate() {
+        for (pos, track) in batch.into_iter().enumerate() {
+            if track.id.is_empty() || track.audio_url.trim().is_empty() {
+                continue;
+            }
+            if exclude_ids.contains(&track.id) {
+                continue;
+            }
+            if track.duration > 0.0 && (track.duration < 50.0 || track.duration > 500.0) {
+                continue;
+            }
+            let lower_art = track.artist.trim().to_lowercase();
+            if disliked_lower.iter().any(|d| lower_art.contains(d)) {
+                continue;
+            }
+            let is_ru = is_russian_artist(&track.artist)
+                || track.title.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+            if lang == "ru" && !is_ru {
+                continue;
+            }
+            if lang == "en" && is_ru {
+                continue;
+            }
+            if is_noisy_compilation(&track.title) || is_junk_track(&track.title, &track.artist, is_ru) {
+                continue;
+            }
+
+            let norm_key = crate::handlers::charts::track_norm_key(&track.title, &track.artist);
+            track_seed_hits.entry(norm_key).or_default().insert(batch_idx);
+            artist_seed_hits.entry(lower_art).or_default().insert(batch_idx);
+
+            if seen_ids.insert(track.id.clone()) {
+                candidates.push((batch_idx, pos, track));
+            }
+        }
+    }
+
+    let mut scored: Vec<(f32, WaveTrack)> = candidates
+        .into_iter()
+        .map(|(_batch_idx, pos, track)| {
+            let norm_key = crate::handlers::charts::track_norm_key(&track.title, &track.artist);
+            let lower_art = track.artist.trim().to_lowercase();
+            let t_hits = track_seed_hits.get(&norm_key).map(|s| s.len()).unwrap_or(1);
+            let a_hits = artist_seed_hits.get(&lower_art).map(|s| s.len()).unwrap_or(1);
+            let momentum = momentum_map.get(&norm_key).copied();
+
+            // Multi-seed track consensus is the strongest signal, followed by artist
+            // consensus, rank position inside its source list, mild momentum tie-break,
+            // and small jitter for freshness without drowning relevant matches.
+            let track_consensus_score = ((t_hits.saturating_sub(1)) as f32) * 0.45;
+            let artist_consensus_score = ((a_hits.saturating_sub(1)).min(3) as f32) * 0.14;
+            let position_score = 1.0 / (1.0 + (pos as f32) * 0.12);
+            let momentum_bonus = momentum.unwrap_or(0.0).clamp(0.0, 1.0) * 0.12;
+            let jitter = (jitter_fn() - 0.5) * 0.12;
+
+            let total_score =
+                position_score * 0.45 + track_consensus_score + artist_consensus_score + momentum_bonus + jitter;
+
+            (
+                total_score,
+                WaveTrack {
+                    track,
+                    momentum,
+                    consensus_hits: if t_hits > 1 { Some(t_hits) } else { None },
+                },
+            )
+        })
+        .collect();
+
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    let mut artist_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut final_list: Vec<WaveTrack> = Vec::with_capacity(limit);
+    for (_, wt) in scored {
+        let lower_art = wt.track.artist.trim().to_lowercase();
+        let count = artist_counts.entry(lower_art).or_insert(0);
+        if *count >= 2 {
+            continue;
+        }
+        *count += 1;
+        final_list.push(wt);
+        if final_list.len() >= limit {
+            break;
+        }
+    }
+
+    final_list
 }
 
 /// Aggregates wave discovery candidates server-side in one request so the browser
@@ -526,97 +675,23 @@ pub async fn discover_wave(
         }
     });
 
-    let (batches, momentum_map, momentum_candidates) = tokio::join!(
+    // Only compute momentum map as a soft tie-breaker for tracks already in the
+    // similarity graph; do NOT inject unrelated global chart tracks blindly.
+    let (batches, momentum_map) = tokio::join!(
         futures_util::future::join_all(futures),
         crate::handlers::charts::compute_combined_momentum_map(&state.pool),
-        crate::handlers::charts::get_momentum_candidates(&state.pool, &lang, 14)
     );
     let exclude_set: HashSet<String> = req.exclude_ids.into_iter().collect();
-    let disliked_lower: Vec<String> = req
-        .disliked_artists
-        .into_iter()
-        .map(|a| a.trim().to_lowercase())
-        .filter(|a| !a.is_empty())
-        .collect();
 
-    let mut seen_ids = HashSet::new();
-    let mut artist_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let mut collected: Vec<WaveTrack> = Vec::new();
-
-    let accept_track = |track: &SearchTrack,
-                        seen_ids: &mut HashSet<String>,
-                        artist_counts: &mut std::collections::HashMap<String, usize>|
-     -> bool {
-        if track.id.is_empty() || track.audio_url.trim().is_empty() {
-            return false;
-        }
-        if exclude_set.contains(&track.id) || !seen_ids.insert(track.id.clone()) {
-            return false;
-        }
-        if track.duration > 0.0 && (track.duration < 50.0 || track.duration > 500.0) {
-            return false;
-        }
-        let lower_art = track.artist.trim().to_lowercase();
-        if disliked_lower.iter().any(|d| lower_art.contains(d)) {
-            return false;
-        }
-        let is_ru = is_russian_artist(&track.artist)
-            || track.title.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
-        if lang == "ru" && !is_ru {
-            return false;
-        }
-        if lang == "en" && is_ru {
-            return false;
-        }
-        if is_noisy_compilation(&track.title) || is_junk_track(&track.title, &track.artist, is_ru) {
-            return false;
-        }
-        let count = artist_counts.entry(lower_art).or_insert(0);
-        if *count >= 2 {
-            return false;
-        }
-        *count += 1;
-        true
-    };
-
-    for batch in batches {
-        for track in batch {
-            if !accept_track(&track, &mut seen_ids, &mut artist_counts) {
-                continue;
-            }
-            let key = crate::handlers::charts::track_norm_key(&track.title, &track.artist);
-            let momentum = momentum_map.get(&key).copied();
-            collected.push(WaveTrack { track, momentum });
-        }
-    }
-
-    let max_breakout = ((limit as f32) * 0.35).ceil() as usize;
-    let mut added_breakout = 0usize;
-    for (track, score) in momentum_candidates {
-        if added_breakout >= max_breakout {
-            break;
-        }
-        if !accept_track(&track, &mut seen_ids, &mut artist_counts) {
-            continue;
-        }
-        collected.push(WaveTrack {
-            track,
-            momentum: Some(score),
-        });
-        added_breakout += 1;
-    }
-
-    let mut keyed: Vec<(f32, WaveTrack)> = collected
-        .into_iter()
-        .map(|wt| {
-            let m = wt.momentum.unwrap_or(0.0);
-            let rand_weight = fastrand::f32();
-            (m * 0.25 + rand_weight * 0.75, wt)
-        })
-        .collect();
-    keyed.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    let mut final_list: Vec<WaveTrack> = keyed.into_iter().map(|(_, wt)| wt).collect();
-    final_list.truncate(limit);
+    let final_list = rank_wave_candidates(
+        batches,
+        &momentum_map,
+        &exclude_set,
+        &req.disliked_artists,
+        &lang,
+        limit,
+        fastrand::f32,
+    );
     Ok(Json(final_list))
 }
 
@@ -823,4 +898,97 @@ pub async fn get_new_releases(
     }
 
     Ok(Json(releases))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_track(id: &str, title: &str, artist: &str, duration: f64) -> SearchTrack {
+        SearchTrack {
+            id: id.to_string(),
+            title: title.to_string(),
+            artist: artist.to_string(),
+            duration,
+            audio_url: format!("https://example.com/audio/{}.mp3", id),
+            cover_url: None,
+            plays: None,
+        }
+    }
+
+    #[test]
+    fn consensus_track_ranks_above_single_seed_and_momentum_only() {
+        let mut momentum = std::collections::HashMap::new();
+        momentum.insert(crate::handlers::charts::track_norm_key("Viral Song", "Pop Star"), 1.0);
+
+        let b1 = vec![
+            mk_track("1", "Viral Song", "Pop Star", 180.0),
+            mk_track("2", "Shared Vibe", "Indie Band", 200.0),
+        ];
+        let b2 = vec![
+            mk_track("3", "Other Track", "Solo Artist", 190.0),
+            mk_track("4", "Shared Vibe", "Indie Band", 200.0),
+        ];
+
+        let ranked = rank_wave_candidates(
+            vec![b1, b2],
+            &momentum,
+            &HashSet::new(),
+            &[],
+            "en",
+            10,
+            || 0.5,
+        );
+
+        assert!(!ranked.is_empty());
+        assert_eq!(ranked[0].track.title, "Shared Vibe");
+        assert_eq!(ranked[0].consensus_hits, Some(2));
+    }
+
+    #[test]
+    fn rank_wave_filters_excluded_disliked_and_caps_per_artist() {
+        let momentum = std::collections::HashMap::new();
+        let mut exclude = HashSet::new();
+        exclude.insert("ex".to_string());
+
+        let batch = vec![
+            mk_track("ex", "Excluded", "Good Artist", 180.0),
+            mk_track("d1", "Bad Track", "Disliked Artist", 180.0),
+            mk_track("a1", "Track 1", "Same Artist", 180.0),
+            mk_track("a2", "Track 2", "Same Artist", 180.0),
+            mk_track("a3", "Track 3", "Same Artist", 180.0),
+        ];
+
+        let ranked = rank_wave_candidates(
+            vec![batch],
+            &momentum,
+            &exclude,
+            &["disliked artist".to_string()],
+            "en",
+            10,
+            || 0.5,
+        );
+
+        let ids: Vec<&str> = ranked.iter().map(|w| w.track.id.as_str()).collect();
+        assert!(!ids.contains(&"ex"));
+        assert!(!ids.contains(&"d1"));
+        assert_eq!(ranked.iter().filter(|w| w.track.artist == "Same Artist").count(), 2);
+    }
+
+    #[test]
+    fn rank_wave_respects_language_filter() {
+        let momentum = std::collections::HashMap::new();
+        let batch = vec![
+            mk_track("ru1", "Ночной город", "Сироткин", 210.0),
+            mk_track("en1", "Night City", "Some Band", 210.0),
+        ];
+
+        let ru_only = rank_wave_candidates(vec![batch.clone()], &momentum, &HashSet::new(), &[], "ru", 10, || 0.5);
+        assert_eq!(ru_only.len(), 1);
+        assert_eq!(ru_only[0].track.id, "ru1");
+
+        let en_only = rank_wave_candidates(vec![batch], &momentum, &HashSet::new(), &[], "en", 10, || 0.5);
+        assert_eq!(en_only.len(), 1);
+        assert_eq!(en_only[0].track.id, "en1");
+    }
 }

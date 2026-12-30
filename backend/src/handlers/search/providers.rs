@@ -221,6 +221,70 @@ pub async fn fetch_lastfm_related_artists(artist_name: &str, api_key: &str) -> V
     }
 }
 
+pub async fn fetch_lastfm_similar_tracks(
+    artist_name: &str,
+    title: &str,
+    api_key: &str,
+    limit: usize,
+) -> Vec<(String, String)> {
+    let clean_art = artist_name
+        .split("feat")
+        .next()
+        .unwrap_or(artist_name)
+        .split("ft.")
+        .next()
+        .unwrap_or(artist_name)
+        .split('&')
+        .next()
+        .unwrap_or(artist_name)
+        .trim();
+    let clean_title = title.trim();
+
+    if clean_art.is_empty() || clean_title.is_empty() || api_key.trim().is_empty() {
+        return Vec::new();
+    }
+
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_millis(3000))
+        .user_agent("Mozilla/5.0")
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return Vec::new(),
+    };
+
+    let url = format!(
+        "https://ws.audioscrobbler.com/2.0/?method=track.getSimilar&artist={}&track={}&api_key={}&format=json&limit={}",
+        urlencoding::encode(clean_art),
+        urlencoding::encode(clean_title),
+        api_key.trim(),
+        limit.clamp(1, 30)
+    );
+
+    match client.get(&url).send().await {
+        Ok(r) if r.status().is_success() => {
+            if let Ok(data) = r.json::<serde_json::Value>().await {
+                if let Some(arr) = data["similartracks"]["track"].as_array() {
+                    return arr
+                        .iter()
+                        .filter_map(|item| {
+                            let t = item["name"].as_str()?.trim();
+                            let a = item["artist"]["name"].as_str()?.trim();
+                            if t.is_empty() || a.is_empty() {
+                                None
+                            } else {
+                                Some((a.to_string(), t.to_string()))
+                            }
+                        })
+                        .collect();
+                }
+            }
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
 pub async fn fetch_deezer_related_artists(artist_name: &str) -> Vec<String> {
     let clean = artist_name
         .split("feat")
