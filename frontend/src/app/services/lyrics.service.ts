@@ -953,7 +953,8 @@ export class LyricsService implements OnDestroy {
   }
 
   private isVersionSuffix(part: string): boolean {
-    const norm = this.normalizeForComparison(part);
+    const stripped = part.replace(/[([{][^)\]}]*[)\]}]/g, ' ');
+    const norm = this.normalizeForComparison(stripped);
     if (!norm) return true;
     const markers = [
       'remix', 'remaster', 'remastered', 'slowed', 'reverb', 'speed up', 'sped up',

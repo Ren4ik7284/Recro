@@ -339,8 +339,6 @@ async fn get_similar_tracks_inner(
             }
         }
 
-        // Always query SoundCloud's behavioral related-tracks graph when we have a match,
-        // instead of skipping it whenever Deezer radio already filled the list.
         if let Some(sc_id) = first_sc_id {
             let sc_related = state.soundcloud.get_related_tracks(&sc_id, limit, &base_url).await;
             for t in sc_related {
@@ -356,7 +354,6 @@ async fn get_similar_tracks_inner(
             }
         }
 
-        // Optional Last.fm track.getSimilar co-listening graph when LASTFM_API_KEY is configured.
         if let Ok(lfm_key) = std::env::var("LASTFM_API_KEY") {
             if !lfm_key.trim().is_empty() && !title.is_empty() {
                 let lfm_pairs = fetch_lastfm_similar_tracks(artist, title, &lfm_key, 8).await;
@@ -455,13 +452,7 @@ pub struct WaveTrack {
     pub consensus_hits: Option<usize>,
 }
 
-/// Pure, consensus-first ranker for wave discovery.
-///
-/// Instead of blindly injecting unrelated global chart tracks or sorting mostly by
-/// random noise, this scores candidates by how many independent seed tasks returned
-/// the same normalized track or artist, adds a small momentum tie-breaker only for
-/// tracks already inside the similarity graph, and keeps diversity via a per-artist
-/// cap and mild jitter.
+/// Consensus-first ranker using seed overlap, rank, momentum tie-break, and artist cap.
 pub fn rank_wave_candidates(
     batches: Vec<Vec<SearchTrack>>,
     momentum_map: &std::collections::HashMap<String, f32>,
@@ -528,9 +519,6 @@ pub fn rank_wave_candidates(
             let a_hits = artist_seed_hits.get(&lower_art).map(|s| s.len()).unwrap_or(1);
             let momentum = momentum_map.get(&norm_key).copied();
 
-            // Multi-seed track consensus is the strongest signal, followed by artist
-            // consensus, rank position inside its source list, mild momentum tie-break,
-            // and small jitter for freshness without drowning relevant matches.
             let track_consensus_score = ((t_hits.saturating_sub(1)) as f32) * 0.45;
             let artist_consensus_score = ((a_hits.saturating_sub(1)).min(3) as f32) * 0.14;
             let position_score = 1.0 / (1.0 + (pos as f32) * 0.12);
@@ -571,8 +559,7 @@ pub fn rank_wave_candidates(
     final_list
 }
 
-/// Aggregates wave discovery candidates server-side in one request so the browser
-/// does not issue 8-12 parallel discovery HTTP calls on startup or mix replenishment.
+/// Aggregates discovery candidates server-side in a single request.
 pub async fn discover_wave(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -675,8 +662,7 @@ pub async fn discover_wave(
         }
     });
 
-    // Only compute momentum map as a soft tie-breaker for tracks already in the
-    // similarity graph; do NOT inject unrelated global chart tracks blindly.
+    // Soft tie-breaker only; never inject unrelated global chart tracks.
     let (batches, momentum_map) = tokio::join!(
         futures_util::future::join_all(futures),
         crate::handlers::charts::compute_combined_momentum_map(&state.pool),

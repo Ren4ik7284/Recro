@@ -221,12 +221,7 @@ fn record_rank_snapshot_from_details(details: &[ChartDetail]) {
     save_rank_history(&store);
 }
 
-/// Pure momentum computation across historical chart rank snapshots.
-/// Rewards:
-/// - New chart entries (especially top-30)
-/// - Steep upward rank jumps vs earlier snapshot in the 6-72h window
-/// - Cross-chart overlap (2+ or 3+ charts)
-/// - Presence in `viral-trends` (TikTok global + RU viral playlists)
+/// Computes chart momentum from rank jumps, chart overlap, and viral presence.
 fn compute_momentum_from_snapshots(store: &RankHistoryStore, now_ts: i64) -> HashMap<String, f32> {
     let mut scores: HashMap<String, f32> = HashMap::new();
     let Some(latest) = store.snapshots.last() else {
@@ -299,7 +294,6 @@ fn compute_momentum_from_snapshots(store: &RankHistoryStore, now_ts: i64) -> Has
     scores
 }
 
-/// Computes combined momentum map from chart velocity + internal Recro listening acceleration.
 pub async fn compute_combined_momentum_map(pool: &sqlx::SqlitePool) -> HashMap<String, f32> {
     let mut scores = {
         let _guard = RANK_HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -348,7 +342,6 @@ pub async fn compute_combined_momentum_map(pool: &sqlx::SqlitePool) -> HashMap<S
     scores
 }
 
-/// Returns top breakout/momentum tracks from cached charts matching the requested language.
 pub async fn get_momentum_candidates(
     pool: &sqlx::SqlitePool,
     lang: &str,
