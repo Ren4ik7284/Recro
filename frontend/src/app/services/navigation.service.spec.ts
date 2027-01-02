@@ -56,4 +56,20 @@ describe('NavigationService', () => {
 
     expect(callback).toHaveBeenCalled();
   });
+
+  it('should reset overlay, playlistId, and hash when resetToTab(all) is called', () => {
+    service.setTab('playlist', 'pl-1', true);
+    service.pushOverlay('player');
+    expect(service.currentTab()).toBe('playlist');
+    expect(service.currentPlaylistId()).toBe('pl-1');
+    expect(service.currentOverlay()).toBe('player');
+    expect(window.location.hash).toBe('#/playlist/pl-1/player');
+
+    service.resetToTab('all');
+
+    expect(service.currentTab()).toBe('all');
+    expect(service.currentPlaylistId()).toBeNull();
+    expect(service.currentOverlay()).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
 });

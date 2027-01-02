@@ -1,0 +1,110 @@
+@if (isOpen()) {
+  <div class="modal-backdrop" (click)="closeModal.emit()">
+    <div class="modal-dialog playlist-modal" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3 class="modal-title">{{ i18n.t('playlist.modalTitle') }}</h3>
+        <button class="btn-close-sm" (click)="closeModal.emit()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="input-field">
+          <label class="field-label">{{ i18n.t('playlist.titleLabel') }}</label>
+          <input
+            type="text"
+            [placeholder]="i18n.t('playlist.titlePlaceholder')"
+            [ngModel]="titleInput()"
+            (ngModelChange)="titleInputChange.emit($event)"
+            (keyup.enter)="submitPlaylist.emit()"
+            class="form-text-input"
+            autofocus
+          />
+        </div>
+
+        <div class="input-field">
+          <label class="field-label">{{ i18n.t('playlist.descLabel') }}</label>
+          <input
+            type="text"
+            [placeholder]="i18n.t('playlist.descPlaceholder')"
+            [ngModel]="descInput()"
+            (ngModelChange)="descInputChange.emit($event)"
+            (keyup.enter)="submitPlaylist.emit()"
+            class="form-text-input"
+          />
+        </div>
+
+        <div class="input-field">
+          <label class="field-label">{{ i18n.t('playlist.coverLabel') }}</label>
+          <div class="playlist-cover-creator-box" style="display: flex; gap: 14px; align-items: center; margin-bottom: 10px;">
+            <div style="width: 64px; height: 64px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;">
+              @if (coverInput()) {
+                <img [src]="coverInput()" style="width: 100%; height: 100%; object-fit: cover;" alt="" />
+              } @else {
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color: var(--text-muted);">
+                  <rect x="3" y="3" width="18" height="18" rx="4"/>
+                  <circle cx="8.5" cy="8.5" r="1.5"/>
+                  <polyline points="21 15 16 10 5 21"/>
+                </svg>
+              }
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 6px; flex: 1;">
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <label class="btn-confirm-action" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; padding: 6px 12px; margin: 0; white-space: nowrap;">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                  </svg>
+                  <span>{{ i18n.t('playlist.selectPhoto') }}</span>
+                  <input type="file" accept="image/*" style="display: none;" (change)="coverFileSelected.emit($event)" />
+                </label>
+                @if (coverInput()) {
+                  <button type="button" class="btn-cancel" style="padding: 6px 10px; font-size: 11px;" (click)="coverInputChange.emit('')">{{ i18n.t('playlist.removeCover') }}</button>
+                }
+              </div>
+              <span style="font-size: 10px; color: var(--text-muted);">{{ i18n.t('playlist.coverHint') }}</span>
+            </div>
+          </div>
+
+          <div style="margin-top: 10px;">
+            <span style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); display: block; margin-bottom: 6px;">{{ i18n.t('playlist.orPreset') }}</span>
+            <div style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px;">
+              @for (preset of coverPresets(); track preset.id) {
+                <div
+                  (click)="selectPreset.emit(preset)"
+                  [style.border]="coverInput() === preset.url ? '2px solid #ffffff' : '1px solid var(--border-subtle)'"
+                  style="border-radius: 6px; overflow: hidden; cursor: pointer; aspect-ratio: 1/1; background: #18181b;"
+                  [title]="preset.name"
+                >
+                  <img [src]="preset.url" style="width: 100%; height: 100%; object-fit: cover;" [alt]="preset.name" />
+                </div>
+              }
+            </div>
+          </div>
+
+          <div style="margin-top: 10px;">
+            <input
+              type="text"
+              [placeholder]="i18n.t('playlist.orUrl')"
+              [ngModel]="coverInput()"
+              (ngModelChange)="coverInputChange.emit($event)"
+              class="form-text-input"
+              style="font-size: 11px;"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-cancel" (click)="closeModal.emit()">{{ i18n.t('common.cancel') }}</button>
+        <button class="btn-confirm-action" [disabled]="!titleInput().trim()" (click)="submitPlaylist.emit()">
+          {{ i18n.t('common.create') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

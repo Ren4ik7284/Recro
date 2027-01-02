@@ -1,5 +1,9 @@
 import { BUILTIN_DISLIKED_ARTISTS, DEFAULT_RADIO_STATIONS } from './library-defaults';
 import { mergeTrackListsPure, mergePlaylistListsPure, sanitizeStationsPure, sanitizeTracksPure } from './library-merge';
+import { isArtistDislikedPure, buildDislikeKeysForTrack, isTrackDislikedPure } from './library-dislikes';
+import { formatCoverUrlPure, getFallbackCoverUrlPure } from './library-cover';
+import { readHistoryFromIdbPure, writeHistoryToIdbPure, deleteHistoryFromIdbPure, computeWrappedStatsPure } from './library-history-db';
+import { resizeImageFilePure, buildLibraryBackupJson, computeLibraryImportDiff } from './library-export';
 export { BUILTIN_DISLIKED_ARTISTS } from './library-defaults';
 import { Injectable, signal, computed, inject, effect, OnDestroy } from '@angular/core';
 import { Track, Playlist, RadioStation, MixConfig, DEFAULT_MIX_CONFIG, ChartArtist, ChartSummary, ChartDetail, ReleaseItem, HomeExploreData } from '../models/track.model';
@@ -135,21 +139,7 @@ export class LibraryService implements OnDestroy {
   }
 
   isArtistDisliked(artist?: string): boolean {
-    if (!artist) return false;
-    const lower = artist.toLowerCase().trim();
-    for (const b of BUILTIN_DISLIKED_ARTISTS) {
-      if (lower.includes(b)) return true;
-    }
-    const dislikes = this.dislikedTrackIds();
-    for (const entry of dislikes) {
-      if (entry.startsWith('artist:')) {
-        const art = entry.substring(7).trim().toLowerCase();
-        if (art && (lower.includes(art) || art.includes(lower))) {
-          return true;
-        }
-      }
-    }
-    return false;
+    return isArtistDislikedPure(artist, this.dislikedTrackIds());
   }
 
   dislikeArtist(artist: string) {
@@ -166,35 +156,14 @@ export class LibraryService implements OnDestroy {
     this.markUpdated();
   }
 
-  private normalizeDislikePart(value: string): string {
-    return value
-      .toLowerCase()
-      .replace(/\(.*?\)|\[.*?\]/g, ' ')
-      .replace(/\b(feat|ft|prod|remix|slowed|reverb|official|video|audio|lyrics|live)\b\.?/gi, ' ')
-      .replace(/[^\p{L}\p{N}]+/gu, ' ')
-      .trim();
-  }
-
   dislikeTrack(trackOrId: string | Track) {
-    let trackId = typeof trackOrId === 'string' ? trackOrId : trackOrId.id;
-    let trackObj = typeof trackOrId === 'object' ? trackOrId : this.tracks().find((t) => t.id === trackId);
+    const trackId = typeof trackOrId === 'string' ? trackOrId : trackOrId.id;
+    const trackObj = typeof trackOrId === 'object' ? trackOrId : this.tracks().find((t) => t.id === trackId);
+    const keysToAdd = buildDislikeKeysForTrack(trackId, trackObj);
 
     this.dislikedTrackIds.update((set) => {
       const next = new Set(set);
-      next.add(trackId);
-      if (trackObj && trackObj.artist) {
-        if (trackObj.title) {
-          const key = `${trackObj.artist.trim().toLowerCase()}::${trackObj.title.trim().toLowerCase()}`;
-          next.add(key);
-          const normArt = this.normalizeDislikePart(trackObj.artist);
-          const normTit = this.normalizeDislikePart(trackObj.title);
-          if (normArt && normTit) {
-            next.add(`norm::${normArt}::${normTit}`);
-          }
-        }
-        const artKey = `artist:${trackObj.artist.trim().toLowerCase()}`;
-        next.add(artKey);
-      }
+      for (const k of keysToAdd) next.add(k);
       return next;
     });
 
@@ -211,33 +180,7 @@ export class LibraryService implements OnDestroy {
   }
 
   isDisliked(trackOrId: string | Track): boolean {
-    const dislikes = this.dislikedTrackIds();
-    if (typeof trackOrId === 'string') {
-      if (dislikes.has(trackOrId)) return true;
-      const track = this.tracks().find((t) => t.id === trackOrId);
-      if (track && track.artist && this.isArtistDisliked(track.artist)) return true;
-      return false;
-    }
-    if (dislikes.has(trackOrId.id)) return true;
-    if (trackOrId.artist) {
-      if (this.isArtistDisliked(trackOrId.artist)) return true;
-      if (trackOrId.title) {
-        const key = `${trackOrId.artist.trim().toLowerCase()}::${trackOrId.title.trim().toLowerCase()}`;
-        if (dislikes.has(key)) return true;
-        const normArt = this.normalizeDislikePart(trackOrId.artist);
-        const normTit = this.normalizeDislikePart(trackOrId.title);
-        if (normArt && normTit && dislikes.has(`norm::${normArt}::${normTit}`)) return true;
-        // Also catch legacy raw dislikes saved with suffixes like "(Official Video)" or "(feat. ...)"
-        for (const entry of dislikes) {
-          if (entry.startsWith('artist:') || entry.startsWith('norm::') || !entry.includes('::')) continue;
-          const [rawA, rawT] = entry.split('::');
-          if (rawA && rawT && this.normalizeDislikePart(rawA) === normArt && this.normalizeDislikePart(rawT) === normTit) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
+    return isTrackDislikedPure(trackOrId, this.dislikedTrackIds(), this.tracks());
   }
 
   readonly defaultTracks: Track[] = [];
@@ -438,6 +381,7 @@ export class LibraryService implements OnDestroy {
   private readonly unreachableNodes = new Map<string, number>();
   private readonly nodeFailureCounts = new Map<string, number>();
   private sseRetryCount = 0;
+  private sseRateLimitUntil = 0;
 
   isNodeUnreachable(url: string): boolean {
     if (!url) return false;
@@ -467,12 +411,14 @@ export class LibraryService implements OnDestroy {
     return this.lastClusterDownAt > 0 && (Date.now() - this.lastClusterDownAt) < this.CLUSTER_DOWN_COOLDOWN_MS;
   }
 
-  private scheduleSseReconnect() {
+  private scheduleSseReconnect(minDelayMs = 0) {
     if (this.sseReconnectTimeout) clearTimeout(this.sseReconnectTimeout);
-    const delayMs = Math.min(60_000, 4000 * Math.pow(2, Math.min(this.sseRetryCount, 4)));
+    const expDelay = Math.min(60_000, 4000 * Math.pow(2, Math.min(this.sseRetryCount, 4)));
+    const rateLimitWait = Math.max(0, this.sseRateLimitUntil - Date.now());
+    const delayMs = Math.max(expDelay, minDelayMs, rateLimitWait);
     this.sseReconnectTimeout = setTimeout(() => {
       if (!this.authService.isAuthenticated()) return;
-      if (this.isClusterInOfflineCooldown()) {
+      if (this.isClusterInOfflineCooldown() || Date.now() < this.sseRateLimitUntil) {
         this.sseRetryCount++;
         this.scheduleSseReconnect();
         return;
@@ -506,7 +452,9 @@ export class LibraryService implements OnDestroy {
         this.unreachableNodes.clear();
         this.nodeFailureCounts.clear();
       }
-      this.sseRetryCount = 0;
+      if (Date.now() >= this.sseRateLimitUntil) {
+        this.sseRetryCount = 0;
+      }
       this.checkBackendHealth(resetUnreachable);
     };
 
@@ -528,7 +476,7 @@ export class LibraryService implements OnDestroy {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
     this.disconnectRealtimeSync();
     if (!this.authService.isAuthenticated()) return;
-    if (!this.isBackendOnline() && this.isClusterInOfflineCooldown()) {
+    if ((!this.isBackendOnline() && this.isClusterInOfflineCooldown()) || Date.now() < this.sseRateLimitUntil) {
       this.scheduleSseReconnect();
       return;
     }
@@ -566,11 +514,23 @@ export class LibraryService implements OnDestroy {
           if (res.status === 401) {
             return;
           }
+          if (res.status === 429) {
+            const retryAfterSec = Number(res.headers.get('retry-after'));
+            const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+              ? Math.min(retryAfterSec * 1000, 5 * 60_000)
+              : 60_000;
+            this.sseRateLimitUntil = Date.now() + waitMs;
+            this.isSseOpen = false;
+            this.sseRetryCount = Math.max(this.sseRetryCount + 1, 3);
+            this.scheduleSseReconnect(waitMs);
+            return;
+          }
           throw new Error(`SSE HTTP ${res.status}`);
         }
 
         this.isSseOpen = true;
         this.sseRetryCount = 0;
+        this.sseRateLimitUntil = 0;
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -752,49 +712,7 @@ export class LibraryService implements OnDestroy {
       return this.coverUrlCache.get(key);
     }
 
-    const activeBase = this.getBackendUrl();
-    const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-    const queryParams: string[] = [];
-    if (title) queryParams.push(`title=${encodeURIComponent(title)}`);
-    if (artist) queryParams.push(`artist=${encodeURIComponent(artist)}`);
-    const glue = queryParams.length > 0 ? `&${queryParams.join('&')}` : '';
-    const sizeParam = width ? `&w=${width}` : '';
-
-    let result: string | undefined;
-
-    if (!coverUrl) {
-      if (title) {
-        result = `${activeBase}/api/cover?title=${encodeURIComponent(title)}${artist ? `&artist=${encodeURIComponent(artist)}` : ''}${sizeParam}`;
-      } else {
-        result = undefined;
-      }
-    } else if (coverUrl.startsWith('data:') || coverUrl.startsWith('blob:')) {
-      result = coverUrl;
-    } else if (coverUrl.includes('/api/cover')) {
-      const idx = coverUrl.indexOf('/api/cover');
-      let tail = coverUrl.slice(idx).replace(/([?&])w=\d+/g, '$1').replace(/[?&]$/, '').replace('?&', '?');
-      if (width) {
-        tail += `${tail.includes('?') ? '&' : '?'}w=${width}`;
-      }
-      result = `${activeBase}${tail}`;
-    } else if (coverUrl.startsWith('/')) {
-      result = `${activeBase}${coverUrl}`;
-    } else if (
-      width ||
-      coverUrl.includes('ytimg.com') ||
-      coverUrl.includes('sndcdn.com') ||
-      coverUrl.includes('soundcloud.com') ||
-      coverUrl.includes('spotifycdn.com') ||
-      coverUrl.includes('scdn.co') ||
-      coverUrl.includes('mzstatic.com') ||
-      coverUrl.includes('dzcdn.net')
-    ) {
-      result = `${activeBase}/api/cover?url=${encodeURIComponent(coverUrl)}${glue}${sizeParam}`;
-    } else if (isHttps && coverUrl.startsWith('http://')) {
-      result = coverUrl.replace(/^http:\/\//, 'https://');
-    } else {
-      result = coverUrl;
-    }
+    const result = formatCoverUrlPure(this.getBackendUrl(), coverUrl, title, artist, width);
 
     if (this.coverUrlCache.size < 3000) {
       this.coverUrlCache.set(key, result);
@@ -803,9 +721,7 @@ export class LibraryService implements OnDestroy {
   }
 
   getFallbackCoverUrl(title?: string, artist?: string, width?: number): string {
-    const activeBase = this.getBackendUrl();
-    const sizeParam = width ? `&w=${width}` : '';
-    return `${activeBase}/api/cover?title=${encodeURIComponent(title || 'Track')}&artist=${encodeURIComponent(artist || 'Artist')}${sizeParam}`;
+    return getFallbackCoverUrlPure(this.getBackendUrl(), title, artist, width);
   }
 
   handleCoverError(
@@ -843,7 +759,15 @@ export class LibraryService implements OnDestroy {
 
   getDirectStreamNode(): string {
     const currentHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
+    const isRecroSiteHost = currentHost === 'recro.site' || currentHost === 'www.recro.site';
+    if (isRecroSiteHost) {
+      const origin = window.location.origin.replace(/\/+$/, '');
+      if (!this.isNodeUnreachable(origin)) {
+        return origin;
+      }
+    }
     const isProdWebHost =
+      isRecroSiteHost ||
       currentHost === 'recro-player.ru' ||
       currentHost === 'www.recro-player.ru' ||
       currentHost === 'recro-player.vercel.app' ||
@@ -1053,13 +977,19 @@ export class LibraryService implements OnDestroy {
         let winner = successful[0].url;
 
         const currentOrigin = (typeof window !== 'undefined' && window.location.origin) ? window.location.origin.replace(/\/+$/, '') : '';
-        const preferredNode = successful.find((s) => s.url === VERCEL_NODE || (currentOrigin.includes('vercel.app') && s.url === currentOrigin));
+        const currentHost = (typeof window !== 'undefined' && window.location.hostname) ? window.location.hostname : '';
+        const isStableSameOrigin =
+          currentHost === 'recro.site' ||
+          currentHost === 'www.recro.site' ||
+          currentHost.includes('vercel.app');
+        const sameOriginNode = isStableSameOrigin ? successful.find((s) => s.url === currentOrigin) : undefined;
+        const preferredNode = sameOriginNode || successful.find((s) => s.url === VERCEL_NODE);
         if (preferredNode) {
           winner = preferredNode.url;
         } else {
-          const sameOriginNode = successful.find((s) => s.url === currentOrigin);
-          if (sameOriginNode && Math.abs(sameOriginNode.rtt - successful[0].rtt) <= 25) {
-            winner = sameOriginNode.url;
+          const fallbackSameOrigin = successful.find((s) => s.url === currentOrigin);
+          if (fallbackSameOrigin && Math.abs(fallbackSameOrigin.rtt - successful[0].rtt) <= 25) {
+            winner = fallbackSameOrigin.url;
           }
         }
 
@@ -1130,7 +1060,7 @@ export class LibraryService implements OnDestroy {
           if (timer) clearTimeout(timer);
           this.lastClusterDownAt = 0;
           this.clearNodeUnreachable(baseUrl);
-          if (this.activeBackendUrl !== baseUrl) {
+          if (attemptIndex > 1 && this.activeBackendUrl !== baseUrl) {
             this.applyClusterNode(baseUrl, 'failover_request');
           }
           return payload as T;
@@ -1617,49 +1547,7 @@ export class LibraryService implements OnDestroy {
   }
 
   async resizeImageFile(file: File, maxDimension = 500, quality = 0.85): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          let width = img.width;
-          let height = img.height;
-
-          if (width > maxDimension || height > maxDimension) {
-            if (width > height) {
-              height = Math.round((height * maxDimension) / width);
-              width = maxDimension;
-            } else {
-              width = Math.round((width * maxDimension) / height);
-              height = maxDimension;
-            }
-          }
-
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(reader.result as string);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, width, height);
-          let mime = 'image/webp';
-          try {
-            if (!canvas.toDataURL('image/webp').startsWith('data:image/webp')) {
-              mime = 'image/jpeg';
-            }
-          } catch {
-            mime = 'image/jpeg';
-          }
-          resolve(canvas.toDataURL(mime, quality));
-        };
-        img.onerror = () => reject(new Error('Image failed to load'));
-        img.src = e.target?.result as string;
-      };
-      reader.onerror = () => reject(new Error('File reading failed'));
-      reader.readAsDataURL(file);
-    });
+    return resizeImageFilePure(file, maxDimension, quality);
   }
 
   async syncWithBackendOnStartup(forceCloud = false) {
@@ -2403,14 +2291,7 @@ export class LibraryService implements OnDestroy {
   }
 
   exportLibrary() {
-    const backupData = {
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      tracks: this.tracks().filter((t) => !t.audioUrl.startsWith('blob:')),
-      playlists: this.playlists(),
-      radioStations: this.radioStations(),
-    };
-    const jsonStr = JSON.stringify(backupData, null, 2);
+    const jsonStr = buildLibraryBackupJson(this.tracks(), this.playlists(), this.radioStations());
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2421,70 +2302,28 @@ export class LibraryService implements OnDestroy {
   }
 
   importLibrary(content: string): { tracksCount: number; playlistsCount: number; stationsCount: number } {
-    let data: any;
-    try {
-      data = JSON.parse(content);
-    } catch {
-      throw new Error('Некорректный JSON файл бэкапа — не удалось разобрать файл');
+    const { newTracks, newPlaylists, newStations } = computeLibraryImportDiff(
+      content,
+      this.tracks(),
+      this.playlists(),
+      this.radioStations()
+    );
+    if (newTracks.length > 0) {
+      this.tracks.update((cur) => [...newTracks, ...cur]);
+      this.persistTracks();
     }
-    if (!data || typeof data !== 'object') throw new Error('Некорректный формат файла бэкапа');
-
-    let importedTracks = 0;
-    if (Array.isArray(data.tracks)) {
-      const current = this.tracks();
-      const existingIds = new Set(current.map((x) => x.id));
-      const existingUrls = new Set(current.map((x) => x.audioUrl).filter(Boolean));
-      const newTracks: Track[] = [];
-      for (const t of data.tracks) {
-        if (t && t.id && t.title && !existingIds.has(t.id) && (!t.audioUrl || !existingUrls.has(t.audioUrl))) {
-          newTracks.push(t);
-          existingIds.add(t.id);
-          if (t.audioUrl) existingUrls.add(t.audioUrl);
-        }
-      }
-      if (newTracks.length > 0) {
-        this.tracks.update((cur) => [...newTracks, ...cur]);
-        this.persistTracks();
-      }
-      importedTracks = newTracks.length;
+    if (newPlaylists.length > 0) {
+      this.playlists.update((cur) => [...cur, ...newPlaylists]);
+      this.persistPlaylists();
     }
-
-    let importedPlaylists = 0;
-    if (Array.isArray(data.playlists)) {
-      const current = this.playlists();
-      const newPlaylists: Playlist[] = [];
-      for (const p of data.playlists) {
-        if (p && p.id && p.title && !current.some((x) => x.id === p.id)) {
-          newPlaylists.push(p);
-        }
-      }
-      if (newPlaylists.length > 0) {
-        this.playlists.update((cur) => [...cur, ...newPlaylists]);
-        this.persistPlaylists();
-      }
-      importedPlaylists = newPlaylists.length;
+    if (newStations.length > 0) {
+      this.radioStations.update((cur) => [...cur, ...newStations]);
+      this.persistStations();
     }
-
-    let importedStations = 0;
-    if (Array.isArray(data.radioStations)) {
-      const current = this.radioStations();
-      const newStations: RadioStation[] = [];
-      for (const s of data.radioStations) {
-        if (s && s.id && s.name && s.streamUrl && !current.some((x) => x.id === s.id || x.streamUrl === s.streamUrl)) {
-          newStations.push(s);
-        }
-      }
-      if (newStations.length > 0) {
-        this.radioStations.update((cur) => [...cur, ...newStations]);
-        this.persistStations();
-      }
-      importedStations = newStations.length;
-    }
-
     return {
-      tracksCount: importedTracks,
-      playlistsCount: importedPlaylists,
-      stationsCount: importedStations,
+      tracksCount: newTracks.length,
+      playlistsCount: newPlaylists.length,
+      stationsCount: newStations.length,
     };
   }
 
@@ -2518,48 +2357,15 @@ export class LibraryService implements OnDestroy {
   }
 
   private async readHistoryFromIdb(key: string): Promise<HistoryItem[] | null> {
-    const db = await this.openHistoryDb();
-    if (!db) return null;
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction('history', 'readonly');
-        const req = tx.objectStore('history').get(key);
-        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : null);
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
-    });
+    return readHistoryFromIdbPure(await this.openHistoryDb(), key);
   }
 
   private async writeHistoryToIdb(key: string, list: HistoryItem[]): Promise<void> {
-    const db = await this.openHistoryDb();
-    if (!db) return;
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction('history', 'readwrite');
-        tx.objectStore('history').put(list.slice(0, 1000), key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
+    return writeHistoryToIdbPure(await this.openHistoryDb(), key, list);
   }
 
   private async deleteHistoryFromIdb(key: string): Promise<void> {
-    const db = await this.openHistoryDb();
-    if (!db) return;
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction('history', 'readwrite');
-        tx.objectStore('history').delete(key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
+    return deleteHistoryFromIdbPure(await this.openHistoryDb(), key);
   }
 
   private async loadLocalHistoryAsync(): Promise<HistoryItem[]> {
@@ -2726,135 +2532,7 @@ export class LibraryService implements OnDestroy {
 
     const history = await this.getHistory();
     const username = this.authService.currentUser()?.username || (typeof localStorage !== 'undefined' && localStorage.getItem('signal_custom_username')) || 'Слушатель';
-
-    if (!history || history.length === 0) {
-      return {
-        username,
-        total_plays: 0,
-        total_minutes: 0,
-        unique_tracks: 0,
-        unique_artists: 0,
-        top_tracks: [],
-        top_artists: [],
-        top_genres: [],
-        personality: {
-          title: 'Исследователь Частот',
-          tag: '#EXPLORER',
-          description: 'Вы только формируете свой звуковой почерк в экосистеме Recro.',
-        },
-      };
-    }
-
-    const total_plays = history.length;
-    const total_duration_secs = history.reduce((acc, h) => acc + (h.duration || 180), 0);
-    const total_minutes = Math.round(total_duration_secs / 60);
-
-    const trackCounts = new Map<string, { item: HistoryItem; count: number }>();
-    const artistCounts = new Map<string, number>();
-    const genreCounts = new Map<string, number>();
-
-    for (const h of history) {
-      const trackKey = h.track_id || `${h.track_artist} - ${h.track_title}`;
-      const tEntry = trackCounts.get(trackKey);
-      if (tEntry) {
-        tEntry.count++;
-      } else {
-        trackCounts.set(trackKey, { item: h, count: 1 });
-      }
-
-      if (h.track_artist && h.track_artist.trim()) {
-        const a = h.track_artist.trim();
-        artistCounts.set(a, (artistCounts.get(a) || 0) + 1);
-      }
-
-      if (h.track_genre && h.track_genre.trim() && h.track_genre.toLowerCase() !== 'unknown') {
-        const g = h.track_genre.trim();
-        genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
-      }
-    }
-
-    const unique_tracks = trackCounts.size;
-    const unique_artists = artistCounts.size;
-
-    const top_tracks = Array.from(trackCounts.values())
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5)
-      .map(({ item, count }) => ({
-        track_id: item.track_id,
-        title: item.track_title,
-        artist: item.track_artist,
-        cover_url: item.cover_url,
-        plays: count,
-      }));
-
-    const top_artists = Array.from(artistCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([artist, plays]) => ({
-        artist,
-        plays,
-      }));
-
-    const totalGenrePlays = Array.from(genreCounts.values()).reduce((a, b) => a + b, 0);
-    const top_genres = Array.from(genreCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([genre, plays]) => ({
-        genre,
-        plays,
-        percentage: totalGenrePlays > 0 ? Math.round((plays / totalGenrePlays) * 1000) / 10 : 0,
-      }));
-
-    const primaryGenre = (top_genres[0]?.genre || '').toLowerCase();
-    let personality = {
-      title: 'Исследователь Частот',
-      tag: '#EXPLORER',
-      description: 'Вы только формируете свой звуковой почерк в экосистеме Recro.',
-    };
-
-    if (primaryGenre.includes('electron') || primaryGenre.includes('synth') || primaryGenre.includes('techno')) {
-      personality = {
-        title: 'Кибер-Архитектор',
-        tag: '#CYBER_SOUND',
-        description: 'Ваш пульс синхронизирован с синтезаторами и цифровым потоком Recro.',
-      };
-    } else if (primaryGenre.includes('ambient') || primaryGenre.includes('chill') || primaryGenre.includes('lounge')) {
-      personality = {
-        title: 'Космический Дрейфующий',
-        tag: '#DEEP_DRIFT',
-        description: 'Глубокие текстуры и медитативное спокойствие определяют ваше музыкальное поле.',
-      };
-    } else if (primaryGenre.includes('hip') || primaryGenre.includes('rap') || primaryGenre.includes('trap')) {
-      personality = {
-        title: 'Ритмический Стратег',
-        tag: '#BEAT_DOMINATION',
-        description: 'Вы цените панчи, бас и честный флоу без лишних компромиссов.',
-      };
-    } else if (primaryGenre.includes('rock') || primaryGenre.includes('metal')) {
-      personality = {
-        title: 'Перегруженный Драйвер',
-        tag: '#HIGH_VOLTAGE',
-        description: 'Максимальная энергия и чистый драйв звучат в каждом вашем треке.',
-      };
-    } else if (total_plays > 20) {
-      personality = {
-        title: 'Аудио-Сингулярность',
-        tag: '#INFINITE_AUDIO',
-        description: 'Музыка звучит бесконечно, исследуя десятки различных жанров и миров.',
-      };
-    }
-
-    return {
-      username,
-      total_plays,
-      total_minutes,
-      unique_tracks,
-      unique_artists,
-      top_tracks,
-      top_artists,
-      top_genres,
-      personality,
-    };
+    return computeWrappedStatsPure(history, username);
   }
 
   async getTopArtists(force = false): Promise<ChartArtist[]> {

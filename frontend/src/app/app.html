@@ -1014,7 +1014,7 @@
                   </div>
                 </div>
 
-                <div class="m-wave-track-pill" (click)="audioService.currentTrack() ? expandMobilePlayer() : toggleSmartMix(recService.currentMood())">
+                <div class="m-wave-track-pill" [class.is-idle]="!audioService.currentTrack()" (click)="audioService.currentTrack() ? expandMobilePlayer() : toggleSmartMix(recService.currentMood())">
                   @if (audioService.currentTrack()) {
                     <button type="button" class="m-pill-icon" (click)="$event.stopPropagation(); dislikeCurrentTrack()" [title]="i18n.t('player.dislike')">
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1046,7 +1046,7 @@
                 </div>
 
                 <p class="m-wave-tagline">
-                  {{ i18n.currentLang() === 'ru' ? 'Один из лучших музыкальных плееров • Recro Media' : 'Smart streaming & discovery • Recro Media' }}
+                  {{ i18n.currentLang() === 'ru' ? 'Без рекламы и подписок • Recro Media' : 'Smart streaming & discovery • Recro Media' }}
                 </p>
               </section>
 
@@ -1934,16 +1934,18 @@
               </div>
             }
 
-            <div class="m-library-apk-wrap">
-              <a class="m-apk-download-pill" href="/recro.apk" download="recro.apk">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                  <polyline points="7 10 12 15 17 10"/>
-                  <line x1="12" y1="15" x2="12" y2="3"/>
-                </svg>
-                <span>{{ i18n.currentLang() === 'ru' ? 'Скачать Android APK' : 'Download Android APK' }}</span>
-              </a>
-            </div>
+            @if (!isIos()) {
+              <div class="m-library-apk-wrap">
+                <a class="m-apk-download-pill" href="/recro.apk" download="recro.apk">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="7 10 12 15 17 10"/>
+                    <line x1="12" y1="15" x2="12" y2="3"/>
+                  </svg>
+                  <span>{{ i18n.currentLang() === 'ru' ? 'Скачать Android APK' : 'Download Android APK' }}</span>
+                </a>
+              </div>
+            }
           </div>
         }
 
@@ -2289,13 +2291,11 @@
 
   
   @if (audioService.currentTrack()) {
-    @defer (when audioService.currentTrack()) {
-      <app-player-bar
-        (toggleQueueDrawer)="toggleQueueDrawer()"
-        (expandMobilePlayer)="expandMobilePlayer()"
-        (openAddToPlaylist)="openAddToPlaylistModal($event)"
-      ></app-player-bar>
-    }
+    <app-player-bar
+      (toggleQueueDrawer)="toggleQueueDrawer()"
+      (expandMobilePlayer)="expandMobilePlayer()"
+      (openAddToPlaylist)="openAddToPlaylistModal($event)"
+    ></app-player-bar>
   }
 
   
@@ -2343,7 +2343,7 @@
             <polyline points="6 9 12 15 18 9"/>
           </svg>
         </button>
-        <span class="sheet-brand-pill">Recro</span>
+        <button type="button" class="sheet-brand-pill" (click)="setMobileHomeSegment('all')" [title]="i18n.t('nav.home')">Recro</button>
         <div class="sheet-more-wrap" (click)="$event.stopPropagation()">
           <button class="btn-sheet-close sheet-round-btn" (click)="isMobilePlayerMenuOpen.set(!isMobilePlayerMenuOpen())" aria-label="More">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
@@ -3107,116 +3107,20 @@
   ></app-add-station-modal>
 
   
-  @if (isPlaylistModalOpen()) {
-    <div class="modal-backdrop" (click)="closeCreatePlaylistModal()">
-      <div class="modal-dialog playlist-modal" (click)="$event.stopPropagation()">
-        <div class="modal-header">
-          <h3 class="modal-title">{{ i18n.t('playlist.modalTitle') }}</h3>
-          <button class="btn-close-sm" (click)="closeCreatePlaylistModal()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        </div>
-
-        <div class="modal-body">
-          <div class="input-field">
-            <label class="field-label">{{ i18n.t('playlist.titleLabel') }}</label>
-            <input 
-              type="text" 
-              [placeholder]="i18n.t('playlist.titlePlaceholder')"
-              [ngModel]="playlistTitleInput()"
-              (ngModelChange)="playlistTitleInput.set($event)"
-              (keyup.enter)="submitCreatePlaylist()"
-              class="form-text-input"
-              autofocus
-            />
-          </div>
-
-          <div class="input-field">
-            <label class="field-label">{{ i18n.t('playlist.descLabel') }}</label>
-            <input 
-              type="text" 
-              [placeholder]="i18n.t('playlist.descPlaceholder')"
-              [ngModel]="playlistDescInput()"
-              (ngModelChange)="playlistDescInput.set($event)"
-              (keyup.enter)="submitCreatePlaylist()"
-              class="form-text-input"
-            />
-          </div>
-
-          <div class="input-field">
-            <label class="field-label">{{ i18n.t('playlist.coverLabel') }}</label>
-            <div class="playlist-cover-creator-box" style="display: flex; gap: 14px; align-items: center; margin-bottom: 10px;">
-              <div style="width: 64px; height: 64px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;">
-                @if (playlistCoverInput()) {
-                  <img [src]="playlistCoverInput()" style="width: 100%; height: 100%; object-fit: cover;" alt="" />
-                } @else {
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color: var(--text-muted);">
-                    <rect x="3" y="3" width="18" height="18" rx="4"/>
-                    <circle cx="8.5" cy="8.5" r="1.5"/>
-                    <polyline points="21 15 16 10 5 21"/>
-                  </svg>
-                }
-              </div>
-
-              <div style="display: flex; flex-direction: column; gap: 6px; flex: 1;">
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <label class="btn-confirm-action" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; padding: 6px 12px; margin: 0; white-space: nowrap;">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                      <polyline points="17 8 12 3 7 8"/>
-                      <line x1="12" y1="3" x2="12" y2="15"/>
-                    </svg>
-                    <span>{{ i18n.t('playlist.selectPhoto') }}</span>
-                    <input type="file" accept="image/*" style="display: none;" (change)="onPlaylistCoverSelected($event)" />
-                  </label>
-                  @if (playlistCoverInput()) {
-                    <button type="button" class="btn-cancel" style="padding: 6px 10px; font-size: 11px;" (click)="playlistCoverInput.set('')">{{ i18n.t('playlist.removeCover') }}</button>
-                  }
-                </div>
-                <span style="font-size: 10px; color: var(--text-muted);">{{ i18n.t('playlist.coverHint') }}</span>
-              </div>
-            </div>
-
-            <div style="margin-top: 10px;">
-              <span style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); display: block; margin-bottom: 6px;">{{ i18n.t('playlist.orPreset') }}</span>
-              <div style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px;">
-                @for (preset of playlistCoverPresets; track preset.id) {
-                  <div 
-                    (click)="selectPlaylistCoverPreset(preset)" 
-                    [style.border]="playlistCoverInput() === preset.url ? '2px solid #ffffff' : '1px solid var(--border-subtle)'"
-                    style="border-radius: 6px; overflow: hidden; cursor: pointer; aspect-ratio: 1/1; background: #18181b;"
-                    [title]="preset.name"
-                  >
-                    <img [src]="preset.url" style="width: 100%; height: 100%; object-fit: cover;" [alt]="preset.name" />
-                  </div>
-                }
-              </div>
-            </div>
-
-            <div style="margin-top: 10px;">
-              <input 
-                type="text" 
-                [placeholder]="i18n.t('playlist.orUrl')"
-                [ngModel]="playlistCoverInput()"
-                (ngModelChange)="playlistCoverInput.set($event)"
-                class="form-text-input"
-                style="font-size: 11px;"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn-cancel" (click)="closeCreatePlaylistModal()">{{ i18n.t('common.cancel') }}</button>
-          <button class="btn-confirm-action" [disabled]="!playlistTitleInput().trim()" (click)="submitCreatePlaylist()">
-            {{ i18n.t('common.create') }}
-          </button>
-        </div>
-      </div>
-    </div>
-  }
+  <app-create-playlist-modal
+    [isOpen]="isPlaylistModalOpen()"
+    [titleInput]="playlistTitleInput()"
+    [descInput]="playlistDescInput()"
+    [coverInput]="playlistCoverInput()"
+    [coverPresets]="playlistCoverPresets"
+    (titleInputChange)="playlistTitleInput.set($event)"
+    (descInputChange)="playlistDescInput.set($event)"
+    (coverInputChange)="playlistCoverInput.set($event)"
+    (coverFileSelected)="onPlaylistCoverSelected($event)"
+    (selectPreset)="selectPlaylistCoverPreset($event)"
+    (closeModal)="closeCreatePlaylistModal()"
+    (submitPlaylist)="submitCreatePlaylist()"
+  ></app-create-playlist-modal>
 
   <app-add-to-playlist-modal
     [isOpen]="isAddToPlaylistModalOpen()"
@@ -3819,403 +3723,21 @@
     (playItem)="playFromHistory($event)"
   ></app-history-modal>
 
-  <!-- Quick-Start Smart Mix Modal (Cold Start) -->
-  @if (isQuickStartMixModalOpen() && !isPhoneScreen()) {
-    <div class="modal-backdrop" (click)="isQuickStartMixModalOpen.set(false)">
-      <div class="modal-dialog quick-start-dialog" (click)="$event.stopPropagation()">
-        <div class="modal-header">
-          <div class="modal-title-wrap">
-            <span class="modal-tag font-mono">{{ i18n.t('wave.engineTag') }}</span>
-            <h3 class="modal-title">{{ i18n.t('wave.settings') }}</h3>
-          </div>
-          <button class="btn-close-sm" (click)="isQuickStartMixModalOpen.set(false)">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        </div>
+  <app-quick-start-mix-modal
+    [isOpen]="isQuickStartMixModalOpen() && !isPhoneScreen()"
+    (closeModal)="isQuickStartMixModalOpen.set(false)"
+    (openAddTab)="openAddModalGuarded($event)"
+    (selectVibe)="selectQuickStartVibe($event)"
+  ></app-quick-start-mix-modal>
 
-        <div class="modal-body quick-start-body">
-          <p class="quick-start-desc">
-            {{ i18n.currentLang() === 'ru' ? 'В вашей медиатеке пока нет треков. Выберите, с чего начать персональный поток, или укажите ваш любимый стиль:' : 'Your library has no tracks yet. Choose how to start your personal flow, or pick your favorite style:' }}
-          </p>
-
-          <!-- 3 Primary Action Tiles -->
-          <div class="quick-start-actions-grid">
-            <button class="qs-action-card" (click)="isQuickStartMixModalOpen.set(false); openAddModalGuarded('file')">
-              <div class="qs-card-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>
-                  <path d="M12 12v9"/>
-                  <path d="m16 16-4-4-4 4"/>
-                </svg>
-              </div>
-              <div class="qs-card-info">
-                <span class="qs-card-title">{{ i18n.currentLang() === 'ru' ? 'Загрузить треки' : 'Upload Tracks' }}</span>
-                <span class="qs-card-sub">{{ i18n.currentLang() === 'ru' ? 'MP3, FLAC, WAV с устройства' : 'MP3, FLAC, WAV from device' }}</span>
-              </div>
-            </button>
-
-            <button class="qs-action-card" (click)="isQuickStartMixModalOpen.set(false); openAddModalGuarded('youtube')">
-              <div class="qs-card-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                </svg>
-              </div>
-              <div class="qs-card-info">
-                <span class="qs-card-title">{{ i18n.currentLang() === 'ru' ? 'Импорт плейлиста' : 'Import Playlist' }}</span>
-                <span class="qs-card-sub">{{ i18n.currentLang() === 'ru' ? 'YouTube или SoundCloud' : 'YouTube or SoundCloud' }}</span>
-              </div>
-            </button>
-
-            <button class="qs-action-card" (click)="isQuickStartMixModalOpen.set(false); openAddModalGuarded('search')">
-              <div class="qs-card-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <circle cx="11" cy="11" r="8"/>
-                  <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                </svg>
-              </div>
-              <div class="qs-card-info">
-                <span class="qs-card-title">{{ i18n.currentLang() === 'ru' ? 'Поиск исполнителя' : 'Search Artist' }}</span>
-                <span class="qs-card-sub">{{ i18n.currentLang() === 'ru' ? 'Найти любимую песню' : 'Find your favorite song' }}</span>
-              </div>
-            </button>
-          </div>
-
-          <div class="qs-divider">
-            <span class="qs-divider-label font-mono">{{ i18n.currentLang() === 'ru' ? 'ИЛИ ВЫБЕРИТЕ СТАРТОВЫЙ ВАЙБ' : 'OR CHOOSE A STARTER VIBE' }}</span>
-          </div>
-
-          <!-- Genre Vibe Tiles (Clean SVG Icons, Strictly NO EMOJIS) -->
-          <div class="qs-vibes-grid">
-            <button class="qs-vibe-btn" (click)="selectQuickStartVibe('phonk')">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-              </svg>
-              <div class="qs-vibe-meta">
-                <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Фонк & Bass' : 'Phonk & Bass' }}</span>
-                <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Дрифт, бас, тяжелый бит' : 'Drift, bass, heavy beats' }}</span>
-              </div>
-            </button>
-
-            <button class="qs-vibe-btn" (click)="selectQuickStartVibe('hiphop')">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-                <line x1="12" y1="19" x2="12" y2="23"/>
-                <line x1="8" y1="23" x2="16" y2="23"/>
-              </svg>
-              <div class="qs-vibe-meta">
-                <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Хип-хоп & Рэп' : 'Hip-Hop & Rap' }}</span>
-                <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Качевый флоу и биты' : 'Groovy flow and beats' }}</span>
-              </div>
-            </button>
-
-            <button class="qs-vibe-btn" (click)="selectQuickStartVibe('rock')">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="m18 2-7 7-3-3L1 13l7 7 7-7-3-3 7-7Z"/>
-              </svg>
-              <div class="qs-vibe-meta">
-                <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Рок & Драйв' : 'Rock & Drive' }}</span>
-                <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Гитары, энергия, альтернатива' : 'Guitars, energy, alternative' }}</span>
-              </div>
-            </button>
-
-            <button class="qs-vibe-btn" (click)="selectQuickStartVibe('lofi')">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
-                <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
-                <line x1="6" y1="1" x2="6" y2="4"/>
-                <line x1="10" y1="1" x2="10" y2="4"/>
-              </svg>
-              <div class="qs-vibe-meta">
-                <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Lo-Fi & Чилл' : 'Lo-Fi & Chill' }}</span>
-                <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Мягкие синты, кофе, релакс' : 'Warm synths, coffee, relax' }}</span>
-              </div>
-            </button>
-
-            <button class="qs-vibe-btn" (click)="selectQuickStartVibe('pop')">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"/>
-                <polygon points="10 8 16 12 10 16 10 8"/>
-              </svg>
-              <div class="qs-vibe-meta">
-                <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Поп & Танцы' : 'Pop & Dance' }}</span>
-                <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Мировые хиты и ритм' : 'Global hits and rhythm' }}</span>
-              </div>
-            </button>
-
-            <button class="qs-vibe-btn" (click)="selectQuickStartVibe('indie')">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="4"/>
-                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-              </svg>
-              <div class="qs-vibe-meta">
-                <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Инди & Вайб' : 'Indie & Vibe' }}</span>
-                <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Атмосферное звучание' : 'Atmospheric sound' }}</span>
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn-cancel" style="width: 100%; text-align: center;" (click)="isQuickStartMixModalOpen.set(false)">
-            {{ i18n.t('common.cancel') }}
-          </button>
-        </div>
-      </div>
-    </div>
-  }
-
-  <!-- Mix Settings Modal (Smart Wave Customization) -->
-  @if (isMixSettingsModalOpen() && !isPhoneScreen()) {
-    <div class="modal-backdrop mix-backdrop" (click)="closeMixSettings()">
-      <div class="modal-dialog mix-settings-dialog" (click)="$event.stopPropagation()">
-        <!-- Mobile drag handle indicator -->
-        <div class="mix-drag-handle mobile-only"></div>
-
-        <!-- Header -->
-        <div class="modal-header mix-header">
-          <div class="modal-title-group">
-            <span class="modal-tag font-mono">{{ i18n.t('wave.engineTag') }}</span>
-            <h3 class="modal-title">{{ i18n.t('wave.paramsTitle') }}</h3>
-            <p class="mix-settings-desc">
-              {{ i18n.t('wave.paramsSubtitle') }}
-            </p>
-          </div>
-          <button type="button" class="btn-close-sm" (click)="closeMixSettings()" [title]="i18n.currentLang() === 'ru' ? 'Закрыть' : 'Close'" [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Закрыть параметры' : 'Close settings'">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18"/>
-              <line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        </div>
-
-        <!-- Body -->
-        <div class="modal-body mix-settings-body">
-          <!-- Section 1: Mood & Tempo -->
-          <div class="mix-group">
-            <div class="mix-group-header">
-              <span class="mix-group-title">{{ i18n.currentLang() === 'ru' ? 'Настроение и темп' : 'Mood & Tempo' }}</span>
-            </div>
-            <div class="mix-grid-cards mix-grid-mood">
-              <!-- All Styles -->
-              <button 
-                type="button"
-                class="mix-card-item" 
-                [class.active]="recService.mixConfig().mood === 'all'" 
-                (click)="updateMixMood('all')"
-              >
-                <div class="mix-card-head-row">
-                  <div class="mix-card-title-group">
-                    <div class="mix-card-icon-box">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 1 0 0-8c-2 0-4 1.33-6 4Z"/>
-                      </svg>
-                    </div>
-                    <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Все стили' : 'All Styles' }}</span>
-                  </div>
-                  <div class="mix-radio-circle" [class.checked]="recService.mixConfig().mood === 'all'">
-                    <div class="mix-radio-dot"></div>
-                  </div>
-                </div>
-                <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Сбалансированный поток любого темпа' : 'Balanced flow of any tempo' }}</span>
-              </button>
-
-              <!-- Energetic -->
-              <button 
-                type="button"
-                class="mix-card-item" 
-                [class.active]="recService.mixConfig().mood === 'energetic'" 
-                (click)="updateMixMood('energetic')"
-              >
-                <div class="mix-card-head-row">
-                  <div class="mix-card-title-group">
-                    <div class="mix-card-icon-box">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-                      </svg>
-                    </div>
-                    <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Бодрое' : 'Energetic' }}</span>
-                  </div>
-                  <div class="mix-radio-circle" [class.checked]="recService.mixConfig().mood === 'energetic'">
-                    <div class="mix-radio-dot"></div>
-                  </div>
-                </div>
-                <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Драйв, высокий темп, фонк, рок, EDM' : 'Drive, high tempo, phonk, rock, EDM' }}</span>
-              </button>
-
-              <!-- Chill -->
-              <button 
-                type="button"
-                class="mix-card-item" 
-                [class.active]="recService.mixConfig().mood === 'chill'" 
-                (click)="updateMixMood('chill')"
-              >
-                <div class="mix-card-head-row">
-                  <div class="mix-card-title-group">
-                    <div class="mix-card-icon-box">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
-                        <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
-                        <line x1="6" y1="1" x2="6" y2="4"/>
-                        <line x1="10" y1="1" x2="10" y2="4"/>
-                      </svg>
-                    </div>
-                    <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Спокойное' : 'Chill' }}</span>
-                  </div>
-                  <div class="mix-radio-circle" [class.checked]="recService.mixConfig().mood === 'chill'">
-                    <div class="mix-radio-dot"></div>
-                  </div>
-                </div>
-                <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Чиллаут, лоуфай, эмбиент, расслабление' : 'Chillout, lo-fi, ambient, relaxation' }}</span>
-              </button>
-
-              <!-- Favorites -->
-              <button 
-                type="button"
-                class="mix-card-item" 
-                [class.active]="recService.mixConfig().mood === 'favorites'" 
-                (click)="updateMixMood('favorites')"
-              >
-                <div class="mix-card-head-row">
-                  <div class="mix-card-title-group">
-                    <div class="mix-card-icon-box">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
-                      </svg>
-                    </div>
-                    <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Только любимое' : 'Only Favorites' }}</span>
-                  </div>
-                  <div class="mix-radio-circle" [class.checked]="recService.mixConfig().mood === 'favorites'">
-                    <div class="mix-radio-dot"></div>
-                  </div>
-                </div>
-                <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Избранное и часто прослушиваемые треки' : 'Favorites and most listened tracks' }}</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Section 2: Source Balance -->
-          <div class="mix-group">
-            <div class="mix-group-header">
-              <span class="mix-group-title">{{ i18n.currentLang() === 'ru' ? 'Источник музыки' : 'Music Source' }}</span>
-            </div>
-            <div class="mix-grid-cards mix-grid-source">
-              <!-- Discovery (Pure discovery, no library tracks) -->
-              <button 
-                type="button"
-                class="mix-card-item active" 
-                (click)="updateMixSource('discovery_heavy')"
-              >
-                <div class="mix-card-head-row">
-                  <div class="mix-card-title-group">
-                    <div class="mix-card-icon-box">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="11" cy="11" r="8"/>
-                        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                      </svg>
-                    </div>
-                    <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Поток открытий' : 'Discovery Flow' }}</span>
-                  </div>
-                  <div class="mix-radio-circle checked">
-                    <div class="mix-radio-dot"></div>
-                  </div>
-                </div>
-                <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Только новые похожие треки по вкусу, без песен из вашей медиатеки' : 'Fresh matching tracks only, excluding your library tracks' }}</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Section 3: Language Preference -->
-          <div class="mix-group">
-            <div class="mix-group-header">
-              <span class="mix-group-title">{{ i18n.currentLang() === 'ru' ? 'Язык и направление' : 'Language & Origin' }}</span>
-            </div>
-            <div class="mix-grid-cards mix-grid-lang">
-              <!-- Any Language -->
-              <button 
-                type="button"
-                class="mix-card-item" 
-                [class.active]="recService.mixConfig().language === 'all'" 
-                (click)="updateMixLanguage('all')"
-              >
-                <div class="mix-card-head-row">
-                  <div class="mix-card-title-group">
-                    <div class="mix-card-icon-box">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="2" y1="12" x2="22" y2="12"/>
-                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1 4-10z"/>
-                      </svg>
-                    </div>
-                    <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Любой язык' : 'Any Language' }}</span>
-                  </div>
-                  <div class="mix-radio-circle" [class.checked]="recService.mixConfig().language === 'all'">
-                    <div class="mix-radio-dot"></div>
-                  </div>
-                </div>
-                <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Без ограничений' : 'No restrictions' }}</span>
-              </button>
-
-              <!-- Russian -->
-              <button 
-                type="button"
-                class="mix-card-item" 
-                [class.active]="recService.mixConfig().language === 'ru'" 
-                (click)="updateMixLanguage('ru')"
-              >
-                <div class="mix-card-head-row">
-                  <div class="mix-card-title-group">
-                    <div class="mix-card-icon-box">
-                      <span class="mix-icon-text font-mono">RU</span>
-                    </div>
-                    <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Русская музыка' : 'Russian Music' }}</span>
-                  </div>
-                  <div class="mix-radio-circle" [class.checked]="recService.mixConfig().language === 'ru'">
-                    <div class="mix-radio-dot"></div>
-                  </div>
-                </div>
-                <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Преимущественно на русском' : 'Predominantly in Russian' }}</span>
-              </button>
-
-              <!-- Foreign -->
-              <button 
-                type="button"
-                class="mix-card-item" 
-                [class.active]="recService.mixConfig().language === 'en'" 
-                (click)="updateMixLanguage('en')"
-              >
-                <div class="mix-card-head-row">
-                  <div class="mix-card-title-group">
-                    <div class="mix-card-icon-box">
-                      <span class="mix-icon-text font-mono">EN</span>
-                    </div>
-                    <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Зарубежная' : 'International' }}</span>
-                  </div>
-                  <div class="mix-radio-circle" [class.checked]="recService.mixConfig().language === 'en'">
-                    <div class="mix-radio-dot"></div>
-                  </div>
-                </div>
-                <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Иностранные и англоязычные' : 'International and English-language' }}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Footer -->
-        <div class="modal-footer mix-settings-footer">
-          <button type="button" class="btn-cancel" (click)="resetMixConfig()">
-            {{ i18n.currentLang() === 'ru' ? 'Сбросить' : 'Reset' }}
-          </button>
-          <button type="button" class="btn-primary" (click)="closeMixSettings()">
-            {{ i18n.currentLang() === 'ru' ? 'Готово' : 'Done' }}
-          </button>
-        </div>
-      </div>
-    </div>
-  }
+  <app-mix-settings-modal
+    [isOpen]="isMixSettingsModalOpen() && !isPhoneScreen()"
+    (closeModal)="closeMixSettings()"
+    (moodChange)="updateMixMood($event)"
+    (sourceChange)="updateMixSource($event)"
+    (languageChange)="updateMixLanguage($event)"
+    (resetConfig)="resetMixConfig()"
+  ></app-mix-settings-modal>
 
   @if (!isPhoneScreen() && (timerService.isTimerModalOpen() || timerService.isFinishModalOpen())) {
     @defer (when !isPhoneScreen() && (timerService.isTimerModalOpen() || timerService.isFinishModalOpen())) {

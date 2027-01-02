@@ -22,6 +22,7 @@ export function canUseCrossOriginUrl(url: string, backendUrl: string): boolean {
     url.startsWith('/') ||
     url.startsWith(window.location.origin) ||
     url.includes('/api/stream') ||
+    url.includes('recro.site') ||
     url.includes('recro-player.ru') ||
     url.includes('80.87.202.157') ||
     url.includes('sslip.io')

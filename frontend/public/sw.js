@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recro-pwa-v103';
+const CACHE_NAME = 'recro-pwa-v106';
 const OFFLINE_AUDIO_CACHE = 'recro-offline-tracks-v1';
 
 const CORE_ASSETS_TO_CACHE = [
@@ -64,8 +64,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Do not intercept non-GET requests or backend API requests
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) {
+  // Do not intercept non-GET requests, service worker updates, or backend API/cache proxy requests
+  if (
+    event.request.method !== 'GET' ||
+    url.pathname === '/sw.js' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/cache/')
+  ) {
     return;
   }
 
@@ -81,13 +86,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Do not cache live audio streams in the main PWA cache
+  // 2. Do not cache live audio streams, media files, or installer binaries in the main PWA cache
   if (
     url.pathname.includes('/api/stream') ||
-    url.pathname.endsWith('.mp3') ||
-    url.pathname.endsWith('.aac') ||
-    url.pathname.endsWith('.m4a') ||
-    url.pathname.endsWith('.opus')
+    /\.(mp3|aac|m4a|opus|wav|flac|ogg|webm|mp4|m3u8|ts|apk|ipa|AppImage|deb|rpm|exe|dmg|zip)$/i.test(url.pathname)
   ) {
     return;
   }
@@ -104,15 +106,16 @@ self.addEventListener('fetch', (event) => {
         const cachedShell = (await cache.match('/index.html')) || (await cache.match('/'));
         const navTimeoutMs = url.hostname.includes('onrender.com')
           ? 15000
-          : (cachedShell ? 9000 : 15000);
+          : (cachedShell ? 5000 : 12000);
         let timerId;
         const networkPromise = fetch(event.request, { cache: 'no-cache' })
           .then(async (networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
+            const ct = (networkResponse && networkResponse.headers.get('content-type') || '').toLowerCase();
+            if (networkResponse && networkResponse.status === 200 && ct.includes('text/html')) {
               await Promise.all([
                 cache.put(event.request, networkResponse.clone()),
                 cache.put('/index.html', networkResponse.clone()),
-              ]);
+              ]).catch(() => {});
             }
             return networkResponse;
           });
@@ -150,24 +153,42 @@ self.addEventListener('fetch', (event) => {
 
   // 4. For static assets (JS, CSS, Icons): Cache-First for instant loads, network fallback
   if (url.origin === self.location.origin) {
+    const isCodeAsset =
+      url.pathname.endsWith('.js') ||
+      url.pathname.endsWith('.mjs') ||
+      url.pathname.endsWith('.css');
     event.respondWith(
       caches.match(event.request).then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          } else if (
-            networkResponse &&
-            networkResponse.status === 404 &&
-            (url.pathname.endsWith('.js') || url.pathname.endsWith('.css'))
-          ) {
-            // A requested chunk is missing (likely after a new deployment).
-            // Invalidate cached index.html so next navigation fetches the latest index.html
+        if (cached) {
+          const cachedType = (cached.headers.get('content-type') || '').toLowerCase();
+          if (isCodeAsset && cachedType.includes('text/html')) {
             caches.open(CACHE_NAME).then((cache) => {
+              cache.delete(event.request);
               cache.delete('/index.html');
               cache.delete('/');
             });
+          } else {
+            return cached;
+          }
+        }
+        return fetch(event.request).then((networkResponse) => {
+          const contentType = (networkResponse && networkResponse.headers.get('content-type') || '').toLowerCase();
+          const isHtmlForCode = isCodeAsset && contentType.includes('text/html');
+          if (networkResponse && networkResponse.status === 200 && !isHtmlForCode) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
+          } else if (
+            networkResponse &&
+            isCodeAsset &&
+            (networkResponse.status === 404 || isHtmlForCode)
+          ) {
+            // Missing or HTML-fallback chunk after deployment: invalidate cached shell so next load fetches fresh index.html
+            caches.open(CACHE_NAME).then((cache) => {
+              return Promise.all([
+                cache.delete('/index.html'),
+                cache.delete('/'),
+              ]);
+            }).catch(() => {});
           }
           return networkResponse;
         });

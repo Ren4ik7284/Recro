@@ -29,14 +29,10 @@ pub(super) async fn proxy_direct_stream(
         }
     }
 
-    let upstream = req.send().await.map_err(|e| {
-        eprintln!("[Stream] Direct proxy connection error: {}: {}", target, e);
-        StatusCode::BAD_GATEWAY
-    })?;
+    let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
 
     let status = upstream.status();
     if !status.is_success() && status != StatusCode::PARTIAL_CONTENT {
-        eprintln!("[Stream] Upstream returned error status {}: {}", status, target);
         return Err(StatusCode::BAD_GATEWAY);
     }
 
@@ -138,7 +134,6 @@ pub(super) async fn try_cloud_stream(
     }
 
     let cloud_stream_url = format!("{}/api/stream?{}", CLOUD_FALLBACK_URL, fwd_params.join("&"));
-    eprintln!("[STREAM] Querying cloud node: {}", cloud_stream_url);
 
     let client = get_streaming_http_client();
     let is_prefetch = params.prefetch.unwrap_or(false);
@@ -151,19 +146,11 @@ pub(super) async fn try_cloud_stream(
 
     let resp = match tokio::time::timeout(timeout, req.send()).await {
         Ok(Ok(r)) => r,
-        Ok(Err(e)) => {
-            eprintln!("[STREAM] Cloud node request failed: {}", e);
-            return None;
-        }
-        Err(_) => {
-            eprintln!("[STREAM] Cloud node response headers timed out after {:?}", timeout);
-            return None;
-        }
+        Ok(Err(_)) | Err(_) => return None,
     };
 
     let status = resp.status();
     if !(status.is_success() || status == StatusCode::PARTIAL_CONTENT) {
-        eprintln!("[STREAM] Cloud node returned status: {}", status);
         return None;
     }
 
@@ -197,7 +184,6 @@ pub(super) async fn try_cloud_stream(
                     && expected_len.is_none_or(|len| len == 0 || written == len)
                 {
                     let _ = tokio::fs::rename(&tmp_path, cache_file_path).await;
-                    eprintln!("[STREAM] Prefetched & cached to disk: {} ({} bytes)", cache_file_path, written);
                 } else {
                     let _ = tokio::fs::remove_file(&tmp_path).await;
                 }
@@ -301,7 +287,6 @@ pub(super) async fn try_cloud_stream(
                     && expected_len.is_none_or(|len| len == 0 || total_bytes == len)
                 {
                     let _ = tokio::fs::rename(&tmp_fp, &cfp).await;
-                    eprintln!("[STREAM] Cloud stream cached to disk: {} ({} bytes)", cfp, total_bytes);
                 } else {
                     let _ = tokio::fs::remove_file(&tmp_fp).await;
                 }

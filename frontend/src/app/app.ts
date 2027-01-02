@@ -49,6 +49,9 @@ import { AddStationModalComponent } from './components/add-station-modal/add-sta
 import { AddToPlaylistModalComponent } from './components/add-to-playlist-modal/add-to-playlist-modal.component';
 import { InstallModalComponent } from './components/install-modal/install-modal.component';
 import { ImportModalComponent } from './components/import-modal/import-modal.component';
+import { QuickStartMixModalComponent } from './components/quick-start-mix-modal/quick-start-mix-modal.component';
+import { CreatePlaylistModalComponent } from './components/create-playlist-modal/create-playlist-modal.component';
+import { MixSettingsModalComponent } from './components/mix-settings-modal/mix-settings-modal.component';
 
 declare global {
   interface Window {
@@ -80,6 +83,9 @@ declare global {
     AddToPlaylistModalComponent,
     InstallModalComponent,
     ImportModalComponent,
+    QuickStartMixModalComponent,
+    CreatePlaylistModalComponent,
+    MixSettingsModalComponent,
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',
@@ -2158,16 +2164,35 @@ export class App implements OnInit, OnDestroy {
   }
 
   setMobileHomeSegment(segment: 'music' | 'all' | 'radio') {
+    this.isTopAvatarMenuOpen.set(false);
+    this.isMobilePlayerMenuOpen.set(false);
+    if (this.isMobilePlayerExpanded()) {
+      this.isMobilePlayerExpanded.set(false);
+    }
+    if (this.lyricsService.isLyricsOpen()) {
+      this.lyricsService.closeLyrics(false);
+    }
+    if (this.audioService.isVisualizerOpen()) {
+      this.audioService.closeVisualizer(false);
+    }
+    if (this.isQueueDrawerOpen()) {
+      this.isQueueDrawerOpen.set(false);
+    }
     this.mobileHomeSegment.set(segment);
+    this.selectedChart.set(null);
+    this.navService.resetToTab('all');
     if (this.activeTab() !== 'all') {
-      this.setView('all');
+      this.setView('all', undefined, false);
     } else {
-      this.selectedChart.set(null);
+      if (this.isProfileModalOpen()) {
+        this.isProfileModalOpen.set(false);
+      }
       if (segment !== 'radio' && !this.homeData()) {
         this.loadHomeData();
       }
       const mainEl = this.mainScrollContainerRef()?.nativeElement;
       if (mainEl) mainEl.scrollTop = 0;
+      this.cdr.markForCheck();
     }
   }
 

@@ -3,7 +3,7 @@
   position: fixed;
   inset: 0;
   background: #09090b;
-  z-index: 150;
+  z-index: 2500;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
@@ -124,70 +124,6 @@
 
         &.favorited {
           color: var(--accent-white);
-        }
-      }
-    }
-
-    .sheet-utility-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 14px;
-      flex-shrink: 0;
-
-      .sheet-util-btn {
-        flex: 1;
-        min-width: 0;
-        height: 34px;
-        background: var(--bg-card);
-        border: 1px solid var(--border-subtle);
-        border-radius: 8px;
-        color: var(--text-secondary);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        font-size: 11.5px;
-        cursor: pointer;
-        padding: 0 8px;
-        transition: all 0.15s ease;
-
-        svg {
-          flex-shrink: 0;
-        }
-
-        span {
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        &:active {
-          background: var(--bg-elevated);
-          color: var(--text-primary);
-        }
-
-        &.favorited {
-          border-color: rgba(255, 255, 255, 0.4);
-        }
-
-        &.ls-sheet-btn {
-          font-family: monospace;
-          transition: all 0.2s ease;
-          color: var(--text-secondary);
-
-          &.active {
-            color: #ffffff;
-            font-weight: 700;
-            background: rgba(255, 255, 255, 0.1);
-            border-color: rgba(255, 255, 255, 0.25);
-            box-shadow: none;
-          }
-
-          &:active {
-            color: #ffffff;
-            background: rgba(255, 255, 255, 0.16);
-          }
         }
       }
     }
@@ -364,15 +300,6 @@
       .sheet-meta-wrap {
         margin-top: 2px;
         margin-bottom: 8px;
-      }
-
-      .sheet-utility-row {
-        margin-bottom: 8px;
-
-        .sheet-util-btn {
-          height: 30px;
-          font-size: 10.5px;
-        }
       }
 
       .sheet-scrubber-wrap {

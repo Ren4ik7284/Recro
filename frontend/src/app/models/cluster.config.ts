@@ -1,6 +1,6 @@
 export const MOSCOW_NODE = 'https://recro-player.ru';
 export const VERCEL_NODE = 'https://recro-player.vercel.app';
-export const STREAM_DIRECT_NODE = 'https://api.recro-player.ru';
+export const STREAM_DIRECT_NODE = 'https://api.recro.site';
 export const MOSCOW_DIRECT_NODE = 'https://recro.80.87.202.157.sslip.io';
 export const RENDER_NODE = 'https://recro.onrender.com';
 export const MONOBLOCK_NODE = 'https://node-home.80.87.202.157.sslip.io';
@@ -23,6 +23,10 @@ export function resolveDefaultBackend(): string {
 
   if (host.includes('node-home')) {
     return MONOBLOCK_NODE;
+  }
+
+  if (host === 'recro.site' || host.endsWith('.recro.site')) {
+    return window.location.origin.replace(/\/+$/, '');
   }
 
   if (typeof localStorage !== 'undefined') {
@@ -58,7 +62,9 @@ export function getClusterCandidates(): string[] {
     return [`http://${host}:8085`];
   }
 
-  if (host.includes('onrender.com')) {
+  if (host === 'recro.site' || host.endsWith('.recro.site')) {
+    candidates.push(window.location.origin.replace(/\/+$/, ''), VERCEL_NODE);
+  } else if (host.includes('onrender.com')) {
     candidates.push(window.location.origin.replace(/\/+$/, ''), VERCEL_NODE, MOSCOW_NODE);
   } else if (host.includes('vercel.app')) {
     candidates.push(window.location.origin.replace(/\/+$/, ''), MOSCOW_NODE);
@@ -77,6 +83,9 @@ export function getNodeDisplayName(url: string): string {
   if (!url) return 'Основной сервер';
   if (url.includes('node-home') || url === MONOBLOCK_NODE) {
     return 'Домашний моноблок';
+  }
+  if (url.includes('recro.site')) {
+    return 'Основной (recro.site)';
   }
   if (url.includes('vercel.app')) {
     return 'Основной (recro-player.vercel.app)';

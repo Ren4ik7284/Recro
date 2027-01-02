@@ -213,6 +213,8 @@ async fn main() {
                     lower.as_str(),
                     "https://recro-player.ru"
                         | "https://www.recro-player.ru"
+                        | "https://recro.site"
+                        | "https://www.recro.site"
                         | "https://recro-player.vercel.app"
                         | "https://recro.onrender.com"
                         | "https://recro.80.87.202.157.sslip.io"

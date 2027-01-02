@@ -1,0 +1,145 @@
+@if (isOpen()) {
+  <div class="modal-backdrop" (click)="closeModal.emit()">
+    <div class="modal-dialog quick-start-dialog" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <span class="modal-tag font-mono">{{ i18n.t('wave.engineTag') }}</span>
+          <h3 class="modal-title">{{ i18n.t('wave.settings') }}</h3>
+        </div>
+        <button class="btn-close-sm" (click)="closeModal.emit()">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body quick-start-body">
+        <p class="quick-start-desc">
+          {{ i18n.currentLang() === 'ru' ? 'В вашей медиатеке пока нет треков. Выберите, с чего начать персональный поток, или укажите ваш любимый стиль:' : 'Your library has no tracks yet. Choose how to start your personal flow, or pick your favorite style:' }}
+        </p>
+
+        <div class="quick-start-actions-grid">
+          <button class="qs-action-card" (click)="closeModal.emit(); openAddTab.emit('file')">
+            <div class="qs-card-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>
+                <path d="M12 12v9"/>
+                <path d="m16 16-4-4-4 4"/>
+              </svg>
+            </div>
+            <div class="qs-card-info">
+              <span class="qs-card-title">{{ i18n.currentLang() === 'ru' ? 'Загрузить треки' : 'Upload Tracks' }}</span>
+              <span class="qs-card-sub">{{ i18n.currentLang() === 'ru' ? 'MP3, FLAC, WAV с устройства' : 'MP3, FLAC, WAV from device' }}</span>
+            </div>
+          </button>
+
+          <button class="qs-action-card" (click)="closeModal.emit(); openAddTab.emit('youtube')">
+            <div class="qs-card-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+              </svg>
+            </div>
+            <div class="qs-card-info">
+              <span class="qs-card-title">{{ i18n.currentLang() === 'ru' ? 'Импорт плейлиста' : 'Import Playlist' }}</span>
+              <span class="qs-card-sub">{{ i18n.currentLang() === 'ru' ? 'YouTube или SoundCloud' : 'YouTube or SoundCloud' }}</span>
+            </div>
+          </button>
+
+          <button class="qs-action-card" (click)="closeModal.emit(); openAddTab.emit('search')">
+            <div class="qs-card-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+            </div>
+            <div class="qs-card-info">
+              <span class="qs-card-title">{{ i18n.currentLang() === 'ru' ? 'Поиск исполнителя' : 'Search Artist' }}</span>
+              <span class="qs-card-sub">{{ i18n.currentLang() === 'ru' ? 'Найти любимую песню' : 'Find your favorite song' }}</span>
+            </div>
+          </button>
+        </div>
+
+        <div class="qs-divider">
+          <span class="qs-divider-label font-mono">{{ i18n.currentLang() === 'ru' ? 'ИЛИ ВЫБЕРИТЕ СТАРТОВЫЙ ВАЙБ' : 'OR CHOOSE A STARTER VIBE' }}</span>
+        </div>
+
+        <div class="qs-vibes-grid">
+          <button class="qs-vibe-btn" (click)="selectVibe.emit('phonk')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+            </svg>
+            <div class="qs-vibe-meta">
+              <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Фонк & Bass' : 'Phonk & Bass' }}</span>
+              <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Дрифт, бас, тяжелый бит' : 'Drift, bass, heavy beats' }}</span>
+            </div>
+          </button>
+
+          <button class="qs-vibe-btn" (click)="selectVibe.emit('hiphop')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" y1="19" x2="12" y2="23"/>
+              <line x1="8" y1="23" x2="16" y2="23"/>
+            </svg>
+            <div class="qs-vibe-meta">
+              <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Хип-хоп & Рэп' : 'Hip-Hop & Rap' }}</span>
+              <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Качевый флоу и биты' : 'Groovy flow and beats' }}</span>
+            </div>
+          </button>
+
+          <button class="qs-vibe-btn" (click)="selectVibe.emit('rock')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m18 2-7 7-3-3L1 13l7 7 7-7-3-3 7-7Z"/>
+            </svg>
+            <div class="qs-vibe-meta">
+              <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Рок & Драйв' : 'Rock & Drive' }}</span>
+              <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Гитары, энергия, альтернатива' : 'Guitars, energy, alternative' }}</span>
+            </div>
+          </button>
+
+          <button class="qs-vibe-btn" (click)="selectVibe.emit('lofi')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
+              <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
+              <line x1="6" y1="1" x2="6" y2="4"/>
+              <line x1="10" y1="1" x2="10" y2="4"/>
+            </svg>
+            <div class="qs-vibe-meta">
+              <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Lo-Fi & Чилл' : 'Lo-Fi & Chill' }}</span>
+              <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Мягкие синты, кофе, релакс' : 'Warm synths, coffee, relax' }}</span>
+            </div>
+          </button>
+
+          <button class="qs-vibe-btn" (click)="selectVibe.emit('pop')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/>
+              <polygon points="10 8 16 12 10 16 10 8"/>
+            </svg>
+            <div class="qs-vibe-meta">
+              <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Поп & Танцы' : 'Pop & Dance' }}</span>
+              <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Мировые хиты и ритм' : 'Global hits and rhythm' }}</span>
+            </div>
+          </button>
+
+          <button class="qs-vibe-btn" (click)="selectVibe.emit('indie')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+            <div class="qs-vibe-meta">
+              <span class="qs-vibe-name">{{ i18n.currentLang() === 'ru' ? 'Инди & Вайб' : 'Indie & Vibe' }}</span>
+              <span class="qs-vibe-desc">{{ i18n.currentLang() === 'ru' ? 'Атмосферное звучание' : 'Atmospheric sound' }}</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-cancel" style="width: 100%; text-align: center;" (click)="closeModal.emit()">
+          {{ i18n.t('common.cancel') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

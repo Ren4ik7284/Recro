@@ -118,6 +118,7 @@ export class OfflineService {
   private readonly MAX_CACHED_BLOB_URLS = 3;
   private readonly offlineDownloadQueue: Track[] = [];
   private readonly queuedOfflineIds = new Set<string>();
+  private readonly failedOfflineCooldown = new Map<string, number>();
   private isProcessingOfflineQueue = false;
   private offlineQueueTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -141,6 +142,9 @@ export class OfflineService {
     for (const t of tracks) {
       if (!t || !t.id || !t.isOffline || !t.audioUrl || t.audioUrl.startsWith('blob:')) continue;
       if (this.isTrackOffline(t.id) || this.isDownloading(t.id) || this.queuedOfflineIds.has(t.id)) continue;
+      const retryAfter = this.failedOfflineCooldown.get(t.id);
+      if (retryAfter && Date.now() < retryAfter) continue;
+      if (retryAfter) this.failedOfflineCooldown.delete(t.id);
       this.queuedOfflineIds.add(t.id);
       this.offlineDownloadQueue.push(t);
       added = true;
@@ -402,7 +406,10 @@ export class OfflineService {
 
       const resp = await fetch(audioUrl, { mode: 'cors' });
       if (!resp.ok) {
-        throw new Error(`Failed to download audio: ${resp.status}`);
+        const cooldownMs = resp.status === 404 || resp.status === 410 ? 30 * 60_000 : 2 * 60_000;
+        this.failedOfflineCooldown.set(track.id, Date.now() + cooldownMs);
+        console.warn(`[OfflineService] Skipping track "${track.title}" (HTTP ${resp.status}, retry in ${Math.round(cooldownMs / 60_000)}m)`);
+        return false;
       }
 
       const blob = await resp.blob();
@@ -441,9 +448,11 @@ export class OfflineService {
       updatedIds.add(track.id);
       this.offlineTrackIds.set(updatedIds);
 
+      this.failedOfflineCooldown.delete(track.id);
       return true;
     } catch (err) {
-      console.error('[OfflineService] Failed to cache track:', err);
+      this.failedOfflineCooldown.set(track.id, Date.now() + 2 * 60_000);
+      console.warn('[OfflineService] Failed to cache track:', err);
       return false;
     } finally {
       const dl = new Set(this.downloadingTrackIds());

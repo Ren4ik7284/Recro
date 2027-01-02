@@ -32,11 +32,11 @@ cat << 'EOF' > "$DEPLOY_DIR/vercel.json"
   "rewrites": [
     {
       "source": "/api/:match*",
-      "destination": "https://api.recro-player.ru/api/:match*"
+      "destination": "https://api.recro.site/api/:match*"
     },
     {
       "source": "/cache/:match*",
-      "destination": "https://api.recro-player.ru/cache/:match*"
+      "destination": "https://api.recro.site/cache/:match*"
     },
     {
       "source": "/recro.apk",
@@ -63,7 +63,7 @@ cat << 'EOF' > "$DEPLOY_DIR/vercel.json"
       "destination": "/install.sh"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|cache/|.*\\.(?:js|mjs|css|map|png|jpg|jpeg|webp|gif|svg|ico|woff|woff2|ttf|json|webmanifest|plist|apk|ipa|AppImage|deb|rpm|sh|txt|xml)$).*)",
       "destination": "/index.html"
     }
   ],
@@ -102,11 +102,29 @@ cat << 'EOF' > "$DEPLOY_DIR/vercel.json"
       ]
     },
     {
-      "source": "/(.*\\.(?:js|css|woff2|svg|png|jpg|webp))",
+      "source": "/(.*-(?:[A-Z0-9]{8})\\.(?:js|css))",
       "headers": [
         {
           "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(.*\\.(?:woff2|svg|png|jpg|jpeg|webp))",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
         }
       ]
     },
@@ -121,6 +139,24 @@ cat << 'EOF' > "$DEPLOY_DIR/vercel.json"
     },
     {
       "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/manifest.webmanifest",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/manifest.json",
       "headers": [
         {
           "key": "Cache-Control",

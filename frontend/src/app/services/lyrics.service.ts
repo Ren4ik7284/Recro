@@ -563,12 +563,7 @@ export class LyricsService implements OnDestroy {
     if (this.autoScrollLockTimeout) clearTimeout(this.autoScrollLockTimeout);
   }
 
-  /**
-   * Полностью автоматическая калибровка синхронизации текста без участия пользователя.
-   * Анализирует разницу длительности между аудио-потоком и оригинальной студийной версией текста.
-   * Если на YouTube присутствует клиповое интро (напр. логотип, диалог перед песней),
-   * плеер сам высчитывает смещение и точно сопоставляет караоке с аудио.
-   */
+  /** Auto-calibrates karaoke offset when audio includes a video intro. */
   async loadLyricsForTrack(track: Track, forceReload = false) {
     this.errorMessage.set(null);
 
@@ -674,7 +669,7 @@ export class LyricsService implements OnDestroy {
       if (res.ok) {
         const data = await res.json();
         if (data && data.lyrics && !abortCtrl.signal.aborted && this.audioService.currentTrack()?.id === targetTrackId) {
-          const parsed = this.parseLrc(data.lyrics, (data.source || 'lrclib') as any);
+          const parsed = this.parseLrc(data.lyrics, (data.synced ? 'synced' : 'plain') as any);
           if (data.duration && data.duration > 0) {
             parsed.duration = data.duration;
           }
@@ -698,48 +693,6 @@ export class LyricsService implements OnDestroy {
       }
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
-      console.warn('[Lyrics] Backend aggregator unavailable, trying direct web fallback:', e);
-    }
-
-    if (abortCtrl.signal.aborted || this.audioService.currentTrack()?.id !== targetTrackId) {
-      return;
-    }
-
-    try {
-      let lyricsData = await this.fetchFromLrcLib(track, abortCtrl.signal);
-
-      if (!lyricsData) {
-        lyricsData = await this.fetchFromLyricsOvh(track, abortCtrl.signal);
-      }
-
-      if (abortCtrl.signal.aborted || this.audioService.currentTrack()?.id !== targetTrackId) {
-        return;
-      }
-
-      if (lyricsData) {
-        this.setCachedLyrics(targetTrackId, lyricsData);
-        this.currentLyrics.set(lyricsData);
-        this.isLoading.set(false);
-        if (lyricsData.raw) {
-          this.persistLyricsToCloud(track, lyricsData.raw);
-        }
-
-        const cur = this.audioService.currentTrack();
-        if (cur && cur.id === targetTrackId && (!cur.duration || cur.duration <= 0)) {
-          if (lyricsData.lines.length > 0) {
-            const lastLine = lyricsData.lines[lyricsData.lines.length - 1];
-            const estimated = Math.round(lastLine.endTime || (lastLine.startTime + 6));
-            if (estimated > 10) {
-              this.audioService.currentTrack.set({ ...cur, duration: estimated });
-              this.audioService.duration.set(estimated);
-            }
-          }
-        }
-        return;
-      }
-    } catch (e: any) {
-      if (e?.name === 'AbortError') return;
-      console.warn('[Lyrics] Failed to fetch from LRCLIB:', e);
     }
 
     if (!abortCtrl.signal.aborted && this.audioService.currentTrack()?.id === targetTrackId) {
@@ -748,11 +701,7 @@ export class LyricsService implements OnDestroy {
     }
   }
 
-  /**
-   * Фоновая предзагрузка текста для следующего трека («Моя Волна» / очередь).
-   * Не грузит процессор, работает тихо в фоне без изменения UI.
-   * Когда трек переключится, текст появится с задержкой 0мс.
-   */
+  /** Preloads lyrics for the upcoming track in the background. */
   async prefetchNextTrackLyrics(track: Track): Promise<void> {
     if ((!this.isLyricsOpen() && !this.isExternalTrackingActive()) || !track || !track.id || this.lyricsCache.has(track.id)) return;
 
@@ -768,7 +717,7 @@ export class LyricsService implements OnDestroy {
       if (res.ok) {
         const data = await res.json();
         if (data && data.lyrics) {
-          const parsed = this.parseLrc(data.lyrics, (data.source || 'lrclib') as any);
+          const parsed = this.parseLrc(data.lyrics, (data.synced ? 'synced' : 'plain') as any);
           if (data.duration && data.duration > 0) {
             parsed.duration = data.duration;
           }
@@ -826,9 +775,6 @@ export class LyricsService implements OnDestroy {
     }
   }
 
-  /**
-   * Парсинг LRC и Enhanced LRC (пословного караоке) с поддержкой тега [offset: +/- ms]
-   */
   parseLrc(lrcText: string, source: 'lrclib' | 'embedded' | 'imported' = 'imported'): ParsedLyrics {
     const lines: LyricLine[] = [];
     let isWordByWord = false;
@@ -1172,9 +1118,6 @@ export class LyricsService implements OnDestroy {
     return false;
   }
 
-  /**
-   * Корректно извлекает артиста и название песни из метаданных трека и строки заголовка
-   */
   extractSearchInfo(track: Track): { artist: string; title: string; fallbackArtist?: string } {
     let rawTitle = (track.title || '').trim();
     let rawArtist = (track.artist || '').trim();
@@ -1264,11 +1207,7 @@ export class LyricsService implements OnDestroy {
     };
   }
 
-  /**
-   * Строгая валидация соответствия кандидата из LRCLIB текущему треку.
-   * Надежно исключает показ текста чужих песен, поддерживая правильные совпадения
-   * даже если на YouTube артистом указан канал/лейбл перезалива.
-   */
+  /** Scores candidate lyrics against the current track to reject mismatches. */
   matchScore(item: any, expectedTitle: string, expectedArtist: string, expectedDuration: number): number {
     const itemTitleNorm = this.normalizeForComparison(item.trackName || item.name);
     const expTitleNorm = this.normalizeForComparison(expectedTitle);
@@ -1374,140 +1313,5 @@ export class LyricsService implements OnDestroy {
     }
 
     return score;
-  }
-
-  private async fetchFromLrcLib(track: Track, abortSignal: AbortSignal): Promise<ParsedLyrics | null> {
-    const { artist: cleanA, title: cleanT, fallbackArtist } = this.extractSearchInfo(track);
-    if (!cleanT) return null;
-
-    const durationSec = Math.round(track.duration || 0);
-
-    const allCandidates: any[] = [];
-    const seenIds = new Set<number>();
-
-    const addCandidates = (items: any[]) => {
-      if (!Array.isArray(items)) return;
-      for (const it of items) {
-        if (it && it.id && !seenIds.has(it.id)) {
-          seenIds.add(it.id);
-          allCandidates.push(it);
-        }
-      }
-    };
-
-    if (cleanA) {
-      try {
-        let q = `track_name=${encodeURIComponent(cleanT)}&artist_name=${encodeURIComponent(cleanA)}`;
-        if (durationSec > 20) q += `&duration=${durationSec}`;
-        const res = await fetch(`https://lrclib.net/api/get?${q}`, { signal: abortSignal });
-        if (res.ok) {
-          const item = await res.json();
-          addCandidates([item]);
-        }
-      } catch (e: any) {
-        if (e?.name === 'AbortError') throw e;
-      }
-    }
-
-    if (abortSignal.aborted) return null;
-
-    if (allCandidates.length === 0 && cleanA) {
-      try {
-        const q = `track_name=${encodeURIComponent(cleanT)}&artist_name=${encodeURIComponent(cleanA)}`;
-        const res = await fetch(`https://lrclib.net/api/get?${q}`, { signal: abortSignal });
-        if (res.ok) {
-          const item = await res.json();
-          addCandidates([item]);
-        }
-      } catch (e: any) {
-        if (e?.name === 'AbortError') throw e;
-      }
-    }
-
-    if (abortSignal.aborted) return null;
-
-    const searchQueries: string[] = [];
-    if (cleanA) {
-      searchQueries.push(`${cleanA} ${cleanT}`);
-      for (const alias of this.getArtistAliases(cleanA)) {
-        if (!searchQueries.includes(`${alias} ${cleanT}`)) {
-          searchQueries.push(`${alias} ${cleanT}`);
-        }
-      }
-    }
-    if (cleanA) searchQueries.push(`${cleanT} ${cleanA}`);
-    if (fallbackArtist && fallbackArtist !== cleanA) searchQueries.push(`${fallbackArtist} ${cleanT}`);
-    if (!cleanA && !fallbackArtist) {
-      searchQueries.push(cleanT);
-    }
-
-    for (const q of searchQueries) {
-      if (allCandidates.length >= 8 || abortSignal.aborted) break;
-      try {
-        const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, { signal: abortSignal });
-        if (res.ok) {
-          const results = await res.json();
-          addCandidates(results);
-        }
-      } catch (e: any) {
-        if (e?.name === 'AbortError') throw e;
-      }
-    }
-
-    if (abortSignal.aborted || allCandidates.length === 0) return null;
-
-    let bestCandidate: any = null;
-    let bestScore = 45; // Позволяет принимать точные plain-тексты, сохраняя фильтр по артисту
-
-    for (const item of allCandidates) {
-      const score = this.matchScore(item, cleanT, cleanA || fallbackArtist || '', durationSec);
-      if (score > bestScore) {
-        bestScore = score;
-        bestCandidate = item;
-      }
-    }
-
-    if (bestCandidate) {
-      if ((!track.duration || track.duration <= 0) && bestCandidate.duration > 0) {
-        track.duration = bestCandidate.duration;
-        this.audioService.duration.set(bestCandidate.duration);
-      }
-      let resParsed: ParsedLyrics | null = null;
-      if (bestCandidate.syncedLyrics && bestCandidate.syncedLyrics.trim().length > 0) {
-        resParsed = this.parseLrc(bestCandidate.syncedLyrics, 'lrclib');
-      } else if (bestCandidate.plainLyrics && bestCandidate.plainLyrics.trim().length > 0) {
-        resParsed = this.parseLrc(bestCandidate.plainLyrics, 'lrclib');
-      }
-      if (resParsed && bestCandidate.duration > 0) {
-        resParsed.duration = bestCandidate.duration;
-      }
-      return resParsed;
-    }
-
-    return null;
-  }
-
-  private async fetchFromLyricsOvh(track: Track, abortSignal: AbortSignal): Promise<ParsedLyrics | null> {
-    const { artist: cleanA, title: cleanT } = this.extractSearchInfo(track);
-    if (!cleanA || !cleanT) return null;
-
-    const artists = [cleanA, ...this.getArtistAliases(cleanA)].filter((v, i, a) => v && a.indexOf(v) === i);
-    for (const a of artists) {
-      if (abortSignal.aborted) return null;
-      try {
-        const res = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(cleanT)}`, {
-          signal: abortSignal,
-        });
-        if (!res.ok) continue;
-        const json = await res.json();
-        const text = (json?.lyrics || '').trim();
-        if (text.length > 30) {
-          return this.parseLrc(text, 'imported');
-        }
-      } catch (e: any) {
-        if (e?.name === 'AbortError') throw e;
-      }
-    }
-    return null;
   }
 }

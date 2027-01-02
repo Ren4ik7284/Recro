@@ -49,6 +49,10 @@ pub async fn stream_audio(
         let id_clean = id.trim().to_string();
         if id_clean.starts_with("sc-") {
             target = id_clean;
+        } else if let Some(aud_id) = id_clean.strip_prefix("audius-") {
+            if !aud_id.is_empty() && aud_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                target = format!("https://discoveryprovider.audius.co/v1/tracks/{}/stream?app_name=RECRO_MUSIC", aud_id);
+            }
         } else if id_clean.starts_with("http") {
             target = id_clean;
         } else if id_clean.len() == 11 && id_clean.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -192,8 +196,7 @@ pub async fn stream_audio(
         .map(|cid| format!("{:016x}.m4a", deterministic_hash_64(&format!("{}:aac_copy", cid))))
         .unwrap_or_else(|| format!("{:016x}.m4a", deterministic_hash_64(&format!("{}:aac_copy", target))));
 
-    let cache_dir = std::env::var("CACHE_DIR").unwrap_or_else(|_| "/var/www/recro/cache".to_string());
-    let _ = std::fs::create_dir_all(&cache_dir);
+    let cache_dir = get_cache_dir();
     let cache_file_path = format!("{}/{}", cache_dir, cache_filename);
     let legacy_cache_file_path = format!("{}/{}", cache_dir, legacy_cache_filename);
     let aac_cache_file_path = format!("{}/{}", cache_dir, aac_cache_filename);
@@ -262,7 +265,7 @@ pub async fn stream_audio(
         }
     }
 
-    // Deduplicate concurrent upstream resolution for the same uncached track.
+    // Deduplicate concurrent upstream resolution for the same track.
     let _stream_sf_guard = if direct_url.is_empty() {
         match state
             .stream_singleflight
@@ -419,7 +422,6 @@ pub async fn stream_audio(
                 if let Some(sc_id) = params.id.as_deref().and_then(|id| id.strip_prefix("sc-")) {
                     if sc_id.chars().all(|c| c.is_ascii_digit()) {
                         if let Ok(Some(u)) = tokio::time::timeout(Duration::from_millis(2500), state.soundcloud.resolve_stream_url(sc_id)).await {
-                            eprintln!("[STREAM] SoundCloud track resolved directly by ID {}", sc_id);
                             direct_url = u;
                         }
                     }
@@ -435,9 +437,7 @@ pub async fn stream_audio(
                     clean_title.clone()
                 };
 
-                eprintln!("[STREAM] Querying SoundCloud with sc_query={:?}", sc_query);
                 if let Ok(Some(u)) = tokio::time::timeout(Duration::from_millis(3000), state.soundcloud.search_and_resolve_stream(&sc_query)).await {
-                    eprintln!("[STREAM] SoundCloud stream resolved directly");
                     direct_url = u;
                 }
             }
@@ -518,26 +518,19 @@ pub async fn stream_audio(
                 };
 
                 if let Some(v) = vid {
-                    let instances = [
-                        "https://invidious.f5.si",
-                    ];
-                    if let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(3)).build() {
-                        for inst in instances {
-                            let inv_url = format!("{}/api/v1/videos/{}", inst, v);
-                            if let Ok(resp) = client.get(&inv_url).send().await {
-                                if resp.status().is_success() {
-                                    if let Ok(bytes) = resp.bytes().await {
-                                        if let Ok(data) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                                            if let Some(formats) = data["adaptiveFormats"].as_array() {
-                                                for f in formats {
-                                                    if let Some(t) = f["type"].as_str() {
-                                                        if t.starts_with("audio/") {
-                                                            if let Some(u) = f["url"].as_str() {
-                                                                if !u.is_empty() {
-                                                                    direct_url = u.to_string();
-                                                                    break;
-                                                                }
-                                                            }
+                    let inv_url = format!("https://invidious.f5.si/api/v1/videos/{}", v);
+                    if let Ok(resp) = state.http_client.get(&inv_url).timeout(Duration::from_secs(3)).send().await {
+                        if resp.status().is_success() {
+                            if let Ok(bytes) = resp.bytes().await {
+                                if let Ok(data) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                                    if let Some(formats) = data["adaptiveFormats"].as_array() {
+                                        for f in formats {
+                                            if let Some(t) = f["type"].as_str() {
+                                                if t.starts_with("audio/") {
+                                                    if let Some(u) = f["url"].as_str() {
+                                                        if !u.is_empty() {
+                                                            direct_url = u.to_string();
+                                                            break;
                                                         }
                                                     }
                                                 }
@@ -545,9 +538,6 @@ pub async fn stream_audio(
                                         }
                                     }
                                 }
-                            }
-                            if !direct_url.is_empty() {
-                                break;
                             }
                         }
                     }
@@ -584,8 +574,7 @@ pub async fn stream_audio(
         }
     }
 
-    // Release singleflight immediately after upstream URL resolution so followers
-    // do not block on SSRF checks, ffmpeg startup, or stream delivery.
+    // Release singleflight before SSRF check, ffmpeg spawn, and streaming.
     drop(_stream_sf_guard);
 
     if direct_url.is_empty() {
@@ -694,15 +683,15 @@ pub async fn stream_audio(
 
                     if let Some(status) = exit_status {
                         if status.success() {
-                            if let Ok(meta) = std::fs::metadata(&tmp_file_path) {
+                            if let Ok(meta) = tokio::fs::metadata(&tmp_file_path).await {
                                 if meta.len() > 100_000 && meta.len() <= MAX_CACHE_FILE_BYTES {
-                                    let _ = std::fs::rename(&tmp_file_path, &cfp);
+                                    let _ = tokio::fs::rename(&tmp_file_path, &cfp).await;
                                     return;
                                 }
                             }
                         }
                     }
-                    let _ = std::fs::remove_file(&tmp_file_path);
+                    let _ = tokio::fs::remove_file(&tmp_file_path).await;
                 });
             }
         }
@@ -710,9 +699,7 @@ pub async fn stream_audio(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
 
-    // If the AAC HLS faststart cache file is already on disk, it was served above.
-    // On a live cache miss, do NOT block the first byte waiting up to 12s for a full-file remux:
-    // stream immediately via ffmpeg (-flush_packets 1) while writing to the disk cache.
+    // Stream live misses immediately while caching to disk.
     let active_mime = if is_aac_hls_direct { "audio/mpeg" } else { active_mime };
     let mut ffmpeg_args = vec![
         "-probesize".to_string(),
@@ -804,11 +791,6 @@ pub async fn stream_audio(
         ]);
     }
 
-    let stream_host = reqwest::Url::parse(&direct_url)
-        .ok()
-        .and_then(|u| u.host_str().map(|h| h.to_string()))
-        .unwrap_or_else(|| "unknown".to_string());
-    eprintln!("[STREAM] Spawning ffmpeg for host: {}", stream_host);
     let mut ffmpeg_cmd = Command::new("ffmpeg");
     ffmpeg_cmd.kill_on_drop(true);
     let mut ffmpeg_child = match ffmpeg_cmd
@@ -817,10 +799,7 @@ pub async fn stream_audio(
         .stderr(Stdio::null())
         .spawn()
     {
-        Ok(c) => {
-            eprintln!("[STREAM] ffmpeg spawned successfully!");
-            c
-        },
+        Ok(c) => c,
         Err(e) => {
             eprintln!("[STREAM] ffmpeg spawn failed: {}", e);
             return Err(StatusCode::INTERNAL_SERVER_ERROR);
@@ -839,19 +818,16 @@ pub async fn stream_audio(
     let first_n = match tokio::time::timeout(Duration::from_secs(12), stdout.read(&mut first_buf)).await {
         Ok(Ok(n)) if n > 0 => n,
         Ok(Ok(_)) => {
-            eprintln!("[STREAM] ffmpeg exited immediately with 0 bytes for host {}", stream_host);
             let _ = ffmpeg_child.kill().await;
             let _ = ffmpeg_child.wait().await;
             return Err(StatusCode::BAD_GATEWAY);
         }
-        Ok(Err(e)) => {
-            eprintln!("[STREAM] ffmpeg stdout read error on startup: {}", e);
+        Ok(Err(_)) => {
             let _ = ffmpeg_child.kill().await;
             let _ = ffmpeg_child.wait().await;
             return Err(StatusCode::BAD_GATEWAY);
         }
         Err(_) => {
-            eprintln!("[STREAM] ffmpeg first audio chunk timed out after 12s for host {}", stream_host);
             let _ = ffmpeg_child.kill().await;
             let _ = ffmpeg_child.wait().await;
             return Err(StatusCode::GATEWAY_TIMEOUT);
@@ -954,7 +930,6 @@ pub async fn stream_audio(
             drop(f);
             if clean_exit && !client_disconnected && !timed_out && !write_error && total_bytes > 200_000 && total_bytes <= MAX_CACHE_FILE_BYTES {
                 let _ = tokio::fs::rename(&tmp_fp, &cfp).await;
-                eprintln!("[STREAM] Track fully streamed and safely cached to disk: {} ({} bytes)", cfp, total_bytes);
             } else {
                 let _ = tokio::fs::remove_file(&tmp_fp).await;
             }

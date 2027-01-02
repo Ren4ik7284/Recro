@@ -18,7 +18,7 @@
 }
 
 (cors) {
-    @allowed_origin header_regexp origin Origin ^(https://(recro-player\.ru|www\.recro-player\.ru|recro-player(-[a-z0-9-]+)?\.vercel\.app|(recro|node-home)\.80\.87\.202\.157\.sslip\.io|80-87-202-157\.sslip\.io)|http://(localhost|127\.0\.0\.1)(:[0-9]+)?)$
+    @allowed_origin header_regexp origin Origin ^(https://(recro\.site|www\.recro\.site|recro-player\.ru|www\.recro-player\.ru|recro-player(-[a-z0-9-]+)?\.vercel\.app|(recro|node-home)\.80\.87\.202\.157\.sslip\.io|80-87-202-157\.sslip\.io)|http://(localhost|127\.0\.0\.1)(:[0-9]+)?)$
     header @allowed_origin Access-Control-Allow-Origin "{header.Origin}"
     header @allowed_origin Access-Control-Allow-Credentials "true"
     header Vary Origin

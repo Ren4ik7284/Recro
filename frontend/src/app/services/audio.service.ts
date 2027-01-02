@@ -13,6 +13,10 @@ import {
   resolveEffectiveQualityPure,
   formatStreamUrlPure,
 } from './audio-helpers';
+import {
+  notifyAndroidMediaBridge,
+  updateBrowserMediaMetadata,
+} from './audio-media-session';
 export type { LosslessScalingMode } from './audio-helpers';
 
 @Injectable({
@@ -264,10 +268,6 @@ export class AudioService implements OnDestroy {
     return shuffleArrayPure(array);
   }
 
-  /**
-   * Translates linear UI slider position (0..1) to human ear perceived loudness
-   * using a quadratic curve so the middle position is comfortable, gentle, and doesn't cut ears.
-   */
   private effectiveVolume(sliderVol: number): number {
     const clamped = Math.max(0, Math.min(1, sliderVol));
     return Math.pow(clamped, 2);
@@ -459,9 +459,7 @@ export class AudioService implements OnDestroy {
     }
 
     this.audio.volume = this.isMuted() ? 0 : this.effectiveVolume(this.volume());
-    // Keep native HTMLAudioElement.loop disabled: browser-native loop jumps back to the
-    // buffered tail / seek offset on streamed or chunked HTTP audio instead of 0:00.
-    // Repeat-one is handled explicitly in handleTrackEnded().
+    // Disabled: native loop breaks streamed/chunked seek; handleTrackEnded() owns repeat-one.
     this.audio.loop = false;
 
     if (typeof window !== 'undefined') {
@@ -562,10 +560,7 @@ export class AudioService implements OnDestroy {
     }
   }
 
-  /**
-   * Recreates HTMLAudioElement unattached to Web Audio when switching to non-CORS opaque playback,
-   * avoiding browser specification silence when MediaElementAudioSourceNode has bound a previous element.
-   */
+  /** Recreates HTMLAudioElement unbound from Web Audio for non-CORS playback. */
   private swapAudioElementForOpaque() {
     try {
       this.audio.pause();
@@ -605,17 +600,11 @@ export class AudioService implements OnDestroy {
     }
 
     this.audio.volume = this.isMuted() ? 0 : this.effectiveVolume(this.volume());
-    // Keep native HTMLAudioElement.loop disabled: browser-native loop jumps back to the
-    // buffered tail / seek offset on streamed or chunked HTTP audio instead of 0:00.
-    // Repeat-one is handled explicitly in handleTrackEnded().
+    // Disabled: native loop breaks streamed/chunked seek; handleTrackEnded() owns repeat-one.
     this.audio.loop = false;
     this.setupEventListeners();
   }
 
-  /**
-   * Initializes Web Audio API graph:
-   * HTMLAudioElement -> MediaElementSourceNode -> Lossless Scaling 3-Band DSP -> DynamicsCompressorNode (Peak Limiting) -> GainNode (Fade) -> AnalyserNode -> Destination
-   */
   private initAudioContext() {
     if (this.isAudioGraphReady || typeof window === 'undefined') return;
 
@@ -1643,40 +1632,13 @@ export class AudioService implements OnDestroy {
   }
 
   private notifyNativeBridge(track: Track | null, isPlaying: boolean) {
-    if (typeof window === 'undefined') return;
-    const bridge = (window as any).AndroidMediaBridge;
-    if (!bridge) return;
-    try {
-      if (!track) {
-        bridge.clearMediaSession();
-        return;
-      }
-      const title = track.title || 'Recro Track';
-      const artist = track.artist || 'Recro';
-      const origin = window.location.origin;
-      const activeBase = this.libraryService.getBackendUrl();
-      const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-
-      const getFullUrl = (url?: string | null) => {
-        if (!url) return `${origin}/icons/icon-512.png`;
-        if (isHttps && url.startsWith('http://')) {
-          const apiCover = `/api/cover?url=${encodeURIComponent(url)}`;
-          return activeBase.startsWith('http') ? `${activeBase}${apiCover}` : `${origin}${apiCover}`;
-        }
-        if (url.startsWith('https://') || url.startsWith('http://')) return url;
-        if (url.startsWith('/api/')) {
-          return activeBase.startsWith('http') ? `${activeBase}${url}` : `${origin}${url}`;
-        }
-        return `${origin}${url.startsWith('/') ? '' : '/'}${url}`;
-      };
-
-      const coverUrl = getFullUrl(track.coverUrl);
-      const posMs = Math.max(0, Math.round((this.currentTime() || 0) * 1000));
-      const durMs = Math.max(0, Math.round((this.duration() || 0) * 1000));
-      bridge.updateMediaSession(title, artist, coverUrl, isPlaying, posMs, durMs);
-    } catch (e) {
-      console.warn('[AudioService] AndroidMediaBridge error:', e);
-    }
+    notifyAndroidMediaBridge(
+      track,
+      isPlaying,
+      this.libraryService.getBackendUrl(),
+      this.currentTime() || 0,
+      this.duration() || 0
+    );
   }
 
   private updateMediaSessionPlaybackState(state: 'playing' | 'paused' | 'none') {
@@ -1690,71 +1652,10 @@ export class AudioService implements OnDestroy {
 
   private updateMediaSessionMetadata(track: Track) {
     this.notifyNativeBridge(track, this.isPlaying());
-    if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
-
-    try {
-      const origin = window.location.origin;
-      const activeBase = this.libraryService.getBackendUrl();
-      const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-
-      const getFullUrl = (url?: string | null): string => {
-        if (!url || typeof url !== 'string') return `${origin}/icons/icon-512.png`;
-        const trimmed = url.trim();
-        if (!trimmed || trimmed.startsWith('blob:') || trimmed.startsWith('data:')) {
-          return `${origin}/icons/icon-512.png`;
-        }
-        if (isHttps && trimmed.startsWith('http://')) {
-          const apiCover = `/api/cover?url=${encodeURIComponent(trimmed)}`;
-          return activeBase.startsWith('http') ? `${activeBase}${apiCover}` : `${origin}${apiCover}`;
-        }
-        if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) return trimmed;
-        if (trimmed.startsWith('/api/')) {
-          return activeBase.startsWith('http') ? `${activeBase}${trimmed}` : `${origin}${trimmed}`;
-        }
-        return `${origin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
-      };
-
-      const sizedCover = typeof this.libraryService?.formatCoverUrl === 'function'
-        ? (this.libraryService.formatCoverUrl(track.coverUrl, track.title, track.artist, 240) || track.coverUrl)
-        : track.coverUrl;
-      const cover = getFullUrl(sizedCover);
-      const isDefault = cover.endsWith('/icons/icon-512.png');
-      const artwork: MediaImage[] = [];
-      if (!isDefault) {
-        artwork.push(
-          { src: cover, sizes: '512x512' },
-          { src: cover, sizes: '256x256' },
-          { src: cover, sizes: '128x128' },
-        );
-      }
-      artwork.push(
-        { src: `${origin}/icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
-        { src: `${origin}/icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
-      );
-
-      const title = (track.title || 'Recro Track').trim();
-      const artist = (track.artist || 'Recro').trim();
-      const album = (track.album || 'Recro Music').trim();
-
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title,
-        artist,
-        album,
-        artwork,
-      });
-
-      if (typeof document !== 'undefined') {
-        document.title = `${title} • ${artist} | Recro`;
-      }
-    } catch {
-      try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: (track.title || 'Recro Track').trim(),
-          artist: (track.artist || 'Recro').trim(),
-          album: 'Recro Music',
-        });
-      } catch {}
-    }
+    const sizedCover = typeof this.libraryService?.formatCoverUrl === 'function'
+      ? (this.libraryService.formatCoverUrl(track.coverUrl, track.title, track.artist, 240) || track.coverUrl)
+      : track.coverUrl;
+    updateBrowserMediaMetadata(track, this.libraryService.getBackendUrl(), sizedCover);
   }
 
   private updateMediaSessionPosition() {
@@ -1996,9 +1897,7 @@ export class AudioService implements OnDestroy {
     }
 
     this.applyBitPerfectState();
-    // Keep native HTMLAudioElement.loop disabled: browser-native loop jumps back to the
-    // buffered tail / seek offset on streamed or chunked HTTP audio instead of 0:00.
-    // Repeat-one is handled explicitly in handleTrackEnded().
+    // Disabled: native loop breaks streamed/chunked seek; handleTrackEnded() owns repeat-one.
     this.audio.loop = false;
 
     this.applyFadeIn(0.12);
@@ -2766,11 +2665,6 @@ export class AudioService implements OnDestroy {
   prewarmTracks(_tracks: Track[]) {
   }
 
-  /**
-   * Prewarms the best matching starter track for "Моя Волна" immediately upon app entry / offline detection.
-   * Resolves offline Blob URLs, warms backend cache with prefetch=true, pre-buffers first 384KB via Range,
-   * primes the browser audio element and preloads cover art so playback starts with 0ms latency!
-   */
   async prewarmSmartWaveStarter(mood: MixMood = this.recService.currentMood()): Promise<Track | null> {
     if (this.isPlaying() || this.isSwitchingTrack) {
       return this.prewarmedWaveTrack();

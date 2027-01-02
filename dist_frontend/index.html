@@ -55,7 +55,7 @@
       });
     })();
   </script>
-<link rel="stylesheet" href="styles-TQOU34J6.css"></head>
+<link rel="stylesheet" href="styles-LGXPRHOW.css"></head>
 <body>
   <app-root>
     <div style="position:fixed;inset:0;background:#09090b;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;z-index:99999;">
@@ -73,32 +73,122 @@
   </app-root>
   <script>
     // Safe recovery for stale / broken bundles: catch script loading errors without infinite reload loops
+    var clearPwaAndReload = function(forceBypass) {
+      var done = function() {
+        if (forceBypass) {
+          var sep = window.location.search ? '&' : '?';
+          window.location.replace(window.location.pathname + window.location.search + sep + '_r=' + Date.now() + window.location.hash);
+        } else {
+          window.location.reload();
+        }
+      };
+      try {
+        var tasks = [];
+        if (window.caches && caches.keys) {
+          tasks.push(
+            caches.keys().then(function(keys) {
+              return Promise.all(
+                keys
+                  .filter(function(k) { return k !== 'recro-offline-tracks-v1'; })
+                  .map(function(k) { return caches.delete(k); })
+              );
+            })
+          );
+        }
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+          tasks.push(
+            navigator.serviceWorker.getRegistrations().then(function(regs) {
+              return Promise.all(regs.map(function(r) { return r.unregister(); }));
+            })
+          );
+        }
+        if (tasks.length > 0) {
+          Promise.allSettled(tasks).then(done).catch(done);
+        } else {
+          done();
+        }
+      } catch (_) {
+        done();
+      }
+    };
+
+    var triggerOnceRecovery = function() {
+      try {
+        if (!sessionStorage.getItem('recro_pwa_recovered')) {
+          sessionStorage.setItem('recro_pwa_recovered', '1');
+          clearPwaAndReload(true);
+        }
+      } catch (_) {}
+    };
+
+    var isSameOriginCodeAsset = function(el) {
+      try {
+        if (!el) return false;
+        var tag = el.tagName;
+        var rawUrl = tag === 'SCRIPT' ? el.src : (tag === 'LINK' ? el.href : '');
+        if (!rawUrl) return false;
+        if (tag === 'LINK') {
+          var rel = (el.rel || '').toLowerCase();
+          if (rel !== 'stylesheet' && rel !== 'modulepreload') return false;
+        }
+        var parsed = new URL(rawUrl, window.location.href);
+        if (parsed.origin !== window.location.origin) return false;
+        return /\.(js|mjs|css)$/i.test(parsed.pathname);
+      } catch (_) {
+        return false;
+      }
+    };
+
     window.addEventListener('error', function(e) {
-      if (e.target && (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK')) {
-        try {
-          if (!sessionStorage.getItem('recro_pwa_recovered')) {
-            sessionStorage.setItem('recro_pwa_recovered', '1');
-            if (window.caches) {
-              caches.keys().then(function(keys) {
-                return Promise.all(keys.map(function(k) { return caches.delete(k); }));
-              }).then(function() {
-                if (navigator.serviceWorker) {
-                  return navigator.serviceWorker.getRegistrations().then(function(regs) {
-                    return Promise.all(regs.map(function(r) { return r.unregister(); }));
-                  });
-                }
-              }).then(function() {
-                window.location.reload();
-              }).catch(function() {
-                window.location.reload();
-              });
-            } else {
-              window.location.reload();
-            }
-          }
-        } catch (_) {}
+      if (isSameOriginCodeAsset(e.target)) {
+        triggerOnceRecovery();
       }
     }, true);
+
+    window.addEventListener('unhandledrejection', function(e) {
+      var msg = (e && e.reason && (e.reason.message || String(e.reason))) || '';
+      if (/ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed/i.test(msg)) {
+        triggerOnceRecovery();
+      }
+    });
+
+    // If Angular has not mounted after 8s, show recovery controls instead of an infinite spinner
+    setTimeout(function() {
+      try {
+        var statusEl = document.getElementById('recro-status');
+        if (!statusEl || !statusEl.parentNode) return;
+        statusEl.textContent = 'Долгая загрузка. Сбросьте кэш или откройте зеркало:';
+        statusEl.style.textAlign = 'center';
+        statusEl.style.maxWidth = '290px';
+        statusEl.style.lineHeight = '1.45';
+        statusEl.style.color = '#d4d4d8';
+
+        var actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:16px;';
+
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = 'Сбросить кэш и обновить';
+        btn.style.cssText = 'padding:10px 18px;border-radius:999px;border:1px solid #3f3f46;background:#fafafa;color:#09090b;font-size:13px;font-weight:600;cursor:pointer;';
+        btn.addEventListener('click', function() {
+          btn.disabled = true;
+          btn.textContent = 'Очистка...';
+          try { sessionStorage.removeItem('recro_pwa_recovered'); } catch (_) {}
+          clearPwaAndReload(true);
+        });
+        actions.appendChild(btn);
+
+        if (window.location.hostname !== 'recro-player.vercel.app') {
+          var mirror = document.createElement('a');
+          mirror.href = 'https://recro-player.vercel.app/';
+          mirror.textContent = 'Открыть зеркало recro-player.vercel.app';
+          mirror.style.cssText = 'font-size:12px;color:#93c5fd;text-decoration:underline;padding:4px 8px;';
+          actions.appendChild(mirror);
+        }
+
+        statusEl.parentNode.appendChild(actions);
+      } catch (_) {}
+    }, 8000);
 
     if ('serviceWorker' in navigator) {
       var registerServiceWorker = function() {
@@ -110,7 +200,7 @@
             window.location.reload();
           }
         });
-        navigator.serviceWorker.register('/sw.js?v=103', { updateViaCache: 'none' }).then(function(reg) {
+        navigator.serviceWorker.register('/sw.js?v=106', { updateViaCache: 'none' }).then(function(reg) {
           reg.update();
           document.addEventListener('visibilitychange', function() {
             if (document.visibilityState === 'visible') {
@@ -126,5 +216,5 @@
       }
     }
   </script>
-<link rel="modulepreload" href="chunk-6M3CKWC6.js"><link rel="modulepreload" href="chunk-7X6UY2QE.js"><link rel="modulepreload" href="chunk-XEKD2SMI.js"><link rel="modulepreload" href="chunk-JCF5M2QI.js"><link rel="modulepreload" href="chunk-PSNWY5IP.js"><link rel="modulepreload" href="chunk-GTRBZLFY.js"><link rel="modulepreload" href="chunk-EZ2S4QKV.js"><link rel="modulepreload" href="chunk-VKFUIXFE.js"><link rel="modulepreload" href="chunk-DA3DK5ZU.js"><link rel="modulepreload" href="chunk-CZTUJ46M.js"><script src="main-DKLQJ4U5.js" type="module"></script></body>
+<link rel="modulepreload" href="chunk-DNPSUHO4.js"><link rel="modulepreload" href="chunk-EIYXSL25.js"><link rel="modulepreload" href="chunk-JCF5M2QI.js"><link rel="modulepreload" href="chunk-BTIGPD4R.js"><link rel="modulepreload" href="chunk-PVR5CMV4.js"><link rel="modulepreload" href="chunk-6743UH5O.js"><link rel="modulepreload" href="chunk-HBPJFEGW.js"><link rel="modulepreload" href="chunk-MD6VY3VX.js"><link rel="modulepreload" href="chunk-FHDHQOEQ.js"><link rel="modulepreload" href="chunk-PJ5X7IW3.js"><script src="main-RNI2BEZA.js" type="module"></script></body>
 </html>

@@ -1,5 +1,4 @@
 use std::time::Duration;
-use tokio::io::AsyncBufReadExt;
 
 use crate::models::SearchTrack;
 
@@ -52,14 +51,13 @@ pub async fn execute_audius_search(query: &str, limit: usize, base_url: &str) ->
                 .or_else(|| item["artwork"]["150x150"].as_str())
                 .map(|u| u.to_string());
 
-            let direct_stream_url = format!("https://discoveryprovider.audius.co/v1/tracks/{}/stream?app_name=RECRO_MUSIC", id);
-            let encoded_url = urlencoding::encode(&direct_stream_url);
+            let track_id = format!("audius-{}", id);
             let encoded_title = urlencoding::encode(&title);
             let encoded_artist = urlencoding::encode(&artist);
-            let audio_url = format!("{}/api/stream?url={}&title={}&artist={}", base_url, encoded_url, encoded_title, encoded_artist);
+            let audio_url = format!("{}/api/stream?id={}&title={}&artist={}", base_url, track_id, encoded_title, encoded_artist);
 
             tracks.push(SearchTrack {
-                id: format!("audius-{}", id),
+                id: track_id,
                 title,
                 artist,
                 duration,

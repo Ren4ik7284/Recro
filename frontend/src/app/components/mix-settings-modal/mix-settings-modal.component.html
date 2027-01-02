@@ -1,0 +1,191 @@
+@if (isOpen()) {
+  <div class="modal-backdrop mix-backdrop" (click)="closeModal.emit()">
+    <div class="modal-dialog mix-settings-dialog" (click)="$event.stopPropagation()">
+      <div class="mix-drag-handle mobile-only"></div>
+
+      <div class="modal-header mix-header">
+        <div class="modal-title-group">
+          <span class="modal-tag font-mono">{{ i18n.t('wave.engineTag') }}</span>
+          <h3 class="modal-title">{{ i18n.t('wave.paramsTitle') }}</h3>
+          <p class="mix-settings-desc">{{ i18n.t('wave.paramsSubtitle') }}</p>
+        </div>
+        <button type="button" class="btn-close-sm" (click)="closeModal.emit()" [title]="i18n.currentLang() === 'ru' ? 'Закрыть' : 'Close'" [attr.aria-label]="i18n.currentLang() === 'ru' ? 'Закрыть параметры' : 'Close settings'">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body mix-settings-body">
+        <div class="mix-group">
+          <div class="mix-group-header">
+            <span class="mix-group-title">{{ i18n.currentLang() === 'ru' ? 'Настроение и темп' : 'Mood & Tempo' }}</span>
+          </div>
+          <div class="mix-grid-cards mix-grid-mood">
+            <button type="button" class="mix-card-item" [class.active]="recService.mixConfig().mood === 'all'" (click)="moodChange.emit('all')">
+              <div class="mix-card-head-row">
+                <div class="mix-card-title-group">
+                  <div class="mix-card-icon-box">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 1 0 0-8c-2 0-4 1.33-6 4Z"/>
+                    </svg>
+                  </div>
+                  <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Все стили' : 'All Styles' }}</span>
+                </div>
+                <div class="mix-radio-circle" [class.checked]="recService.mixConfig().mood === 'all'">
+                  <div class="mix-radio-dot"></div>
+                </div>
+              </div>
+              <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Сбалансированный поток любого темпа' : 'Balanced flow of any tempo' }}</span>
+            </button>
+
+            <button type="button" class="mix-card-item" [class.active]="recService.mixConfig().mood === 'energetic'" (click)="moodChange.emit('energetic')">
+              <div class="mix-card-head-row">
+                <div class="mix-card-title-group">
+                  <div class="mix-card-icon-box">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                    </svg>
+                  </div>
+                  <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Бодрое' : 'Energetic' }}</span>
+                </div>
+                <div class="mix-radio-circle" [class.checked]="recService.mixConfig().mood === 'energetic'">
+                  <div class="mix-radio-dot"></div>
+                </div>
+              </div>
+              <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Драйв, высокий темп, фонк, рок, EDM' : 'Drive, high tempo, phonk, rock, EDM' }}</span>
+            </button>
+
+            <button type="button" class="mix-card-item" [class.active]="recService.mixConfig().mood === 'chill'" (click)="moodChange.emit('chill')">
+              <div class="mix-card-head-row">
+                <div class="mix-card-title-group">
+                  <div class="mix-card-icon-box">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M18 8h1a4 4 0 0 1 0 8h-1"/>
+                      <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/>
+                      <line x1="6" y1="1" x2="6" y2="4"/>
+                      <line x1="10" y1="1" x2="10" y2="4"/>
+                    </svg>
+                  </div>
+                  <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Спокойное' : 'Chill' }}</span>
+                </div>
+                <div class="mix-radio-circle" [class.checked]="recService.mixConfig().mood === 'chill'">
+                  <div class="mix-radio-dot"></div>
+                </div>
+              </div>
+              <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Чиллаут, лоуфай, эмбиент, расслабление' : 'Chillout, lo-fi, ambient, relaxation' }}</span>
+            </button>
+
+            <button type="button" class="mix-card-item" [class.active]="recService.mixConfig().mood === 'favorites'" (click)="moodChange.emit('favorites')">
+              <div class="mix-card-head-row">
+                <div class="mix-card-title-group">
+                  <div class="mix-card-icon-box">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                    </svg>
+                  </div>
+                  <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Только любимое' : 'Only Favorites' }}</span>
+                </div>
+                <div class="mix-radio-circle" [class.checked]="recService.mixConfig().mood === 'favorites'">
+                  <div class="mix-radio-dot"></div>
+                </div>
+              </div>
+              <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Избранное и часто прослушиваемые треки' : 'Favorites and most listened tracks' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="mix-group">
+          <div class="mix-group-header">
+            <span class="mix-group-title">{{ i18n.currentLang() === 'ru' ? 'Источник музыки' : 'Music Source' }}</span>
+          </div>
+          <div class="mix-grid-cards mix-grid-source">
+            <button type="button" class="mix-card-item active" (click)="sourceChange.emit('discovery_heavy')">
+              <div class="mix-card-head-row">
+                <div class="mix-card-title-group">
+                  <div class="mix-card-icon-box">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="11" cy="11" r="8"/>
+                      <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                    </svg>
+                  </div>
+                  <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Поток открытий' : 'Discovery Flow' }}</span>
+                </div>
+                <div class="mix-radio-circle checked">
+                  <div class="mix-radio-dot"></div>
+                </div>
+              </div>
+              <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Только новые похожие треки по вкусу, без песен из вашей медиатеки' : 'Fresh matching tracks only, excluding your library tracks' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="mix-group">
+          <div class="mix-group-header">
+            <span class="mix-group-title">{{ i18n.currentLang() === 'ru' ? 'Язык и направление' : 'Language & Origin' }}</span>
+          </div>
+          <div class="mix-grid-cards mix-grid-lang">
+            <button type="button" class="mix-card-item" [class.active]="recService.mixConfig().language === 'all'" (click)="languageChange.emit('all')">
+              <div class="mix-card-head-row">
+                <div class="mix-card-title-group">
+                  <div class="mix-card-icon-box">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"/>
+                      <line x1="2" y1="12" x2="22" y2="12"/>
+                      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                    </svg>
+                  </div>
+                  <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Любой язык' : 'Any Language' }}</span>
+                </div>
+                <div class="mix-radio-circle" [class.checked]="recService.mixConfig().language === 'all'">
+                  <div class="mix-radio-dot"></div>
+                </div>
+              </div>
+              <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Без ограничений' : 'No restrictions' }}</span>
+            </button>
+
+            <button type="button" class="mix-card-item" [class.active]="recService.mixConfig().language === 'ru'" (click)="languageChange.emit('ru')">
+              <div class="mix-card-head-row">
+                <div class="mix-card-title-group">
+                  <div class="mix-card-icon-box">
+                    <span class="mix-icon-text font-mono">RU</span>
+                  </div>
+                  <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Русская музыка' : 'Russian Music' }}</span>
+                </div>
+                <div class="mix-radio-circle" [class.checked]="recService.mixConfig().language === 'ru'">
+                  <div class="mix-radio-dot"></div>
+                </div>
+              </div>
+              <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Преимущественно на русском' : 'Predominantly in Russian' }}</span>
+            </button>
+
+            <button type="button" class="mix-card-item" [class.active]="recService.mixConfig().language === 'en'" (click)="languageChange.emit('en')">
+              <div class="mix-card-head-row">
+                <div class="mix-card-title-group">
+                  <div class="mix-card-icon-box">
+                    <span class="mix-icon-text font-mono">EN</span>
+                  </div>
+                  <span class="mix-card-name">{{ i18n.currentLang() === 'ru' ? 'Зарубежная' : 'International' }}</span>
+                </div>
+                <div class="mix-radio-circle" [class.checked]="recService.mixConfig().language === 'en'">
+                  <div class="mix-radio-dot"></div>
+                </div>
+              </div>
+              <span class="mix-card-description">{{ i18n.currentLang() === 'ru' ? 'Иностранные и англоязычные' : 'International and English-language' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer mix-settings-footer">
+        <button type="button" class="btn-cancel" (click)="resetConfig.emit()">
+          {{ i18n.currentLang() === 'ru' ? 'Сбросить' : 'Reset' }}
+        </button>
+        <button type="button" class="btn-primary" (click)="closeModal.emit()">
+          {{ i18n.currentLang() === 'ru' ? 'Готово' : 'Done' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

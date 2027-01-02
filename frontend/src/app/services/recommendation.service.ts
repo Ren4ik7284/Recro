@@ -27,6 +27,14 @@ import {
   BEDROOM_PRODUCER_REGEX,
 } from './recommendation-helpers';
 export * from './recommendation-helpers';
+import {
+  extractTrackVectorPure,
+  computeVectorNormPure,
+  cosineSimilarityFastPure,
+  blendVectors,
+  applyMoodConstraintsToVector,
+  doesVectorMatchMoodPure,
+} from './recommendation-vector';
 
 @Injectable({
   providedIn: 'root',
@@ -662,10 +670,6 @@ export class RecommendationService {
     }
   }
 
-  /**
-   * Syncs with backend listening history on app startup so play fatigue survives
-   * browser storage resets or multi-tab usage.
-   */
   async syncWithListeningHistory() {
     try {
       const history = await this.libraryService.getHistory();
@@ -732,10 +736,6 @@ export class RecommendationService {
     return `${art}::${tit}`;
   }
 
-  /**
-   * Auto-calibrates the user's taste vector from their actual collection and favorites,
-   * so the mix naturally respects their true vibe (Rock, Phonk, Rap, Indie, etc.).
-   */
   calibrateTasteFromLibrary() {
     const tracks = this.getAllLocalCandidates();
     if (tracks.length === 0) return;
@@ -797,10 +797,6 @@ export class RecommendationService {
     }
   }
 
-  /**
-   * Record when a track starts playing.
-   * Immediately activates cooldown fatigue to avoid repetition if the user listens for only 30-60s.
-   */
   recordTrackStarted(track: Track) {
     if (!track || track.isLiveStream) return;
     const now = Date.now();
@@ -844,9 +840,6 @@ export class RecommendationService {
     this.saveRecentPlays();
   }
 
-  /**
-   * Checks if a track (or alternate version of the same track) was played recently.
-   */
   isRecentlyPlayed(track: Track | string, minutesThreshold = 45): boolean {
     const now = Date.now();
     const msThreshold = minutesThreshold * 60 * 1000;
@@ -872,184 +865,26 @@ export class RecommendationService {
     return false;
   }
 
-  /**
-   * Generates a normalized 8-dimensional music feature vector for a track.
-   * Multi-label additive extraction: supports hybrid genres (e.g. pop-rock, lofi-hiphop)
-   * with high-speed in-memory LRU caching.
-   */
   extractTrackVector(track: Track): TasteVector {
     const cached = this.vectorCache.get(track.id);
     if (cached) return cached;
-
-    const genre = (track.genre || '').toLowerCase();
-    const title = (track.title || '').toLowerCase();
-    const artist = (track.artist || '').toLowerCase();
-    const album = (track.album || '').toLowerCase();
-    const text = `${genre} ${genre} ${title} ${artist} ${album}`;
-
-    let energy = 0.5;
-    let tempo = 0.5;
-    let acoustic = 0.3;
-    let hiphop = 0.1;
-    let rock = 0.1;
-    let electronic = 0.1;
-    let pop = 0.1;
-    let chill = 0.1;
-
-    if (PHONK_REGEX.test(text) || (text.includes('bass') && !text.includes('bass guitar'))) {
-      energy += 0.42;
-      tempo += 0.25;
-      electronic += 0.72;
-      hiphop += 0.45;
-      acoustic -= 0.25;
-    }
-
-    const normArt = normalizeArtist(track.artist);
-    const HOODTRAP_ARTISTS = new Set([
-      'onda andar', 'unda under', 'fortuna 812', '812', 'kristiee', 'kudokushi', 'odasu',
-      'sh0tty', 'boogshi', 'villian', 'cynipal', 'ivycraft', 'locked23', 'snow strippers',
-      'jaydes', 'sqwore', 'scally milano', 'uglystephan', 'shadowraze', 'zxcursed', 'dvrst',
-      'aquakey', 'type_0', 'hateboyyyy557', 'dabbackwood', 'choppa', 'eryn martin', 'fakemink',
-      'bladee', 'ecco2k', 'yung lean', 'black kray', 'sickboyrari', 'lots of hands',
-      'chasingwhiterabbits', 'bones', 'xavier wulf', 'ghostemane', 'suicideboys', 'sxmpra',
-      'kordhell', 'freddie dredd', 'crystal castles', 'pastel ghost'
-    ]);
-    if (HOODTRAP_ARTISTS.has(normArt) || text.includes('hoodtrap') || text.includes('hyperpop') || text.includes('glitchcore')) {
-      energy += 0.35;
-      tempo += 0.22;
-      electronic += 0.70;
-      hiphop += 0.65;
-      acoustic -= 0.20;
-    }
-
-    const ALT_ROCK_METAL_ARTISTS = new Set([
-      'deftones', 'tool', 'katatonia', 'pantera', 'team sleep', 'crosses', 'loathe',
-      'narrow head', 'hum', 'failure', 'a perfect circle', 'chevelle', 'alice in chains',
-      'fleshwater', 'whirr', 'nothing', 'superheaven', 'title fight', 'nirvana', 'soundgarden',
-      'korn', 'static-x', 'slipknot'
-    ]);
-    if (ALT_ROCK_METAL_ARTISTS.has(normArt) || text.includes('shoegaze') || text.includes('nu metal') || text.includes('alt metal')) {
-      energy += 0.35;
-      tempo += 0.20;
-      rock += 0.88;
-      electronic += 0.15;
-    }
-
-    const INDIE_POSTPUNK_ARTISTS = new Set([
-      'автоспорт', 'cupsize', 'молчат дома', 'сироткин', 'перемотка', 'буерак', 'дурной вкус',
-      'увула', 'где фантом', 'ssshhhiiittt', 'щенки', 'свидетельство о смерти', 'дайте танк'
-    ]);
-    if (INDIE_POSTPUNK_ARTISTS.has(normArt) || text.includes('post-punk') || text.includes('пост-панк') || text.includes('midwest emo')) {
-      energy += 0.22;
-      tempo += 0.15;
-      rock += 0.80;
-      acoustic += 0.25;
-      chill += 0.25;
-    }
-
-    if (HIPHOP_REGEX.test(text)) {
-      energy += 0.18;
-      tempo += 0.1;
-      hiphop += 0.75;
-      electronic += 0.15;
-    }
-
-    if (ROCK_REGEX.test(text)) {
-      energy += 0.32;
-      tempo += 0.18;
-      rock += 0.78;
-      acoustic += 0.1;
-    }
-
-    if (ELECTRONIC_REGEX.test(text)) {
-      energy += 0.3;
-      tempo += 0.22;
-      electronic += 0.78;
-      acoustic -= 0.25;
-    }
-
-    if (CHILL_REGEX.test(text)) {
-      energy -= 0.25;
-      tempo -= 0.2;
-      chill += 0.78;
-      acoustic += 0.5;
-    }
-
-    if (POP_REGEX.test(text)) {
-      pop += 0.68;
-      energy += 0.08;
-      acoustic += 0.05;
-    }
-
-    const vector: TasteVector = {
-      energy: Math.max(0.05, Math.min(0.98, energy)),
-      tempo: Math.max(0.05, Math.min(0.98, tempo)),
-      acoustic: Math.max(0.05, Math.min(0.98, acoustic)),
-      hiphop: Math.max(0.05, Math.min(0.98, hiphop)),
-      rock: Math.max(0.05, Math.min(0.98, rock)),
-      electronic: Math.max(0.05, Math.min(0.98, electronic)),
-      pop: Math.max(0.05, Math.min(0.98, pop)),
-      chill: Math.max(0.05, Math.min(0.98, chill)),
-    };
-
+    const vector = extractTrackVectorPure(track);
     if (this.vectorCache.size >= 400) {
       const firstKey = this.vectorCache.keys().next().value;
       if (firstKey !== undefined) this.vectorCache.delete(firstKey);
     }
     this.vectorCache.set(track.id, vector);
-
     return vector;
   }
 
-  /**
-   * Precomputes Euclidean L2 norm of a feature vector
-   */
   computeVectorNorm(vec: TasteVector): number {
-    return Math.sqrt(
-      vec.energy * vec.energy +
-      vec.tempo * vec.tempo +
-      vec.acoustic * vec.acoustic +
-      vec.hiphop * vec.hiphop +
-      vec.rock * vec.rock +
-      vec.electronic * vec.electronic +
-      vec.pop * vec.pop +
-      vec.chill * vec.chill
-    );
+    return computeVectorNormPure(vec);
   }
 
-  /**
-   * High-performance unrolled cosine similarity: cos(theta) in range [-1, 1], normalized to [0, 1].
-   */
   cosineSimilarityFast(a: TasteVector, normA: number, b: TasteVector): number {
-    const dot =
-      a.energy * b.energy +
-      a.tempo * b.tempo +
-      a.acoustic * b.acoustic +
-      a.hiphop * b.hiphop +
-      a.rock * b.rock +
-      a.electronic * b.electronic +
-      a.pop * b.pop +
-      a.chill * b.chill;
-
-    const normB = Math.sqrt(
-      b.energy * b.energy +
-      b.tempo * b.tempo +
-      b.acoustic * b.acoustic +
-      b.hiphop * b.hiphop +
-      b.rock * b.rock +
-      b.electronic * b.electronic +
-      b.pop * b.pop +
-      b.chill * b.chill
-    );
-
-    if (normA <= 0 || normB <= 0) return 0;
-    const cos = dot / (normA * normB);
-    return Math.max(0, Math.min(1, cos));
+    return cosineSimilarityFastPure(a, normA, b);
   }
 
-  /**
-   * Record when user completes a track (>80% played). Strong positive drift + session vibe anchor.
-   */
   recordTrackCompletion(track: Track) {
     if (track.isLiveStream) return;
     this.recordTrackStarted(track);
@@ -1072,9 +907,6 @@ export class RecommendationService {
     this.saveTasteVector(updated);
   }
 
-  /**
-   * Record when user likes/favorites a track. Strong positive reinforcement + double session vibe anchor.
-   */
   recordTrackLike(track: Track) {
     if (track.isLiveStream) return;
     const tVec = this.extractTrackVector(track);
@@ -1095,12 +927,7 @@ export class RecommendationService {
     this.saveTasteVector(updated);
   }
 
-  /**
-   * Record when user skips a track.
-   * - Quick skip (<15s or <12%): strong negative nudge + temporary session artist cooldown.
-   * - Early skip (<30%): mild negative nudge (0.5x).
-   * - Late skip (>=30%): neutral.
-   */
+  /** Quick skip (<15s or <12%): negative nudge + session cooldown; >=30%: neutral. */
   recordTrackSkip(track: Track, elapsedSec?: number, progressRatio?: number) {
     if (track.isLiveStream) return;
     this.recordTrackStarted(track);
@@ -1204,69 +1031,22 @@ export class RecommendationService {
     if (sessionVec) {
       const count = this.sessionVibeVectors.length;
       const w = count >= 3 ? 0.45 : count === 2 ? 0.32 : 0.20;
-      const b = 1 - w;
-      base.energy = base.energy * b + sessionVec.energy * w;
-      base.tempo = base.tempo * b + sessionVec.tempo * w;
-      base.acoustic = base.acoustic * b + sessionVec.acoustic * w;
-      base.hiphop = base.hiphop * b + sessionVec.hiphop * w;
-      base.rock = base.rock * b + sessionVec.rock * w;
-      base.electronic = base.electronic * b + sessionVec.electronic * w;
-      base.pop = base.pop * b + sessionVec.pop * w;
-      base.chill = base.chill * b + sessionVec.chill * w;
+      blendVectors(base, sessionVec, w);
     }
 
     if (currentTrack && !currentTrack.isLiveStream) {
-      const curVec = this.extractTrackVector(currentTrack);
-      const cw = sessionVec ? 0.30 : 0.45;
-      const cb = 1 - cw;
-      base.energy = base.energy * cb + curVec.energy * cw;
-      base.tempo = base.tempo * cb + curVec.tempo * cw;
-      base.acoustic = base.acoustic * cb + curVec.acoustic * cw;
-      base.hiphop = base.hiphop * cb + curVec.hiphop * cw;
-      base.rock = base.rock * cb + curVec.rock * cw;
-      base.electronic = base.electronic * cb + curVec.electronic * cw;
-      base.pop = base.pop * cb + curVec.pop * cw;
-      base.chill = base.chill * cb + curVec.chill * cw;
+      blendVectors(base, this.extractTrackVector(currentTrack), sessionVec ? 0.30 : 0.45);
     }
 
-    if (mood === 'energetic') {
-      base.energy = Math.max(base.energy, 0.88);
-      base.tempo = Math.max(base.tempo, 0.78);
-      base.chill = Math.min(base.chill, 0.15);
-      base.rock = Math.max(base.rock, 0.55);
-      base.electronic = Math.max(base.electronic, 0.55);
-    } else if (mood === 'chill') {
-      base.energy = Math.min(base.energy, 0.30);
-      base.tempo = Math.min(base.tempo, 0.40);
-      base.chill = Math.max(base.chill, 0.88);
-      base.acoustic = Math.max(base.acoustic, 0.70);
-    }
-
-    return base;
+    return applyMoodConstraintsToVector(base, mood);
   }
 
   doesTrackMatchMood(track: Track, mood: MixMood): boolean {
     if (!track) return false;
     if (mood === 'all' || mood === 'favorites') return true;
-    const vec = this.extractTrackVector(track);
-    if (mood === 'energetic') {
-      return vec.energy >= 0.50 && vec.chill < 0.65;
-    }
-    if (mood === 'chill') {
-      return vec.energy <= 0.62 && (vec.chill >= 0.35 || vec.acoustic >= 0.35);
-    }
-    return true;
+    return doesVectorMatchMoodPure(this.extractTrackVector(track), mood);
   }
 
-  /**
-   * Scores a track candidate using:
-   * - Cosine feature similarity (0..55 pts)
-   * - Favorite bonus (+15 pts)
-   * - Unplayed library rediscovery bonus (+10 pts)
-   * - Strict primary artist anti-clustering (-100 pts back-to-back, -45 pts recent)
-   * - Progressive cooldown fatigue penalty (-250 / -90 / -45 / -20 pts)
-   * - Daily frequency cap penalty (-20 to -150 pts if played multiple times today)
-   */
   private cachedArtistStatsCtx: {
     key: string;
     hasJunkAffinity: boolean;
@@ -1466,10 +1246,7 @@ export class RecommendationService {
     return score;
   }
 
-  /**
-   * Selects N next tracks using Efraimidis-Spirakis Algorithm (A-Res) for weighted random sampling
-   * with guaranteed artist diversity and session cooldowns.
-   */
+  /** Weighted random pick (A-Res) with artist diversity and cooldowns. */
   pickNextTracks(
     count: number,
     excludeIds: Set<string> = new Set(),
@@ -1588,11 +1365,7 @@ export class RecommendationService {
     return selected;
   }
 
-  /**
-   * Generates diverse discovery queries based on mood, language, and user taste.
-   * Prioritizes SoundCloud charts, trending CIS rap/trap/phonk/rock, and artist top hits.
-   * NEVER queries "плейлист" or "playlist" to avoid returning long mix videos or junk compilations!
-   */
+  /** Never query "playlist"/"плейлист" to avoid long mix compilations. */
   private getDiscoveryQueries(mood: MixMood, lang: MixLanguage, userTopArtists: string[], userTaste: TasteVector): string[] {
     const queries: string[] = [];
 
@@ -1689,14 +1462,6 @@ export class RecommendationService {
     return queries;
   }
 
-  /**
-   * Discovery Engine: Fetches online tracks matching current mood and user taste.
-   * GUARANTEES mutually distinct artists across discovery batches,
-   * integrates SoundCloud charts and artist discovery,
-   * strictly filters classical/jazz/ambient unless present in user library,
-   * rejects playlists/compilations,
-   * and enforces strict taste vector cosine similarity!
-   */
   async fetchOnlineDiscoveryTracks(
     count = 3,
     excludeIds: Set<string> = new Set(),
@@ -2147,13 +1912,6 @@ export class RecommendationService {
     }
   }
 
-  /**
-   * Intelligently selects a starter track for "Моя Волна" / Smart Mix that is GUARANTEED to be diverse
-   * and different from recent sessions, avoiding repeating the first track over and over.
-   *
-   * When the user's library is small (< 8 unique non-disliked artists), discovery tracks and
-   * curated starters are mixed in to prevent the same library track from starting every session.
-   */
   pickDiverseStarterTrack(
     mood: MixMood = this.currentMood(),
     effectiveLang: MixLanguage = this.getEffectiveLanguage(null)
@@ -2207,10 +1965,6 @@ export class RecommendationService {
     return null;
   }
 
-  /**
-   * Internal helper: picks a diverse track from a pre-filtered library pool,
-   * respecting recent starter history, artist cooldowns, and play fatigue.
-   */
   private pickFromLibraryPool(valid: Track[]): Track | null {
     let strictPool = valid.filter((t) =>
       !this.isRecentStarter(t, 25) &&
@@ -2303,9 +2057,6 @@ export class RecommendationService {
     return sortedByOldest.slice(0, count).map((t) => ({ ...t }));
   }
 
-  /**
-   * Sets user taste explicitly from quick-start vibes (Cold start)
-   */
   setQuickStartVibe(vibe: 'phonk' | 'hiphop' | 'rock' | 'lofi' | 'pop' | 'indie') {
     let vec: TasteVector = { ...DEFAULT_TASTE_VECTOR };
     switch (vibe) {

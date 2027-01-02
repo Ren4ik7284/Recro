@@ -373,3 +373,24 @@ body .app-layout.mobile-redesign.live-bg-active {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* iOS Safari usability guards: prevent auto-zoom on inputs and accidental double-tap zoom */
+@media (max-width: 768px) {
+  html,
+  body,
+  app-root {
+    height: auto;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
+  button,
+  a,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+}

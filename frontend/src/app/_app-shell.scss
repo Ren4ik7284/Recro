@@ -11,6 +11,15 @@
   position: relative;
 }
 
+/* Pin mobile shell to visual viewport edges so iOS Safari/PWA never leaves a bottom gap */
+@media (max-width: 768px) {
+  .app-layout {
+    position: fixed;
+    inset: 0;
+    height: auto;
+  }
+}
+
 /* Show live animated wallpaper behind the workspace on PC even when frosted glass tint is off */
 .app-layout.live-bg-active {
   background-color: transparent !important;

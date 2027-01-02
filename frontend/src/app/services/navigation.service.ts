@@ -216,6 +216,25 @@ export class NavigationService {
     }
   }
 
+  resetToTab(tab: AppTab) {
+    const hadOverlay = this.currentOverlay() !== null;
+    this.currentOverlay.set(null);
+    this.currentTab.set(tab);
+    this.currentPlaylistId.set(null);
+    if (typeof window !== 'undefined') {
+      const newHash = this.buildHash(tab, null, null);
+      const targetUrl = newHash || (window.location.pathname + window.location.search);
+      if (hadOverlay || window.location.hash !== newHash) {
+        this.lockInternalNav();
+        window.history.replaceState(
+          { signalApp: true, depth: this.appHistoryDepth, tab, playlistId: null, overlay: null },
+          '',
+          targetUrl
+        );
+      }
+    }
+  }
+
   private handleLocationChange(isInitial = false) {
     if (this.isNavigatingInternally || typeof window === 'undefined') return;
 

@@ -4,13 +4,25 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio::process::Command;
 use tokio_util::io::ReaderStream;
 
 use super::helpers::*;
+
+const MTIME_TOUCH_INTERVAL: Duration = Duration::from_secs(3600);
+
+static CACHE_DIR_PATH: LazyLock<String> = LazyLock::new(|| {
+    let dir = std::env::var("CACHE_DIR").unwrap_or_else(|_| "/var/www/recro/cache".to_string());
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+});
+
+pub(super) fn get_cache_dir() -> &'static str {
+    CACHE_DIR_PATH.as_str()
+}
 
 pub(super) async fn serve_cached_audio_file(
     cache_file_path: &str,
@@ -31,7 +43,15 @@ pub(super) async fn serve_cached_audio_file(
         return Some(StatusCode::NO_CONTENT.into_response());
     }
 
-    touch_cache_file_mtime(cache_file_path.to_string());
+    let should_touch = meta
+        .modified()
+        .ok()
+        .and_then(|m| std::time::SystemTime::now().duration_since(m).ok())
+        .map(|age| age >= MTIME_TOUCH_INTERVAL)
+        .unwrap_or(false);
+    if should_touch {
+        touch_cache_file_mtime(cache_file_path.to_string());
+    }
 
     let mut res_headers = HeaderMap::new();
     res_headers.insert(header::CONTENT_TYPE, cache_mime.parse().unwrap());
@@ -275,8 +295,8 @@ pub(super) async fn remux_aac_hls_to_faststart(
 }
 
 pub fn cleanup_orphaned_tmp_cache_files() {
-    let cache_dir = std::env::var("CACHE_DIR").unwrap_or_else(|_| "/var/www/recro/cache".to_string());
-    let path = std::path::Path::new(&cache_dir);
+    let cache_dir = get_cache_dir();
+    let path = std::path::Path::new(cache_dir);
     if !path.exists() || !path.is_dir() {
         return;
     }
@@ -385,7 +405,7 @@ pub fn enforce_cache_lru_limit(cache_dir: &str, max_bytes: u64) -> (usize, u64) 
 }
 
 pub fn run_cache_lru_maintenance() {
-    let cache_dir = std::env::var("CACHE_DIR").unwrap_or_else(|_| "/var/www/recro/cache".to_string());
+    let cache_dir = get_cache_dir();
     let max_bytes = std::env::var("CACHE_MAX_BYTES")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
@@ -396,7 +416,7 @@ pub fn run_cache_lru_maintenance() {
                 .unwrap_or(12);
             max_gb.saturating_mul(1024 * 1024 * 1024)
         });
-    enforce_cache_lru_limit(&cache_dir, max_bytes);
+    enforce_cache_lru_limit(cache_dir, max_bytes);
 }
 
 pub(super) fn touch_cache_file_mtime(path: String) {

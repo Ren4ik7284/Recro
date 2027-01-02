@@ -332,7 +332,7 @@ pub async fn extract_info(
 
                                 let ch_id = format!("{}_ch_{}", vid, i + 1);
                                 let ch_artist = main_video.as_ref().map(|m| m.artist.clone()).unwrap_or_else(|| "Разные исполнители".to_string());
-                                let ch_audio_url = format!("{}/api/stream?url={}&ss={}&title={}&artist={}", base_url, urlencoding::encode(&single_url), start_time as u64, urlencoding::encode(ch_title), urlencoding::encode(&ch_artist));
+                                let ch_audio_url = format!("{}/api/stream?id={}&ss={}&title={}&artist={}", base_url, urlencoding::encode(vid), start_time as u64, urlencoding::encode(ch_title), urlencoding::encode(&ch_artist));
                                 let ch_cover = main_video.as_ref().and_then(|m| m.cover_url.clone());
 
                                 chapter_tracks.push(SearchTrack {
@@ -421,23 +421,21 @@ pub async fn extract_info(
 
     if tracks.is_empty() && !is_cloud_env() && !CLOUD_FALLBACK_URL.is_empty() {
         let cloud_url = format!("{}/api/extract?url={}", CLOUD_FALLBACK_URL, urlencoding::encode(url));
-        if let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(15)).build() {
-            if let Ok(resp) = client.get(&cloud_url).send().await {
-                if resp.status().is_success() {
-                    if let Ok(bytes) = resp.bytes().await {
-                        if let Ok(mut ext_resp) = serde_json::from_slice::<ExtractResponse>(&bytes) {
-                            for t in &mut ext_resp.tracks {
-                                if let Some(stream_idx) = t.audio_url.find("/api/stream") {
-                                    t.audio_url = format!("{}{}", base_url, &t.audio_url[stream_idx..]);
-                                }
+        if let Ok(resp) = state.http_client.get(&cloud_url).timeout(Duration::from_secs(15)).send().await {
+            if resp.status().is_success() {
+                if let Ok(bytes) = resp.bytes().await {
+                    if let Ok(mut ext_resp) = serde_json::from_slice::<ExtractResponse>(&bytes) {
+                        for t in &mut ext_resp.tracks {
+                            if let Some(stream_idx) = t.audio_url.find("/api/stream") {
+                                t.audio_url = format!("{}{}", base_url, &t.audio_url[stream_idx..]);
                             }
-                            if let Some(ref mut mv) = ext_resp.main_video {
-                                if let Some(stream_idx) = mv.audio_url.find("/api/stream") {
-                                    mv.audio_url = format!("{}{}", base_url, &mv.audio_url[stream_idx..]);
-                                }
-                            }
-                            return Ok(Json(ext_resp));
                         }
+                        if let Some(ref mut mv) = ext_resp.main_video {
+                            if let Some(stream_idx) = mv.audio_url.find("/api/stream") {
+                                mv.audio_url = format!("{}{}", base_url, &mv.audio_url[stream_idx..]);
+                            }
+                        }
+                        return Ok(Json(ext_resp));
                     }
                 }
             }
@@ -450,37 +448,34 @@ pub async fn extract_info(
                 "https://www.youtube.com/oembed?url={}&format=json",
                 urlencoding::encode(&format!("https://www.youtube.com/watch?v={}", vid))
             );
-            if let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() {
-                if let Ok(resp) = client.get(&oembed_url).send().await {
-                    if resp.status().is_success() {
-                        if let Ok(bytes) = resp.bytes().await {
-                            if let Ok(oembed) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                                let raw_title = oembed["title"].as_str().unwrap_or("YouTube Track");
-                                let raw_author = oembed["author_name"].as_str().unwrap_or("YouTube Artist");
-                                let clean_artist = raw_author.replace(" - Topic", "");
-                                let cover = oembed["thumbnail_url"].as_str().map(|u| {
-                                    format!("{}/api/cover?url={}", base_url, urlencoding::encode(u))
-                                });
-                                let full_url = format!("https://www.youtube.com/watch?v={}", vid);
-                                let audio_url = format!(
-                                    "{}/api/stream?url={}&title={}&artist={}",
-                                    base_url,
-                                    urlencoding::encode(&full_url),
-                                    urlencoding::encode(raw_title),
-                                    urlencoding::encode(&clean_artist)
-                                );
-                                let fallback_track = SearchTrack {
-                                    id: vid.clone(),
-                                    title: raw_title.to_string(),
-                                    artist: clean_artist,
-                                    duration: 0.0,
-                                    audio_url,
-                                    cover_url: cover,
-                                    plays: None,
-                                };
-                                main_video = Some(fallback_track.clone());
-                                tracks.push(fallback_track);
-                            }
+            if let Ok(resp) = state.http_client.get(&oembed_url).timeout(Duration::from_secs(5)).send().await {
+                if resp.status().is_success() {
+                    if let Ok(bytes) = resp.bytes().await {
+                        if let Ok(oembed) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                            let raw_title = oembed["title"].as_str().unwrap_or("YouTube Track");
+                            let raw_author = oembed["author_name"].as_str().unwrap_or("YouTube Artist");
+                            let clean_artist = raw_author.replace(" - Topic", "");
+                            let cover = oembed["thumbnail_url"].as_str().map(|u| {
+                                format!("{}/api/cover?url={}", base_url, urlencoding::encode(u))
+                            });
+                            let audio_url = format!(
+                                "{}/api/stream?id={}&title={}&artist={}",
+                                base_url,
+                                urlencoding::encode(vid),
+                                urlencoding::encode(raw_title),
+                                urlencoding::encode(&clean_artist)
+                            );
+                            let fallback_track = SearchTrack {
+                                id: vid.clone(),
+                                title: raw_title.to_string(),
+                                artist: clean_artist,
+                                duration: 0.0,
+                                audio_url,
+                                cover_url: cover,
+                                plays: None,
+                            };
+                            main_video = Some(fallback_track.clone());
+                            tracks.push(fallback_track);
                         }
                     }
                 }

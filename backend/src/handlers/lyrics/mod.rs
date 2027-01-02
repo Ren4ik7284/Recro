@@ -102,9 +102,18 @@ pub async fn get_lyrics(
 
     let client = state.http_client.clone();
 
+    let (meta_res, lrclib_res, netease_res, kugou_res, genius_res, ovh_res) = tokio::join!(
+        fetch_deezer_metadata(&client, &clean_t, &clean_a),
+        fetch_lrclib(&client, &clean_t, &clean_a, target_duration),
+        fetch_netease(&client, &clean_t, &clean_a, target_duration),
+        fetch_kugou(&client, &clean_t, &clean_a, target_duration),
+        fetch_genius(&client, &clean_t, &clean_a),
+        fetch_lyrics_ovh(&client, &clean_t, &clean_a),
+    );
+
     let mut alt_title: Option<String> = None;
     let mut alt_artist: Option<String> = None;
-    if let Some((d_title, d_artist, d_dur)) = fetch_deezer_metadata(&client, &clean_t, &clean_a).await {
+    if let Some((d_title, d_artist, d_dur)) = meta_res {
         let d_clean_t = clean_title(&d_title);
         let d_clean_a = clean_artist(&d_artist);
         if clean_t.is_empty() || clean_t.len() > 60 {
@@ -122,15 +131,6 @@ pub async fn get_lyrics(
         }
     }
 
-    // Fan out across all lyrics providers concurrently so a slow/blocked provider never blocks results.
-    let (lrclib_res, netease_res, kugou_res, genius_res, ovh_res) = tokio::join!(
-        fetch_lrclib(&client, &clean_t, &clean_a, target_duration),
-        fetch_netease(&client, &clean_t, &clean_a, target_duration),
-        fetch_kugou(&client, &clean_t, &clean_a, target_duration),
-        fetch_genius(&client, &clean_t, &clean_a),
-        fetch_lyrics_ovh(&client, &clean_t, &clean_a),
-    );
-
     let best_synced = [&lrclib_res, &netease_res, &kugou_res]
         .into_iter()
         .find_map(|opt| opt.as_ref().filter(|r| r.synced).cloned());
@@ -141,7 +141,6 @@ pub async fn get_lyrics(
             .find_map(|opt| opt)
     });
 
-    // If Deezer returned a different canonical title/artist and primary lookup missed synced (or missed entirely), retry LRCLIB + lyrics.ovh once.
     if chosen.as_ref().map_or(true, |r| !r.synced) && (alt_title.is_some() || alt_artist.is_some()) {
         let qt = alt_title.as_deref().unwrap_or(&clean_t);
         let qa = alt_artist.as_deref().unwrap_or(&clean_a);
@@ -156,7 +155,9 @@ pub async fn get_lyrics(
         }
     }
 
-    if let Some(resp) = chosen {
+    if let Some(mut resp) = chosen {
+        // Mask internal provider names in public responses.
+        resp.source = if resp.synced { "synced" } else { "plain" }.to_string();
         insert_lyrics_cache(&state, cache_key, resp.clone());
         return Ok(Json(resp));
     }
